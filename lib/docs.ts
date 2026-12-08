@@ -42,6 +42,7 @@ export type DocSection = {
 export type CategoryId =
   | "frontend"
   | "language"
+  | "cs"
   | "backend"
   | "devops"
   | "ai"
@@ -78,6 +79,7 @@ export type DocEntry = DocMeta & {
 export const categories: Category[] = [
   { id: "frontend", title: "前端", description: "框架、样式和页面开发" },
   { id: "language", title: "语言基础", description: "JavaScript、TypeScript 等语言本身" },
+  { id: "cs", title: "计算机基础", description: "计算机网络、数据结构和算法等通用基础" },
   { id: "backend", title: "后端", description: "服务端、数据库和接口" },
   { id: "devops", title: "DevOps / 工具", description: "版本管理、容器和系统" },
   { id: "ai", title: "AI", description: "提示词、Agent 和大模型应用" },
@@ -566,6 +568,181 @@ export const techs: Tech[] = [
     badge: "TS",
     color: "bg-blue-600 text-white",
     sections: [],
+  },
+  // ---------- 计算机基础 ----------
+  {
+    slug: "network",
+    title: "计算机网络",
+    description: "分层模型、TCP、HTTP、HTTPS、缓存、跨域和 Web 安全。",
+    category: "cs",
+    badge: "Net",
+    color: "bg-teal-600 text-white",
+    sections: [
+      {
+        title: "网络基础",
+        level: "basic",
+        items: [
+          {
+            slug: "network-layers",
+            title: "网络分层模型",
+            description: "OSI 七层和 TCP/IP 四层，每层做什么，数据是怎么一层层封装的。",
+          },
+          {
+            slug: "ip-address",
+            title: "IP 地址、子网和 NAT",
+            description: "IPv4、IPv6、子网掩码和 CIDR、私有地址、NAT、路由和 ARP。",
+          },
+          {
+            slug: "dns",
+            title: "DNS 域名解析",
+            description: "域名的层级、解析过程、缓存、记录类型和 DNS 调试。",
+          },
+        ],
+      },
+      {
+        title: "传输层",
+        level: "basic",
+        items: [
+          {
+            slug: "tcp-connection",
+            title: "TCP 连接：握手和挥手",
+            description: "TCP 报文头、三次握手、四次挥手、连接状态和 TIME_WAIT。",
+          },
+          {
+            slug: "udp",
+            title: "UDP 和 TCP 的区别",
+            description: "UDP 的特点、适用场景，以及和 TCP 的全面对比。",
+          },
+        ],
+      },
+      {
+        title: "HTTP",
+        level: "basic",
+        items: [
+          {
+            slug: "http-messages",
+            title: "HTTP 报文、方法和状态码",
+            description: "请求和响应的结构、请求方法、幂等性、状态码和 URL。",
+          },
+          {
+            slug: "http-headers",
+            title: "常用的 HTTP 头",
+            description: "内容协商、Content-Type、分块传输、范围请求和其他常用头。",
+          },
+          {
+            slug: "http-cache",
+            title: "HTTP 缓存",
+            description: "强缓存、协商缓存、Cache-Control 的指令和缓存策略。",
+          },
+          {
+            slug: "cookie-session-token",
+            title: "Cookie、Session 和 Token",
+            description: "Cookie 的属性、Session、JWT、双 Token 和 OAuth 2.0。",
+          },
+          {
+            slug: "cors",
+            title: "跨域和 CORS",
+            description: "同源策略、简单请求和预检请求、带 Cookie 的跨域和其他方案。",
+          },
+          {
+            slug: "https",
+            title: "HTTPS 的原理",
+            description: "对称和非对称加密、数字签名、证书和 HTTPS 的握手过程。",
+          },
+        ],
+      },
+      {
+        title: "传输层原理",
+        level: "advanced",
+        items: [
+          {
+            slug: "tcp-reliability",
+            title: "TCP 的可靠传输和拥塞控制",
+            description: "重传、滑动窗口、流量控制、拥塞控制、Nagle 和队头阻塞。",
+          },
+        ],
+      },
+      {
+        title: "协议演进",
+        level: "advanced",
+        items: [
+          {
+            slug: "http-versions",
+            title: "HTTP/1.1、HTTP/2 和 HTTP/3",
+            description: "长连接、多路复用、头部压缩、QUIC 和连接迁移。",
+          },
+          {
+            slug: "tls-in-depth",
+            title: "TLS 握手的细节",
+            description: "TLS 1.2 和 1.3 的握手、前向保密、会话恢复、0-RTT、SNI、HSTS。",
+          },
+        ],
+      },
+      {
+        title: "网络架构",
+        level: "advanced",
+        items: [
+          {
+            slug: "cdn-and-proxy",
+            title: "CDN、反向代理和负载均衡",
+            description: "CDN 的调度和回源、正向代理和反向代理、四层和七层负载均衡。",
+          },
+        ],
+      },
+      {
+        title: "安全",
+        level: "advanced",
+        items: [
+          {
+            slug: "web-security",
+            title: "Web 安全",
+            description: "XSS、CSRF、点击劫持、中间人攻击、SSRF 和安全响应头。",
+          },
+        ],
+      },
+      {
+        title: "实践",
+        level: "advanced",
+        items: [
+          {
+            slug: "request-lifecycle",
+            title: "一次请求的完整过程",
+            description: "从输入地址到收到响应，每一步耗时在哪里。",
+          },
+          {
+            slug: "network-performance",
+            title: "网络性能优化",
+            description: "减少往返、减少体积、利用缓存和调整加载优先级。",
+          },
+          {
+            slug: "network-tools",
+            title: "网络调试工具",
+            description: "curl、dig、ping、traceroute、openssl、抓包和代理工具。",
+          },
+        ],
+      },
+      {
+        title: "面试题",
+        level: "interview",
+        items: [
+          {
+            slug: "interview-network-basics",
+            title: "网络基础和 TCP",
+            description: "分层、IP、DNS、TCP 和 UDP 的高频题。",
+          },
+          {
+            slug: "interview-http",
+            title: "HTTP 和 HTTPS",
+            description: "报文、状态码、缓存、Cookie、HTTP 版本和 HTTPS 的高频题。",
+          },
+          {
+            slug: "interview-network-practice",
+            title: "跨域、安全和性能",
+            description: "CORS、Web 安全、CDN 和网络性能优化的高频题。",
+          },
+        ],
+      },
+    ],
   },
   // ---------- 后端 ----------
   {

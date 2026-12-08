@@ -338,7 +338,7 @@ wss.on("connection", (socket) => {
 - 只需要服务器推送（通知、进度、行情、AI 逐字输出）：SSE 或 fetch 读流
 - 需要频繁双向交互（聊天、协同编辑、多人游戏）：WebSocket
 
-更新一代的 WebTransport 基于 HTTP/3，支持多路的流和不可靠传输，适合音视频、游戏，目前支持还不够广。
+更新一代的 WebTransport 基于 HTTP/3，支持多路的流和不可靠传输，适合音视频、游戏，目前支持还不够广。HTTP/3 和 QUIC 的原理见 [HTTP/1.1、HTTP/2 和 HTTP/3](/docs/network/http-versions)。
 
 ## 常见问题
 

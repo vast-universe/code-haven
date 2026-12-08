@@ -1,0 +1,207 @@
+跨域、Web 安全、CDN、请求过程和网络性能优化的高频面试题。
+
+## 跨域
+
+<Question title="什么是同源策略？限制了什么？" hot>
+
+协议、域名、端口都相同才是同源。同源策略限制的是**读取**：页面可以向跨域的地址发出请求，但脚本读不到响应，除非对方用 CORS 允许；也不能读取跨域 iframe 的 DOM、跨域窗口的存储。
+
+`img`、`script`、`link` 可以加载跨域资源，但脚本不能读取它们的原始内容。CORS 报错时，请求往往已经到达服务器并被处理了，只是结果不交给脚本，所以 CORS 不能防 CSRF。详见 [跨域和 CORS](/docs/network/cors)。
+
+</Question>
+
+<Question title="CORS 的简单请求和预检请求有什么区别？" hot>
+
+简单请求：方法是 GET、HEAD、POST，只用了少数允许的请求头，`Content-Type` 是 `text/plain`、`x-www-form-urlencoded`、`multipart/form-data` 之一。浏览器直接发送，根据响应里的 `Access-Control-Allow-Origin` 决定是否交给脚本。
+
+其他请求（比如 JSON 格式、带 `Authorization`、PUT 和 DELETE）会先发一个 OPTIONS 预检请求，服务器返回允许的源、方法和头，通过后才发送真正的请求。`Access-Control-Max-Age` 可以缓存预检结果。
+
+</Question>
+
+<Question title="跨域请求怎么带上 Cookie？" hot>
+
+- 前端设置 `credentials: "include"`
+- 服务器返回 `Access-Control-Allow-Credentials: true`，并且 `Access-Control-Allow-Origin` 写具体的源，不能是 `*`
+- 允许多个源时，根据请求的 `Origin` 判断后回写，并加上 `Vary: Origin`
+- Cookie 本身要满足 `SameSite` 的要求：跨站时要 `SameSite=None; Secure`
+
+第三方 Cookie 越来越受限制，能同站就尽量同站。
+
+</Question>
+
+<Question title="解决跨域有哪些方法？" hot>
+
+- **CORS**：服务器返回允许的响应头，最标准的方案
+- **代理**：开发服务器、Next.js 的 rewrites、Nginx 反向代理，让浏览器的请求变成同源，服务器之间没有同源限制。最省事，也最推荐
+- **postMessage**：不同源的窗口之间通信，要指定目标的源，接收方要检查 `event.origin`
+- **JSONP**：利用 `script` 标签，只支持 GET，有安全风险，基本不用了
+
+前端自己无法“解决”跨域，只能让服务器允许，或者通过代理绕过。
+
+</Question>
+
+## Web 安全
+
+<Question title="什么是 XSS？有哪几种？怎么防御？" hot>
+
+XSS 是让攻击者的脚本在你的网站上执行，从而读取数据、以用户身份发请求。
+
+- **存储型**：恶意代码存进了数据库，比如评论
+- **反射型**：恶意代码在 URL 参数里，被服务器原样写进页面
+- **DOM 型**：前端代码把不可信的数据写进了页面，比如 `innerHTML = location.hash`
+
+防御：输出时按位置转义，显示文本用 `textContent`；慎用 `innerHTML`、`dangerouslySetInnerHTML`、`v-html`，必须用时用 DOMPurify 过滤；检查链接的协议，拒绝 `javascript:`；设置 CSP 限制脚本来源；凭证放在 `HttpOnly` Cookie 里。详见 [Web 安全](/docs/network/web-security)。
+
+</Question>
+
+<Question title="什么是 CSRF？怎么防御？" hot>
+
+用户登录了 A 网站后访问恶意网站，恶意网站向 A 发起请求，浏览器自动带上 A 的 Cookie，A 以为是用户本人的操作。
+
+防御：Cookie 设置 `SameSite=Lax` 或 `Strict`；重要操作要求携带 CSRF Token；服务器检查 `Origin` 头；修改数据不用 GET；用 `Authorization` 头传 Token 而不是 Cookie，天然没有 CSRF。
+
+</Question>
+
+<Question title="XSS 和 CSRF 有什么区别？">
+
+- XSS 是在**你的网站上**执行了攻击者的代码，能读取页面数据、以用户身份做任何操作
+- CSRF 是在**攻击者的网站上**，借用浏览器自动带 Cookie 的特性，伪造用户的请求，但攻击者看不到响应
+
+防住了 XSS 不代表防住了 CSRF，反过来也一样。但一旦有 XSS，CSRF 的大部分防御（比如 CSRF Token）也会失效，因为攻击者的脚本能读到 Token。
+
+</Question>
+
+<Question title="什么是点击劫持？怎么防御？">
+
+攻击者把你的网站放进一个透明的 iframe，覆盖在诱导用户点击的按钮上，用户以为点的是攻击者的按钮，实际点中了你网站上的操作。
+
+防御：响应头设置 `Content-Security-Policy: frame-ancestors 'self'`，以及旧的 `X-Frame-Options: DENY` 或 `SAMEORIGIN`，禁止被不信任的网站嵌入。
+
+</Question>
+
+<Question title="CSP 是什么？怎么使用？">
+
+内容安全策略，告诉浏览器页面只允许加载和执行哪些来源的资源。即使攻击者注入了脚本，不符合策略也不会被执行，是防御 XSS 的重要兜底手段。
+
+常用的指令：`default-src`、`script-src`（可以用每次随机生成的 `nonce` 只允许自己的脚本）、`img-src`、`connect-src`、`object-src 'none'`、`frame-ancestors`。上线前可以先用 `Content-Security-Policy-Report-Only` 只报告不拦截。
+
+</Question>
+
+<Question title="有哪些常用的安全响应头？">
+
+- `Content-Security-Policy`：限制资源来源
+- `Strict-Transport-Security`：强制 HTTPS
+- `X-Content-Type-Options: nosniff`：禁止浏览器猜测内容类型
+- `X-Frame-Options`：禁止被嵌入
+- `Referrer-Policy`：控制 `Referer` 带出的信息
+- `Permissions-Policy`：禁用不需要的浏览器功能
+
+在 Next.js 里可以在 `next.config.ts` 的 `headers` 里统一设置。
+
+</Question>
+
+<Question title="什么是 SSRF？">
+
+服务器按用户提供的地址发起请求（比如生成网页预览），攻击者把地址填成内网地址或云服务器的元数据地址，让服务器替他访问内部资源。
+
+防御：域名白名单；解析后检查 IP，拒绝私有地址、环回地址和链路本地地址，并且连接时使用检查过的 IP，防止 DNS 重绑定；不自动跟随重定向。
+
+</Question>
+
+## CDN 和请求过程
+
+<Question title="CDN 的原理是什么？什么情况下会回源？" hot>
+
+CDN 在各地部署边缘节点，通过 DNS 调度或 Anycast 把用户送到最近的节点。节点上有缓存且新鲜就直接返回；没有缓存、缓存过期或者内容不允许缓存时，就去源站获取（回源），存下来再返回。大型 CDN 有多级缓存，减少回源。
+
+CDN 能缓存多久由源站的缓存头决定，`s-maxage` 只对 CDN 生效，`private` 的响应不会被缓存。详见 [CDN、反向代理和负载均衡](/docs/network/cdn-and-proxy)。
+
+</Question>
+
+<Question title="正向代理和反向代理有什么区别？" hot>
+
+- **正向代理**代表客户端，客户端主动配置，用于统一出口、访问控制、抓包调试
+- **反向代理**代表服务器，客户端通常不知道它的存在，用于负载均衡、HTTPS 终止、缓存、压缩、隐藏后端
+
+Nginx 最常见的用法就是反向代理。
+
+</Question>
+
+<Question title="四层负载均衡和七层负载均衡有什么区别？">
+
+- **四层**：工作在传输层，只看 IP 和端口，按连接分配，不解密 HTTPS，性能高
+- **七层**：工作在应用层，能看到域名、路径、头部、Cookie，按请求分配，能做更精细的路由
+
+HTTP/2 下一条连接里有大量请求，按连接分配可能导致负载不均，需要七层负载均衡。常用的分配算法有轮询、加权轮询、最少连接、IP 哈希、一致性哈希。
+
+</Question>
+
+<Question title="从输入 URL 到收到响应，网络层面经历了什么？" hot>
+
+1. 处理输入，补全协议；在 HSTS 列表里就直接用 HTTPS
+2. 检查 Service Worker 和 HTTP 缓存，强缓存命中就不发请求
+3. DNS 解析：浏览器缓存、系统缓存和 hosts、递归解析器逐级查询
+4. TCP 三次握手，一个往返
+5. TLS 握手：1.3 是一个往返，1.2 是两个；同时用 ALPN 协商 HTTP 版本
+6. 发送 HTTP 请求，可能先到 CDN，没命中再经过负载均衡、反向代理到达应用服务器
+7. 服务器处理后返回响应，浏览器收到第一个字节（TTFB）后就开始解析
+8. 解析 HTML 时发现其他资源，同域名复用连接，新域名再走一遍 DNS、TCP、TLS
+
+HTTP/3 把第 4、5 步合并成一个往返；复用已有连接时第 3 到 5 步都可以跳过。详见 [一次请求的完整过程](/docs/network/request-lifecycle)。
+
+</Question>
+
+<Question title="TTFB 很长，可能是什么原因？">
+
+TTFB 包括请求发出到收到第一个字节的时间：
+
+- 服务器处理慢：数据库查询、调用其他服务、服务端渲染耗时
+- 网络往返长：服务器离用户远，没有用 CDN
+- CDN 没命中，回源的链路长
+- 中间的代理排队或者连接后端慢
+
+用 `Server-Timing` 头把服务器各阶段的耗时带回来，在 DevTools 里能看到，方便定位。
+
+</Question>
+
+## 网络性能优化
+
+<Question title="网络层面的性能优化有哪些手段？" hot>
+
+- **减少往返**：使用 CDN；开启 HTTP/2、HTTP/3 和 TLS 1.3；`preconnect`、`dns-prefetch`；避免重定向；消除请求瀑布，用 `preload` 和 103 Early Hints 提前加载关键资源
+- **减少体积**：Brotli 或 gzip 压缩；拆分代码、删除没用的代码；AVIF、WebP 图片并按尺寸提供；字体子集；控制 Cookie 的大小
+- **利用缓存**：带哈希的资源长期缓存，HTML 每次验证，数据用 `stale-while-revalidate`
+- **调整优先级**：首屏大图 `fetchpriority="high"`，脚本用 `defer`，延迟第三方脚本，预取下一个页面
+
+详见 [网络性能优化](/docs/network/network-performance)。
+
+</Question>
+
+<Question title="为什么说首屏内容最好控制在 14KB 左右？">
+
+TCP 慢启动时，新连接的初始拥塞窗口一般是 10 个 MSS，约 14KB，第一个往返最多只能送达这么多数据，之后每个往返翻倍。首屏的 HTML 加关键 CSS 压缩后在这个范围内，第一个往返就能开始渲染，否则要多等一个或几个往返。
+
+</Question>
+
+<Question title="preload、prefetch、preconnect、dns-prefetch 有什么区别？" hot>
+
+- `preload`：当前页面**马上**要用、但浏览器发现得比较晚的资源，高优先级下载，比如字体、首屏大图
+- `prefetch`：**下一个页面**可能会用到的资源，空闲时低优先级下载
+- `preconnect`：提前和某个域名完成 DNS、TCP、TLS，只给最关键的一两个域名用
+- `dns-prefetch`：只提前做 DNS 解析，开销很小
+
+`preload` 了却没有用到，浏览器会在控制台给出警告，说明白白浪费了带宽。
+
+</Question>
+
+<Question title="弱网环境下应该怎么优化？">
+
+弱网的主要问题是往返时间长、丢包多，往返次数比带宽更重要：
+
+- 减少请求和往返：CDN、连接复用、HTTP/3（丢包时没有队头阻塞，网络切换能迁移连接）
+- 请求设置超时，幂等的请求失败后自动重试
+- 用 Service Worker 和数据缓存，先显示已有的内容
+- 乐观更新，关键操作不等网络返回就先在界面上显示
+- 根据网络情况加载低清晰度的资源
+
+</Question>

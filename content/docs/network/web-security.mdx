@@ -1,0 +1,232 @@
+网站面对的攻击，大部分利用的是浏览器“自动”做的事情：自动执行页面里的脚本、自动带上 Cookie、允许页面被嵌入别的网站。这一篇整理前端最需要了解的几类攻击，每一类都讲清楚原理和防御方法。
+
+## XSS：跨站脚本攻击
+
+### XSS 的原理
+
+攻击者设法让**自己的脚本**在**你的网站**上执行。脚本运行在你的域名下，就能做用户能做的一切：读取页面上的数据、读取非 `HttpOnly` 的 Cookie 和 `localStorage`、以用户的身份调用接口、把页面改成钓鱼表单。
+
+### 三种类型
+
+| 类型 | 恶意代码在哪里 | 例子 |
+| --- | --- | --- |
+| 存储型 | 存进了数据库，所有看到这条内容的用户都会中招 | 评论区、昵称、文章内容里插入了脚本 |
+| 反射型 | 在 URL 参数里，服务器把它原样写进了页面 | 搜索结果页显示“你搜索的是：”加上参数 |
+| DOM 型 | 不经过服务器，前端代码自己把不可信的数据写进了页面 | `el.innerHTML = location.hash.slice(1)` |
+
+一个最简单的例子：评论里写的不是正常的文字，而是一个 `img` 标签，`src` 故意写错，`onerror` 里放一段把 Cookie 发到攻击者服务器的代码。页面直接用 `innerHTML` 渲染评论，所有看到这条评论的人都会执行这段代码。
+
+### 防御一：输出时转义
+
+把不可信的数据放进页面时，按它所在的位置做转义：
+
+| 放在哪里 | 怎么处理 |
+| --- | --- |
+| 元素的文本内容 | 用 `textContent`；或者转义 `&`、`<`、`>`、`"`、`'` |
+| 属性的值 | 转义后放在引号里；`href`、`src` 还要检查协议，拒绝 `javascript:` 开头的地址 |
+| 脚本里 | 不要把数据拼进脚本代码；需要传数据就用 JSON 放进一个 `type="application/json"` 的 `script` 标签，再由脚本读取解析 |
+| URL 参数 | `encodeURIComponent` |
+
+```js
+// 危险
+comment.innerHTML = userInput
+
+// 安全
+comment.textContent = userInput
+
+// 链接要检查协议
+const safeHref = (url) => {
+  try {
+    const parsed = new URL(url, location.origin)
+    return ["http:", "https:", "mailto:"].includes(parsed.protocol) ? parsed.href : "#"
+  } catch {
+    return "#"
+  }
+}
+```
+
+### 框架帮你做了什么
+
+React、Vue 在渲染文本时**默认转义**，所以大部分情况下是安全的。但这几种写法会绕过保护：
+
+- React 的 `dangerouslySetInnerHTML`、Vue 的 `v-html`
+- 把用户输入放进 `href`：`<a href={userUrl}>`，`javascript:` 开头的地址点击后会执行。React 会对这种地址给出警告，但不要依赖它
+- 直接操作 DOM：`ref.current.innerHTML = ...`
+- 服务端渲染时，把数据手动拼进 HTML 字符串
+
+确实需要渲染用户提供的富文本（比如 Markdown 渲染结果）时，用 DOMPurify 这类经过验证的库**过滤**，只保留允许的标签和属性。
+
+### 防御二：内容安全策略（CSP）
+
+CSP 告诉浏览器“这个页面只允许执行哪些来源的脚本”。即使攻击者成功注入了一段内联脚本，浏览器也会拒绝执行：
+
+```http
+Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-r4nd0m'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+```
+
+| 指令 | 作用 |
+| --- | --- |
+| `default-src` | 其他指令没有写时的默认值 |
+| `script-src` | 允许哪些脚本；`'nonce-xxx'` 表示只有带了对应 `nonce` 属性的脚本才能执行，`nonce` 每次请求随机生成 |
+| `style-src`、`img-src`、`connect-src` | 样式、图片、`fetch` 和 WebSocket 能访问哪些地址 |
+| `object-src 'none'` | 禁用插件 |
+| `base-uri 'self'` | 防止注入 `base` 标签改变相对地址的指向 |
+| `frame-ancestors` | 哪些网站能把这个页面嵌入 iframe，用来防点击劫持 |
+
+上线前可以先用 `Content-Security-Policy-Report-Only` 只报告、不拦截，观察一段时间，确认不会误伤正常的功能。Next.js 官方文档里有配合中间件生成 `nonce` 的做法。
+
+**Trusted Types** 是更进一步的防护：开启后，`innerHTML` 这类危险的接口只接受经过你定义的策略处理过的值，直接传字符串会报错，从根本上杜绝 DOM 型 XSS。
+
+### 防御三：降低被攻破后的损失
+
+- 登录凭证放在 `HttpOnly` 的 Cookie 里，脚本读不到，见 [Cookie、Session 和 Token](/docs/network/cookie-session-token)
+- 敏感操作（改密码、转账）要求再次验证
+- 但要清楚：只要攻击者的脚本能在页面上运行，他就能以用户的身份发请求，`HttpOnly` 只能阻止凭证被**带走**
+
+## CSRF：跨站请求伪造
+
+### CSRF 的原理
+
+你登录了 `bank.com`，然后打开了攻击者的网站 `evil.com`。`evil.com` 上有一个自动提交的表单，目标是 `bank.com/transfer`。浏览器提交这个表单时，**会自动带上 `bank.com` 的 Cookie**，银行的服务器以为是你本人发起的转账。
+
+攻击者看不到响应的内容（同源策略），但他也不需要看，请求本身已经产生了效果。
+
+### 防御 CSRF
+
+| 方法 | 原理 |
+| --- | --- |
+| `SameSite` Cookie | 设为 `Lax` 或 `Strict`，跨站的 POST 请求不带 Cookie。现代浏览器默认按 `Lax` 处理，这是目前最有效的防线 |
+| CSRF Token | 服务器在页面或 Cookie 里放一个随机值，提交时要求放进请求头或表单字段里。`evil.com` 读不到这个值，伪造不出合法的请求 |
+| 检查 `Origin` 头 | 修改数据的请求，检查 `Origin` 是不是自己的网站 |
+| 修改数据只用非 GET 方法 | GET 请求在 `Lax` 下仍然会在顶层导航时带上 Cookie，所以不能用 GET 做修改操作 |
+| 用请求头传 Token | 把访问令牌放在 `Authorization` 头里而不是 Cookie 里，浏览器不会自动带上，天然没有 CSRF |
+
+注意：CORS 不能防御 CSRF。简单请求（比如表单格式的 POST）不需要预检，会直接发到服务器并被执行，见 [跨域和 CORS](/docs/network/cors)。
+
+同站的子域名不受 `SameSite` 保护。如果某个子域名可以被别人控制（比如用户可以发布自己页面的子域名），仍然要用 CSRF Token。
+
+## 点击劫持
+
+### 点击劫持的原理
+
+攻击者把你的网站放进一个**透明的 iframe**，盖在一个诱人的按钮上面（“点击领取奖品”）。用户以为点的是攻击者页面上的按钮，实际点中的是你网站上的“删除账号”或“关注”按钮。
+
+### 防御点击劫持
+
+禁止被不信任的网站嵌入：
+
+```http
+Content-Security-Policy: frame-ancestors 'self'
+X-Frame-Options: DENY
+```
+
+- `frame-ancestors` 是 CSP 的指令，可以列出允许嵌入的网站
+- `X-Frame-Options` 是旧的写法（`DENY` 或 `SAMEORIGIN`），兼容很老的浏览器，两个可以同时设置
+
+## 中间人攻击
+
+攻击者处在用户和服务器之间（公共 Wi-Fi、被劫持的路由器、恶意代理），窃听或篡改通信。
+
+防御的核心就是 **HTTPS**，加上：
+
+- **HSTS**：防止第一次访问被降级成 HTTP，见 [TLS 握手的细节](/docs/network/tls-in-depth)
+- **避免混合内容**：HTTPS 页面里不要加载 HTTP 资源
+- 不要让用户养成“证书报错也点继续”的习惯
+
+### 第三方脚本被篡改
+
+从 CDN 加载的第三方脚本，如果 CDN 被攻破，你的页面就会执行被篡改的代码。**子资源完整性**（SRI）让浏览器校验文件的哈希：
+
+```html
+<script
+  src="https://cdn.example.com/lib.min.js"
+  integrity="sha384-（文件内容的哈希）"
+  crossorigin="anonymous"
+></script>
+```
+
+文件内容和哈希对不上，浏览器就拒绝执行。适合版本固定的第三方文件。
+
+## SSRF：服务端请求伪造
+
+前端也越来越多地写服务端代码（Next.js 的路由处理器、服务端组件），这类漏洞需要了解。
+
+### SSRF 的原理
+
+服务器提供了“根据用户给的地址去抓取内容”的功能，比如生成网页预览、下载远程图片。攻击者把地址填成服务器**内部才能访问**的地址：
+
+- `http://127.0.0.1:6379`：本机的 Redis
+- `http://10.0.0.5/admin`：内网的管理后台
+- `http://169.254.169.254/`：云服务器的元数据服务，可能拿到云账号的临时密钥
+
+服务器在内网里，替攻击者访问了这些地址。
+
+### 防御 SSRF
+
+- 只允许访问白名单里的域名
+- 解析出 IP 后，拒绝私有地址、环回地址、链路本地地址，见 [IP 地址、子网和 NAT](/docs/network/ip-address)
+- **检查要在解析之后做，并且连接时使用检查过的那个 IP**：否则攻击者可以让域名第一次解析成公网 IP 通过检查，第二次解析成内网 IP（DNS 重绑定）
+- 不要自动跟随重定向，或者每次重定向后重新检查
+- 不要把抓取到的原始错误信息返回给用户
+
+## 其他常见问题
+
+| 问题 | 说明和防御 |
+| --- | --- |
+| 开放重定向 | `/login?redirect=https://evil.com`，登录后跳到了钓鱼网站。只允许跳转到站内的相对路径，或者白名单里的地址 |
+| `target="_blank"` | 新打开的页面能通过 `window.opener` 把原页面跳转到钓鱼网站。现代浏览器默认按 `noopener` 处理，旧代码可以显式加上 `rel="noopener noreferrer"` |
+| 敏感信息泄露 | API 密钥写进了前端代码；Next.js 里以 `NEXT_PUBLIC_` 开头的环境变量会被打包进浏览器代码，密钥不能用这个前缀 |
+| 依赖的供应链 | 第三方包被植入恶意代码。锁定版本、使用锁文件、定期审计依赖、谨慎引入不熟悉的包 |
+| 原型污染 | 合并不可信的数据时被修改了 `Object.prototype`，见 [Object 的静态方法](/docs/javascript/object-methods) |
+| 暴力破解和刷接口 | 登录、发验证码等接口要限流、加验证码 |
+
+## 安全响应头一览
+
+| 头 | 作用 |
+| --- | --- |
+| `Content-Security-Policy` | 限制资源来源，防 XSS、防点击劫持 |
+| `Strict-Transport-Security` | 强制 HTTPS |
+| `X-Content-Type-Options: nosniff` | 禁止浏览器猜测内容类型 |
+| `X-Frame-Options` | 禁止被嵌入，防点击劫持（旧写法） |
+| `Referrer-Policy` | 控制 `Referer` 带出的信息，见 [常用的 HTTP 头](/docs/network/http-headers) |
+| `Permissions-Policy` | 禁用不需要的浏览器功能，比如 `camera=(), microphone=(), geolocation=()` |
+| `Cross-Origin-Opener-Policy` | 和跨源打开的窗口断开联系 |
+
+### 在 Next.js 里统一设置
+
+```ts filename="next.config.ts"
+const securityHeaders = [
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+]
+
+const nextConfig = {
+  async headers() {
+    return [{ source: "/:path*", headers: securityHeaders }]
+  },
+}
+```
+
+完整的 CSP 要根据项目实际用到的第三方资源来写，可以先用只报告的模式观察。
+
+## 常见问题
+
+### 前端做了校验，后端还要校验吗
+
+一定要。前端的校验只是为了体验，攻击者可以绕过浏览器直接调用接口。所有安全相关的判断（权限、参数合法性、金额）都必须在服务器上做。
+
+### 怎么检查网站的安全配置
+
+可以用 Mozilla Observatory 等在线工具扫描响应头；用浏览器的 DevTools 查看 CSP 报错；定期运行 `npm audit` 或 `pnpm audit` 检查依赖的漏洞。
+
+## 小结
+
+- XSS：让攻击者的脚本在你的网站上执行。输出时按位置转义，慎用 `innerHTML`、`dangerouslySetInnerHTML`，检查链接协议，用 CSP 兜底
+- CSRF：利用浏览器自动带 Cookie。用 `SameSite`、CSRF Token、检查 `Origin`，不用 GET 修改数据；CORS 防不了 CSRF
+- 点击劫持：用 `frame-ancestors` 和 `X-Frame-Options` 禁止被嵌入
+- 中间人：HTTPS 加 HSTS，第三方脚本用 SRI 校验
+- SSRF：服务端按用户提供的地址发请求时，校验解析后的 IP，拒绝内网地址
+- 设置常用的安全响应头；所有安全判断都要在服务器上做

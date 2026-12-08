@@ -1,0 +1,227 @@
+HTTP 报文、状态码、缓存、Cookie、HTTP 版本和 HTTPS 的高频面试题。
+
+## 报文和状态码
+
+<Question title="GET 和 POST 有什么区别？" hot>
+
+- **语义**：GET 获取资源，POST 提交数据
+- **安全和幂等**：GET 是安全且幂等的，可以放心地重试和预加载；POST 两者都不是
+- **参数**：GET 一般放在 URL 的查询字符串里，POST 一般放在正文里
+- **缓存**：GET 默认可以被缓存，POST 默认不缓存
+- **其他**：GET 能被收藏和分享，参数会留在地址栏、历史记录和日志里；URL 的长度受浏览器和服务器限制
+
+“POST 更安全”只是指参数不留在地址里，没有 HTTPS 时两者在网络上都是明文。详见 [HTTP 报文、方法和状态码](/docs/network/http-messages)。
+
+</Question>
+
+<Question title="什么是幂等？哪些方法是幂等的？">
+
+执行一次和执行多次对服务器的影响相同，就是幂等。GET、HEAD、PUT、DELETE、OPTIONS 是幂等的，POST 不是，PATCH 不保证。
+
+幂等决定了能不能自动重试：网络超时时，浏览器和很多客户端只会重试幂等的请求。POST 需要安全重试时（比如支付），可以让客户端带上一个唯一的幂等键，服务器发现重复就直接返回上次的结果。
+
+</Question>
+
+<Question title="常见的状态码有哪些？301 和 302、401 和 403、502 和 504 分别有什么区别？" hot>
+
+- 2xx：200 成功、201 已创建、204 无内容、206 部分内容
+- 3xx：301 永久重定向、302 临时重定向、304 未修改、307 和 308 保持方法的重定向
+- 4xx：400 请求错误、401 未认证、403 无权限、404 不存在、409 冲突、429 请求太频繁
+- 5xx：500 服务器错误、502 网关收到无效响应、503 服务不可用、504 网关超时
+
+区别：
+
+- 301 永久，浏览器和搜索引擎会记住；302 临时。两者都可能把 POST 改成 GET，要保持方法用 308 和 307
+- 401 是没有登录或凭证无效，403 是已经知道你是谁但没有权限
+- 502 是上游返回了无效的响应或连不上，504 是上游一直没有响应、等超时了
+
+</Question>
+
+<Question title="HTTP 为什么是无状态的？怎么保持登录状态？">
+
+每个请求都是独立的，服务器默认不记得之前的请求，这样实现简单、容易扩展。保持登录状态要在每个请求里带上身份信息：
+
+- Cookie 加 Session：Cookie 里只存一个随机的 Session ID，服务器保存对应的用户
+- Token：比如 JWT，放在 `Authorization` 头里，服务器验证签名
+
+详见 [Cookie、Session 和 Token](/docs/network/cookie-session-token)。
+
+</Question>
+
+<Question title="Content-Type 常见的值有哪些？表单提交有哪几种格式？">
+
+`text/html`、`application/json`、`application/x-www-form-urlencoded`、`multipart/form-data`、`application/octet-stream`、`text/event-stream` 等。
+
+表单提交：`x-www-form-urlencoded` 是普通表单的默认格式，键值对编码后用 `&` 连接；`multipart/form-data` 用一个分隔符隔开各个字段，能上传文件；JSON 格式需要用 JS 发送。用 `fetch` 发送 `FormData` 时不要手动设置 `Content-Type`，浏览器会自动加上分隔符。详见 [常用的 HTTP 头](/docs/network/http-headers)。
+
+</Question>
+
+<Question title="断点续传是怎么实现的？">
+
+用 HTTP 的范围请求：客户端发送 `Range: bytes=1000000-`，服务器返回 206 和 `Content-Range`，只返回这一段。服务器用 `Accept-Ranges: bytes` 表示支持。
+
+为了防止文件在两次下载之间被修改，导致新旧数据拼在一起，请求时带上 `If-Range: 上次的 ETag`：文件没变就返回剩下的部分，变了就返回完整的新文件。
+
+</Question>
+
+## 缓存
+
+<Question title="强缓存和协商缓存有什么区别？" hot>
+
+- **强缓存**：在新鲜期内直接使用本地缓存，不发请求。由 `Cache-Control: max-age` 控制，旧的 `Expires` 优先级更低。DevTools 里显示 `(disk cache)` 或 `(memory cache)`
+- **协商缓存**：缓存过期后，带上标识问服务器有没有变化。`ETag` 配合 `If-None-Match`、`Last-Modified` 配合 `If-Modified-Since`；没变返回 304，不带正文
+
+`ETag` 比 `Last-Modified` 更准确：后者精度只到秒，而且内容没变、只是修改时间变了也会被当成变化。详见 [HTTP 缓存](/docs/network/http-cache)。
+
+</Question>
+
+<Question title="no-cache 和 no-store 有什么区别？private 和 public 呢？" hot>
+
+- `no-cache`：**可以**缓存，但每次使用前都要先向服务器验证
+- `no-store`：完全不缓存，适合敏感数据
+- `private`：只能缓存在浏览器里，CDN 等共享缓存不能存
+- `public`：共享缓存也可以存
+- `s-maxage`：只对共享缓存生效
+
+带有用户个人信息的响应一定要设置 `private` 或 `no-store`，否则可能被 CDN 缓存后返回给其他用户。
+
+</Question>
+
+<Question title="前端项目应该怎么设置缓存？" hot>
+
+- **带哈希的静态资源**（如 `app.3f9a.js`）：`public, max-age=31536000, immutable`，内容变了文件名就变，可以放心长期缓存
+- **HTML**：`no-cache`，保证每次都能拿到引用新资源的最新版本
+- **接口数据**：个人数据 `private, no-store`；公共数据可以用短时间缓存加 `stale-while-revalidate`
+
+没有写缓存头时，浏览器会根据 `Last-Modified` 启发式缓存，常常导致发版后用户还看到旧页面，所以每个响应都应该明确写出策略。
+
+</Question>
+
+## Cookie 和登录
+
+<Question title="Cookie 有哪些属性？SameSite 的三个值有什么区别？" hot>
+
+`Expires`、`Max-Age` 控制过期时间；`Domain`、`Path` 控制范围；`Secure` 只在 HTTPS 下发送；`HttpOnly` 让 JS 读不到；`SameSite` 控制跨站请求时是否发送。
+
+- `Strict`：跨站请求一律不带，从别的网站点链接进来也不带
+- `Lax`：只有顶层导航的 GET 请求会带，跨站的 POST、iframe、`fetch` 不带；现代浏览器的默认值
+- `None`：都带，但必须同时设置 `Secure`
+
+</Question>
+
+<Question title="Session 和 JWT 有什么区别？各有什么优缺点？" hot>
+
+- **Session**：Cookie 里只有一个随机 ID，数据存在服务器上。容易撤销（删掉记录就下线），但服务器要存储，多台服务器要共享存储
+- **JWT**：用户信息直接放在 Token 里，用签名防止篡改，服务器不需要存储，适合多个服务之间使用。但签发后在过期前无法撤销，载荷只是编码而不是加密，不能放敏感信息
+
+JWT 常配合双 Token 使用：短期的访问令牌，加上可以撤销的长期刷新令牌。
+
+</Question>
+
+<Question title="Token 应该存在 localStorage 还是 Cookie 里？">
+
+- `localStorage`：不会自动发送，没有 CSRF 风险，但页面一旦有 XSS 漏洞，Token 就会被直接偷走
+- `HttpOnly` Cookie：脚本读不到，防止被窃取，但会被自动发送，要用 `SameSite`、CSRF Token 防御 CSRF
+
+常见的推荐是：访问令牌放在内存里，刷新令牌放在 `HttpOnly`、`Secure`、`SameSite` 的 Cookie 里。同站时直接用 Session 加 `HttpOnly` Cookie 往往最简单。无论哪种，防住 XSS 才是根本。
+
+</Question>
+
+<Question title="OAuth 2.0 授权码模式的流程是怎样的？">
+
+1. 网站把用户重定向到授权服务器，带上 `client_id`、回调地址、权限范围和随机的 `state`
+2. 用户登录并同意授权
+3. 授权服务器重定向回回调地址，带上一次性的授权码和原样的 `state`
+4. 网站的服务器检查 `state`，用授权码加 `client_secret` 换取访问令牌
+5. 用访问令牌调用接口
+
+`state` 防 CSRF；`client_secret` 只能放在服务器上，纯前端应用用 PKCE 代替。“用某某登录”通常是基于 OAuth 的 OpenID Connect。
+
+</Question>
+
+## HTTP 版本
+
+<Question title="HTTP/1.1、HTTP/2、HTTP/3 有什么区别？" hot>
+
+| 对比项 | HTTP/1.1 | HTTP/2 | HTTP/3 |
+| --- | --- | --- | --- |
+| 传输层 | TCP | TCP | QUIC（UDP） |
+| 格式 | 文本 | 二进制帧 | 二进制帧 |
+| 并发 | 一条连接一次一个请求，浏览器每个域名开 6 条 | 一条连接多路复用 | 多路复用 |
+| 队头阻塞 | HTTP 层和 TCP 层都有 | 只有 TCP 层 | 没有 |
+| 头部压缩 | 没有 | HPACK | QPACK |
+| 建立连接的往返 | TCP 加 TLS，2 到 3 个 | 同左 | 1 个，恢复时 0 个 |
+| 网络切换 | 重新连接 | 重新连接 | 连接迁移 |
+
+详见 [HTTP/1.1、HTTP/2 和 HTTP/3](/docs/network/http-versions)。
+
+</Question>
+
+<Question title="HTTP/2 的多路复用是怎么实现的？还有什么问题？" hot>
+
+HTTP/2 把请求和响应拆成很多二进制帧，每一帧带有流 ID。不同流的帧可以在同一条 TCP 连接上交错发送，接收方按流 ID 重新组装，所以一条连接就能并发大量请求，解决了 HTTP 层的队头阻塞。
+
+剩下的问题都来自 TCP：一个 TCP 包丢失，所有流都要等待（传输层队头阻塞）；握手需要多个往返；网络切换时连接断开。这些促成了 HTTP/3。
+
+</Question>
+
+<Question title="HTTP/2 的服务器推送为什么被淘汰了？用什么代替？">
+
+服务器推送经常推送浏览器已经缓存的资源，浪费带宽，而且很难用好，Chrome 已经移除了支持。替代方案是 103 Early Hints：服务器在生成页面的同时，先返回一个 103 响应，用 `Link` 头告诉浏览器要预加载哪些资源，由浏览器根据自己的缓存决定要不要下载。
+
+</Question>
+
+<Question title="HTTP/2 之后，以前的那些优化手段还需要吗？">
+
+- **域名分片**不需要了，反而有害：多个域名意味着多条连接，失去了多路复用和头部压缩的好处
+- **把所有代码合成一个大文件**不再必要，按路由适当拆分，缓存更精细；但也不要拆得太碎
+- **雪碧图、base64 内联小图片**的必要性下降
+- **预加载关键资源**仍然有用：多路复用解决不了“浏览器还不知道要下载它”的问题
+
+</Question>
+
+## HTTPS
+
+<Question title="HTTPS 是怎么保证安全的？" hot>
+
+HTTPS 是 HTTP 加 TLS，解决三个问题：
+
+- **加密**：用非对称的方式（ECDHE）协商出一个对称的会话密钥，之后的数据用对称加密，速度快
+- **完整性**：每段数据都带有认证标签，被篡改一个字节都会被发现
+- **身份认证**：服务器出示由 CA 签名的证书，浏览器沿证书链验证到内置信任的根证书，并检查域名、有效期和吊销状态
+
+详见 [HTTPS 的原理](/docs/network/https)。
+
+</Question>
+
+<Question title="说说 TLS 的握手过程，TLS 1.2 和 1.3 有什么区别？" hot>
+
+TLS 1.2（ECDHE）：客户端发 ClientHello；服务器回 ServerHello、证书、签过名的 ECDHE 公钥；客户端回自己的 ECDHE 公钥；双方算出会话密钥，互发 Finished。需要**两个往返**。
+
+TLS 1.3：客户端在 ClientHello 里直接带上自己的密钥交换公钥，服务器在 ServerHello 里回自己的，双方马上就能算出密钥，之后的证书等内容都加密传输。只需要**一个往返**。
+
+TLS 1.3 还删掉了 RSA 密钥交换、CBC 等不安全的选项，强制前向保密，并支持 0-RTT。详见 [TLS 握手的细节](/docs/network/tls-in-depth)。
+
+</Question>
+
+<Question title="什么是前向保密？为什么 RSA 密钥交换没有前向保密？">
+
+前向保密指：即使服务器的私钥将来泄露，过去录下来的通信也无法被解密。
+
+RSA 密钥交换中，预主密钥是用服务器的 RSA 公钥加密后传输的，拿到私钥就能解出过去每一次连接的密钥。ECDHE 每次连接都生成临时的密钥对，用完就丢弃，会话密钥从来没有在网络上传输过，私钥只用来签名证明身份。
+
+</Question>
+
+<Question title="0-RTT 有什么风险？">
+
+TLS 1.3 恢复会话、QUIC 时，客户端可以在第一个包里直接带上请求数据。风险是**重放攻击**：攻击者录下这个包再原样发一遍，服务器可能处理两次。所以 0-RTT 只能用于幂等的请求，服务器不能安全处理时返回 425 Too Early。
+
+</Question>
+
+<Question title="为什么抓包工具能看到 HTTPS 的内容？中间人攻击怎么防？">
+
+Charles 这类工具作为中间人，要求你在设备上安装并信任它的根证书，然后用这个根证书给每个网站临时签发证书，浏览器因为信任这个根证书就不报错了。
+
+防中间人攻击：使用 HTTPS 并且不忽略证书错误；用 HSTS 防止被降级成 HTTP，加入预加载列表连第一次访问都受保护；不要安装来历不明的根证书。App 可以用证书固定只信任自己内置的证书。
+
+</Question>

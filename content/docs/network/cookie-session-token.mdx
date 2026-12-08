@@ -1,0 +1,257 @@
+HTTP 是无状态的，服务器默认不记得你是谁。登录状态、购物车、偏好设置，都要靠每个请求带上一点“身份信息”来实现。常见的方案有 Cookie 加 Session，以及 Token（比如 JWT）。
+
+## Cookie
+
+### Cookie 怎么工作
+
+1. 服务器在响应里用 `Set-Cookie` 让浏览器保存一个值
+2. 之后每次向这个网站发请求，浏览器都**自动**在 `Cookie` 头里带上它
+
+```http
+HTTP/1.1 200 OK
+Set-Cookie: session=abc123; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=604800
+Set-Cookie: theme=dark; Path=/; Max-Age=31536000
+```
+
+```http
+GET /api/profile HTTP/1.1
+Cookie: session=abc123; theme=dark
+```
+
+一个响应可以有多个 `Set-Cookie`，每个设置一个 Cookie。
+
+### 属性
+
+| 属性 | 作用 |
+| --- | --- |
+| `Expires`、`Max-Age` | 过期时间。都不写就是会话 Cookie，关闭浏览器后失效（有些浏览器恢复会话时会保留） |
+| `Domain` | 哪些域名能收到。不写只发给当前域名本身；写成 `example.com` 则所有子域名都能收到 |
+| `Path` | 哪些路径下的请求会带上 |
+| `Secure` | 只在 HTTPS 请求里发送 |
+| `HttpOnly` | JS 用 `document.cookie` 读不到，防止被 XSS 窃取 |
+| `SameSite` | 跨站请求时是否发送：`Strict`、`Lax`、`None` |
+| `Partitioned` | 第三方 Cookie 按顶层网站分区存储，用于嵌入在别的网站里的内容 |
+
+前缀 `__Host-` 是一种加固写法：名字以它开头的 Cookie 必须有 `Secure`、`Path=/`，并且不能设置 `Domain`，这样子域名就无法覆盖它。
+
+### SameSite
+
+“站点”指协议加可注册域名：`a.example.com` 和 `b.example.com` 是同站，`example.com` 和 `other.com` 是跨站。
+
+| 值 | 跨站请求时 |
+| --- | --- |
+| `Strict` | 一律不带。从别的网站点链接进来，第一次请求也不带，用户会看起来像没登录 |
+| `Lax` | 只有顶层导航的 GET 请求（点链接跳转）会带；跨站的 POST、iframe、`fetch`、图片请求都不带 |
+| `None` | 都带，但必须同时设置 `Secure` |
+
+现代浏览器在没有写 `SameSite` 时，大多按 `Lax` 处理。`Lax` 本身就挡住了大部分 CSRF 攻击，见 [Web 安全](/docs/network/web-security)。
+
+### 第一方和第三方 Cookie
+
+- **第一方 Cookie**：当前地址栏里的网站设置的
+- **第三方 Cookie**：页面里嵌入的其他网站（广告、统计、社交按钮）设置的，可以用来跨网站追踪用户
+
+各浏览器都在限制第三方 Cookie：Safari 和 Firefox 默认就会拦截或隔离，Chrome 也提供了相关的限制和替代方案。依赖第三方 Cookie 的功能（嵌入式登录、跨站单点登录）要考虑替代方案，比如 `Partitioned` Cookie。
+
+### Cookie 的限制
+
+- 每个 Cookie 大约 4KB，每个域名能存的数量也有限
+- 会随**每一个**请求发送，包括图片、CSS 这些静态资源。Cookie 很大时，所有请求都会变慢
+- 静态资源放在单独的、不设置 Cookie 的域名上，可以避免带上无用的 Cookie
+
+前端读写 Cookie 的方法见 [本地存储](/docs/javascript/storage)。
+
+## Session
+
+### Session 怎么工作
+
+1. 用户登录成功，服务器生成一个随机的 Session ID，在服务器上记录“这个 ID 对应哪个用户”
+2. 用 `Set-Cookie` 把 Session ID 发给浏览器
+3. 之后的请求带上这个 Cookie，服务器用它查出对应的用户
+
+```text
+浏览器                         服务器
+  │ ── 登录：用户名和密码 ────→ │  验证通过，生成 sid=abc123
+  │                              │  存储：abc123 → { userId: 42 }
+  │ ←── Set-Cookie: sid=abc123 ─ │
+  │ ── Cookie: sid=abc123 ────→  │  查到 userId: 42
+```
+
+### 优点和缺点
+
+| 优点 | 缺点 |
+| --- | --- |
+| 退出登录、踢人下线很简单：删掉服务器上的记录就行 | 服务器要存储所有在线用户的 Session |
+| Cookie 里只有一个随机 ID，泄露的信息很少 | 多台服务器之间要共享 Session，一般放进 Redis |
+| 配合 `HttpOnly`、`Secure`、`SameSite`，安全性好 | 依赖 Cookie，跨域、原生 App 使用不方便 |
+
+### 注意事项
+
+- Session ID 要足够随机、足够长，不能被猜到
+- 登录成功后要**重新生成** Session ID，防止攻击者事先把一个已知的 ID 塞给用户（会话固定攻击）
+- 设置合理的过期时间，敏感操作要求重新验证密码
+
+## Token 和 JWT
+
+### Token 的思路
+
+服务器登录成功后发给客户端一个令牌，客户端每次请求时主动带上，常见的写法是放在 `Authorization` 头里：
+
+```http
+GET /api/profile HTTP/1.1
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+```
+
+Token 可以只是一个随机字符串（服务器照样要存储它），也可以是 **JWT**：把用户信息直接放进 Token 里，用签名防止篡改，服务器不用存储。
+
+### JWT 的结构
+
+JWT 由三部分组成，用点连接：`头部.载荷.签名`。
+
+```json filename="头部"
+{ "alg": "HS256", "typ": "JWT" }
+```
+
+```json filename="载荷"
+{ "sub": "42", "name": "小明", "role": "admin", "iat": 1796709667, "exp": 1796713267 }
+```
+
+```text filename="签名"
+HMACSHA256(base64url(头部) + "." + base64url(载荷), 服务器的密钥)
+```
+
+- 头部和载荷只是做了 base64url **编码**，**没有加密**，任何人都能解码看到内容，所以不能放密码这类敏感信息
+- 签名用服务器的密钥计算，篡改了载荷，签名就对不上，服务器会拒绝
+- 常用的标准字段：`sub` 用户标识、`exp` 过期时间、`iat` 签发时间、`iss` 签发者、`aud` 接收者
+
+```js
+// 在前端解码载荷，看看里面有什么（不能用来验证真假）
+const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")))
+```
+
+base64url 和普通 Base64 的区别是把 `+`、`/` 换成了 `-`、`_`，并去掉了末尾的 `=`，所以解码前要换回来。载荷里有中文时，`atob` 得到的是 UTF-8 字节，还要再用 `TextDecoder` 解码，见 [二进制数据](/docs/javascript/binary-data)。
+
+### 签名算法
+
+- `HS256`：对称的，签名和验证用同一个密钥，适合签发和验证都在自己的服务里
+- `RS256`、`ES256`：非对称的，私钥签名、公钥验证，适合把公钥分发给其他服务去验证
+- 验证时一定要指定允许的算法，不能信任 Token 头部里写的 `alg`，历史上出现过把 `alg` 改成 `none` 绕过验证的漏洞
+
+### JWT 的优点和缺点
+
+| 优点 | 缺点 |
+| --- | --- |
+| 服务器不用存储，验证签名就行，适合多台服务器、多个服务之间使用 | **签发之后无法撤销**：在过期之前一直有效，退出登录、修改密码后旧 Token 仍然能用 |
+| 不依赖 Cookie，原生 App、跨域都方便 | 载荷里的信息在过期前不会更新，比如权限变了要等重新签发 |
+| | 比一个随机 ID 大很多，每个请求都要带 |
+
+“无法撤销”是最大的问题。常见的补救办法是把有效期设得很短，再配合刷新令牌。
+
+## 双 Token：访问令牌和刷新令牌
+
+| 令牌 | 有效期 | 用途 | 存在哪里 |
+| --- | --- | --- | --- |
+| 访问令牌 | 短，比如 15 分钟 | 每个接口请求都带上 | 内存里（一个变量） |
+| 刷新令牌 | 长，比如 7 天到 30 天 | 只用来换新的访问令牌 | `HttpOnly`、`Secure` 的 Cookie |
+
+流程：
+
+1. 登录成功，返回访问令牌，并用 Cookie 设置刷新令牌
+2. 请求接口时带上访问令牌
+3. 接口返回 401，说明访问令牌过期了，就调用刷新接口，用刷新令牌换一个新的访问令牌，再重试原来的请求
+4. 刷新令牌存在服务器上，可以随时撤销；每次刷新时还可以换发一个新的刷新令牌（轮换），旧的立即作废
+
+### 同时有多个请求遇到 401
+
+页面上同时发出五个请求都返回 401，不能让它们各自去刷新一次。用一个共享的 Promise，保证只刷新一次：
+
+```js filename="lib/auth-fetch.js"
+let accessToken = null
+let refreshing = null
+
+async function refreshAccessToken() {
+  refreshing ??= fetch("/api/auth/refresh", { method: "POST", credentials: "include" })
+    .then((res) => {
+      if (!res.ok) throw new Error("登录已失效")
+      return res.json()
+    })
+    .then((data) => {
+      accessToken = data.accessToken
+      return accessToken
+    })
+    .finally(() => {
+      refreshing = null
+    })
+  return refreshing
+}
+
+export async function authFetch(url, options = {}) {
+  const send = () =>
+    fetch(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${accessToken}` } })
+
+  let res = await send()
+  if (res.status === 401) {
+    try {
+      await refreshAccessToken() // 并发的请求会等待同一次刷新
+    } catch {
+      location.href = "/login"
+      return res
+    }
+    res = await send()
+  }
+  return res
+}
+```
+
+## Token 存在哪里
+
+| 位置 | XSS 能否读取 | CSRF 风险 | 说明 |
+| --- | --- | --- | --- |
+| `localStorage` | 能 | 没有，因为不会自动发送 | 一旦页面有 XSS 漏洞，Token 直接被偷走 |
+| 内存（JS 变量） | 页面运行期间能被脚本拿到，但不会被持久保存 | 没有 | 刷新页面就没了，要配合刷新令牌恢复 |
+| `HttpOnly` Cookie | 不能 | 有，要靠 `SameSite` 等手段防御 | 比较推荐的做法 |
+
+没有完美的方案：防住 XSS 才是根本，一旦页面能执行攻击者的脚本，攻击者至少能以用户的身份发请求。常见的推荐组合是：访问令牌放内存，刷新令牌放 `HttpOnly`、`Secure`、`SameSite` 的 Cookie。如果前后端同站，直接用 Session 加 `HttpOnly` Cookie 往往最简单也最安全。
+
+## OAuth 2.0
+
+“用 GitHub 登录”“用微信登录”就是 OAuth。它解决的问题是：让第三方应用获得访问你在某个平台上数据的权限，而不用把那个平台的密码告诉它。
+
+### 授权码模式
+
+```text
+1. 你的网站把用户重定向到 GitHub 的授权页，带上 client_id、回调地址、要申请的权限、一个随机的 state
+2. 用户在 GitHub 上登录并同意授权
+3. GitHub 重定向回你的回调地址，带上一个一次性的授权码 code 和原样的 state
+4. 你的服务器检查 state 是否一致，然后用 code 加上 client_secret，向 GitHub 换取访问令牌
+5. 你的服务器用这个令牌调用 GitHub 的接口，获取用户信息
+```
+
+- `state` 用来防止 CSRF：确认回调确实对应你自己发起的那次授权
+- `client_secret` 只能放在服务器上，不能出现在前端代码里
+- 纯前端应用或手机 App 没有安全的地方存放密钥，要使用 **PKCE**：前端先生成一个随机值，把它的哈希放在第 1 步里，第 4 步换令牌时再提交原始值，服务器验证两者对得上
+
+### OAuth 和 OpenID Connect
+
+OAuth 2.0 本身只管**授权**（你能访问什么），不管**认证**（你是谁）。OpenID Connect 在 OAuth 之上增加了一个 ID Token（一个 JWT），用来告诉你的应用“登录的用户是谁”。“用某某登录”一般就是 OpenID Connect。
+
+实际项目里，登录相关的逻辑建议使用成熟的库（比如 Auth.js、各家云服务的认证 SDK），自己实现很容易出安全问题。
+
+## 常见问题
+
+### 跨域请求怎么带上 Cookie
+
+前端设置 `credentials: "include"`，服务器返回 `Access-Control-Allow-Credentials: true`，并且 `Access-Control-Allow-Origin` 写具体的源，不能是 `*`；Cookie 本身还要满足 `SameSite` 的要求，见 [跨域和 CORS](/docs/network/cors)。
+
+### 前端判断登录状态
+
+用 `HttpOnly` Cookie 时，前端读不到它，无法直接判断。常见做法是调用一个 `/api/me` 接口，返回 200 就是已登录；或者服务器同时设置一个不含敏感信息、JS 能读取的标记 Cookie。
+
+## 小结
+
+- Cookie 由服务器用 `Set-Cookie` 设置，浏览器自动随请求发送；`HttpOnly` 防 XSS 读取，`Secure` 只走 HTTPS，`SameSite` 控制跨站发送
+- Session：Cookie 里只存一个随机 ID，数据在服务器上，容易撤销，多台服务器要共享存储
+- JWT：头部、载荷、签名三部分，载荷只是编码不是加密；不用存储，但签发后无法撤销
+- 双 Token：短期访问令牌加长期刷新令牌，并发的 401 只刷新一次
+- Token 放 `localStorage` 怕 XSS，放 Cookie 要防 CSRF；同站时 Session 加 `HttpOnly` Cookie 最简单
+- OAuth 授权码模式要校验 `state`，前端应用用 PKCE；“用某某登录”是 OpenID Connect

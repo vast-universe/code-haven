@@ -1,0 +1,226 @@
+HTTP 缓存让浏览器、CDN 可以直接复用之前拿到的响应，不用每次都去服务器下载。用得好，第二次打开页面几乎瞬间完成；用得不好，用户一直看到旧版本，或者缓存了不该缓存的私人数据。
+
+## 缓存存在哪里
+
+| 位置 | 说明 |
+| --- | --- |
+| 浏览器的内存缓存 | 当前页面刚用过的资源，关闭标签页就没了 |
+| 浏览器的磁盘缓存 | 长期保存，HTTP 缓存规则主要作用在这里 |
+| Service Worker 缓存 | 由你的代码控制，优先于 HTTP 缓存，见 [Service Worker 和离线缓存](/docs/javascript/service-worker) |
+| 共享缓存 | CDN、反向代理，多个用户共用，见 [CDN、反向代理和负载均衡](/docs/network/cdn-and-proxy) |
+
+浏览器里称为“私有缓存”，只给一个用户用；CDN 这类称为“共享缓存”。这个区分很重要：带用户信息的响应绝对不能进入共享缓存。
+
+## 两种缓存
+
+```text
+发请求之前，先看本地有没有缓存
+  ├─ 没有 → 正常请求
+  └─ 有
+      ├─ 还新鲜（没过期）→ 直接用，不发请求          ← 强缓存
+      └─ 过期了 → 带上标识问服务器“变了没有”         ← 协商缓存
+            ├─ 没变 → 304，没有正文，继续用本地的
+            └─ 变了 → 200，返回新内容
+```
+
+在 DevTools 的 Network 面板里：强缓存显示为 `(disk cache)` 或 `(memory cache)`，状态 200；协商缓存命中显示状态 304。
+
+## 强缓存
+
+### Cache-Control
+
+```http
+Cache-Control: public, max-age=31536000, immutable
+```
+
+`max-age` 表示从响应生成开始，多少秒之内是新鲜的，这段时间里直接用缓存，完全不发请求。
+
+### Expires
+
+```http
+Expires: Wed, 09 Dec 2026 08:00:00 GMT
+```
+
+HTTP/1.0 的写法，给一个绝对的过期时间。缺点是依赖客户端的时钟，客户端时间不准就会出错。同时存在时，`Cache-Control` 的 `max-age` 优先。
+
+### Age
+
+响应经过 CDN 时，CDN 会加上 `Age` 头，表示这个响应已经在缓存里放了多少秒。浏览器计算剩余的新鲜时间时，要用 `max-age` 减去 `Age`。
+
+## 协商缓存
+
+### ETag 和 If-None-Match
+
+服务器给资源一个标识（通常是内容的哈希）：
+
+```http
+HTTP/1.1 200 OK
+ETag: "33a64df5"
+Cache-Control: no-cache
+```
+
+下次请求时，浏览器带上这个标识：
+
+```http
+GET /api/config HTTP/1.1
+If-None-Match: "33a64df5"
+```
+
+服务器比较当前的 ETag，相同就返回 304，不带正文；不同就返回 200 和新内容。
+
+`W/"33a64df5"` 这种带 `W/` 的叫弱 ETag，表示内容在语义上相同，但字节不一定完全一样，比如压缩方式不同。
+
+### Last-Modified 和 If-Modified-Since
+
+```http
+Last-Modified: Tue, 08 Dec 2026 06:00:00 GMT
+```
+
+```http
+If-Modified-Since: Tue, 08 Dec 2026 06:00:00 GMT
+```
+
+按修改时间比较。缺点：
+
+- 精度只到秒，一秒内修改了多次就判断不出来
+- 文件内容没变、只是修改时间变了（比如重新部署时复制了文件），也会被认为变了
+- 有些内容根本没有“修改时间”
+
+两者同时存在时，服务器优先比较 ETag。
+
+### 304 也有成本
+
+协商缓存命中虽然不用下载正文，但还是要发一次请求、等一个往返。网络慢的时候，几十个 304 加起来也很慢。所以能用强缓存的资源，尽量用强缓存。
+
+## Cache-Control 的指令
+
+### 响应里的指令
+
+| 指令 | 作用 |
+| --- | --- |
+| `max-age=秒` | 在浏览器和共享缓存里新鲜多久 |
+| `s-maxage=秒` | 只对共享缓存（CDN）生效，优先于 `max-age` |
+| `no-cache` | **可以缓存**，但每次使用前都要先问服务器（协商缓存） |
+| `no-store` | **完全不缓存**，任何地方都不能存 |
+| `private` | 只能存在浏览器里，CDN 不能缓存 |
+| `public` | 可以被共享缓存存储，即使请求带了 `Authorization` |
+| `must-revalidate` | 过期之后必须重新验证，不能用过期的内容 |
+| `immutable` | 新鲜期内内容不会变，用户刷新页面时也不用重新验证 |
+| `stale-while-revalidate=秒` | 过期后的这段时间里，可以先返回旧内容，同时在后台重新验证 |
+| `stale-if-error=秒` | 重新验证时服务器出错，可以继续用旧内容 |
+
+### no-cache 和 no-store
+
+这两个最容易搞混：
+
+- `no-cache` 不是“不缓存”，而是“缓存了也要先验证”，适合 HTML 这类需要及时更新、但大部分时候没变的内容
+- `no-store` 才是真正的“不要存”，适合含有敏感信息的响应，比如账户余额、个人资料
+
+### 请求里的指令
+
+浏览器在一些情况下会在请求里带上 `Cache-Control`：
+
+- 普通刷新：主页面的请求会重新验证，页面里的子资源一般仍然按缓存规则处理
+- 强制刷新（Shift 加刷新）：请求带上 `Cache-Control: no-cache`，所有资源都绕过缓存重新下载
+
+## 没有写缓存头会怎样
+
+响应没有 `Cache-Control` 和 `Expires`，但有 `Last-Modified` 时，浏览器会**启发式缓存**：通常把“距离上次修改的时间”的 10% 当作新鲜期。一个一年前修改过的文件，可能被缓存一个多月。
+
+这经常是“发版后用户还看到旧页面”的原因。所以每个响应都应该明确写出缓存策略，哪怕是 `no-cache`。
+
+## Vary
+
+同一个地址，可能因为请求头不同而返回不同的内容。`Vary` 告诉缓存“要按哪些请求头区分缓存”：
+
+```http
+Vary: Accept-Encoding
+Vary: Accept-Language
+```
+
+- 按 `Accept-Encoding` 返回 gzip 或 Brotli 时，要写 `Vary: Accept-Encoding`
+- 不要写 `Vary: User-Agent`，每个浏览器版本都会产生一份缓存，CDN 的命中率会变得很低
+- `Vary: *` 表示无法缓存
+
+## 推荐的缓存策略
+
+### 静态资源：文件名带哈希，缓存一年
+
+```http
+Cache-Control: public, max-age=31536000, immutable
+```
+
+构建工具会给文件名加上内容的哈希，比如 `app.3f9a1c.js`。内容变了，文件名就变了，新的 HTML 引用新的文件名，旧缓存自然就不会被用到。所以可以放心地缓存很久。Next.js 的 `/_next/static/` 下的文件就是这样处理的。
+
+### HTML：每次都验证
+
+```http
+Cache-Control: no-cache
+ETag: "..."
+```
+
+HTML 是入口，它引用了哪些带哈希的资源，决定了用户看到的是哪个版本。HTML 被强缓存住，就算服务器上已经发了新版本，用户也拿不到新的资源地址。
+
+### 接口数据：按情况决定
+
+| 数据 | 策略 |
+| --- | --- |
+| 个人信息、订单、余额 | `private, no-store` 或 `private, no-cache` |
+| 公共的配置、商品列表 | `public, max-age=60, stale-while-revalidate=300`，短时间缓存，过期后后台更新 |
+| 实时性要求很高的数据 | `no-store` |
+
+### 不带哈希的静态文件
+
+`favicon.ico`、`robots.txt`、用户上传的图片这类文件名不会变的资源，用较短的 `max-age` 加上 ETag，或者在内容变化时修改地址（比如加查询参数 `?v=2`）。
+
+## 在 Next.js 里设置
+
+```ts filename="next.config.ts"
+const nextConfig = {
+  async headers() {
+    return [
+      {
+        source: "/images/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],
+      },
+    ]
+  },
+}
+```
+
+```ts filename="app/api/config/route.ts"
+export async function GET() {
+  return Response.json(await getConfig(), {
+    headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300" },
+  })
+}
+```
+
+Next.js 框架本身也会给页面和数据设置缓存头，而且有一套自己的服务端缓存机制，规则和这里的 HTTP 缓存是两层东西，以官方文档为准。
+
+## 常见问题
+
+### 发版后用户还是看到旧页面
+
+按顺序排查：
+
+1. HTML 的响应头是不是被设置了较长的 `max-age`，或者根本没写缓存头导致启发式缓存
+2. CDN 上的 HTML 有没有刷新
+3. 有没有注册 Service Worker，并且用缓存优先的策略缓存了 HTML
+
+### 接口返回了别人的数据
+
+几乎都是共享缓存的问题：带有用户信息的响应被标记成了 `public`，或者没有写 `private`，CDN 把第一个用户的响应缓存下来，返回给了其他人。个人数据的接口一定要写 `private` 或 `no-store`。
+
+### 刷新和地址栏回车有什么区别
+
+在地址栏回车、点击链接，按正常的缓存规则走；点刷新按钮会重新验证主页面；强制刷新会让所有资源绕过缓存。测试缓存效果时，不要用刷新按钮，而是重新打开地址。
+
+## 小结
+
+- 强缓存：新鲜期内直接用，不发请求，用 `Cache-Control: max-age` 控制
+- 协商缓存：过期后用 `ETag` 或 `Last-Modified` 问服务器，没变返回 304
+- `no-cache` 是“每次都验证”，`no-store` 才是“不缓存”；`private` 不让 CDN 缓存
+- 没写缓存头会触发启发式缓存，每个响应都应该明确写出策略
+- 带哈希的静态资源缓存一年加 `immutable`；HTML 用 `no-cache`；个人数据用 `private`
+- 按请求头区分内容时要写 `Vary`
