@@ -1,0 +1,233 @@
+二分查找在有序的数据里，每次和中间的元素比较，排除一半，O(log n) 就能找到目标。思路很简单，但边界很容易写错：循环条件是小于还是小于等于、更新时要不要加一。这一篇用统一的写法把边界讲清楚，再介绍“二分答案”这种更通用的用法。
+
+## 基本写法
+
+```js
+function binarySearch(nums, target) {
+  let left = 0
+  let right = nums.length - 1 // 搜索区间是 [left, right]，两边都包含
+  while (left <= right) {
+    // 区间里还有元素
+    const mid = left + ((right - left) >> 1)
+    if (nums[mid] === target) return mid
+    if (nums[mid] < target) left = mid + 1 // mid 已经检查过了，排除它
+    else right = mid - 1
+  }
+  return -1
+}
+
+binarySearch([1, 3, 5, 7, 9, 11], 7) // 3
+```
+
+### 守住区间的定义
+
+二分查找写对的关键，是始终守住“搜索区间”的定义：
+
+- 定义成 `[left, right]`，两边都包含：初始 `right = n - 1`，循环条件 `left <= right`，更新 `right = mid - 1`
+- 定义成 `[left, right)`，右边不包含：初始 `right = n`，循环条件 `left < right`，更新 `right = mid`
+
+两种都可以，但不能混用。下面查找边界时用第二种。
+
+### mid 的计算
+
+`left + ((right - left) >> 1)` 等于向下取整的平均值。在其他语言里，直接写 `(left + right) / 2` 可能整数溢出；JS 的数字不会溢出，但右移运算会先转成 32 位整数，所以下标超过 21 亿时要改用 `Math.floor((left + right) / 2)`。
+
+## 查找边界
+
+数组里有重复的值时，常常要找“第一个”或“最后一个”。
+
+### 第一个大于等于目标的位置
+
+```js
+// 返回第一个 nums[i] >= target 的下标；都比 target 小就返回 nums.length
+function lowerBound(nums, target) {
+  let left = 0
+  let right = nums.length // 区间 [left, right)
+  while (left < right) {
+    const mid = (left + right) >> 1
+    if (nums[mid] < target) left = mid + 1 // mid 太小，答案在右边
+    else right = mid // mid 可能就是答案，保留它
+  }
+  return left
+}
+```
+
+### 第一个大于目标的位置
+
+只差一个等号：
+
+```js
+function upperBound(nums, target) {
+  let left = 0
+  let right = nums.length
+  while (left < right) {
+    const mid = (left + right) >> 1
+    if (nums[mid] <= target) left = mid + 1
+    else right = mid
+  }
+  return left
+}
+```
+
+### 用它们回答各种问题
+
+```js
+const nums = [1, 2, 2, 2, 3, 5]
+
+const first = lowerBound(nums, 2) // 1：第一个 2
+const last = upperBound(nums, 2) - 1 // 3：最后一个 2
+const count = upperBound(nums, 2) - lowerBound(nums, 2) // 3：2 出现了几次
+const exists = nums[lowerBound(nums, 4)] === 4 // false
+const insertAt = lowerBound(nums, 4) // 5：4 应该插在这里才能保持有序
+```
+
+```js
+// 往有序数组里插入，保持有序
+function insertSorted(list, value) {
+  list.splice(lowerBound(list, value), 0, value)
+  return list
+}
+```
+
+`splice` 本身是 O(n)，但比每次插入后重新排序快得多。
+
+## 旋转有序数组
+
+一个升序数组在某个位置被“旋转”了，比如 `[4, 5, 6, 7, 0, 1, 2]`，仍然要 O(log n) 地查找。关键是：从中间分开，**至少有一半是有序的**：
+
+```js
+function searchRotated(nums, target) {
+  let left = 0
+  let right = nums.length - 1
+  while (left <= right) {
+    const mid = (left + right) >> 1
+    if (nums[mid] === target) return mid
+    if (nums[left] <= nums[mid]) {
+      // 左半边是有序的
+      if (nums[left] <= target && target < nums[mid]) right = mid - 1
+      else left = mid + 1
+    } else {
+      // 右半边是有序的
+      if (nums[mid] < target && target <= nums[right]) left = mid + 1
+      else right = mid - 1
+    }
+  }
+  return -1
+}
+
+searchRotated([4, 5, 6, 7, 0, 1, 2], 0) // 4
+```
+
+判断目标在不在有序的那一半里，在就去那一半找，不在就去另一半。
+
+### 找旋转数组的最小值
+
+```js
+function findMin(nums) {
+  let left = 0
+  let right = nums.length - 1
+  while (left < right) {
+    const mid = (left + right) >> 1
+    if (nums[mid] > nums[right]) left = mid + 1 // 最小值在右边
+    else right = mid // mid 可能就是最小值
+  }
+  return nums[left]
+}
+```
+
+## 二分答案
+
+二分不只能在数组里找元素。只要问题满足：**答案越大越容易满足条件**（或者反过来），就可以对答案本身进行二分。
+
+### 吃香蕉的最小速度
+
+有几堆香蕉，每小时最多吃 k 根（一堆吃完了这个小时就不再吃别的），要在 h 小时内吃完，求最小的 k：
+
+```js
+function minEatingSpeed(piles, hours) {
+  const canFinish = (speed) => {
+    let total = 0
+    for (const pile of piles) total += Math.ceil(pile / speed)
+    return total <= hours
+  }
+  let left = 1
+  let right = Math.max(...piles) // 速度再大也没意义了
+  while (left < right) {
+    const mid = (left + right) >> 1
+    if (canFinish(mid)) right = mid // 能吃完，试试更慢的
+    else left = mid + 1
+  }
+  return left
+}
+
+minEatingSpeed([3, 6, 7, 11], 8) // 4
+```
+
+思路是：
+
+1. 确定答案的范围：最小 1，最大是最大的那一堆
+2. 写一个检查函数：给定一个答案，判断它是否满足条件
+3. 速度越快越容易吃完，满足单调性，所以可以二分找到“刚好满足条件”的最小值
+
+“最小化最大值”“最大化最小值”这类题，大多可以用二分答案解决：分割数组使最大的和最小、在规定天数内运完货物的最小载重、安排位置使最近的距离最大。
+
+### 整数平方根
+
+```js
+function sqrtFloor(x) {
+  let left = 0
+  let right = x
+  while (left < right) {
+    const mid = Math.floor((left + right + 1) / 2) // 向上取整，避免死循环
+    if (mid * mid <= x) left = mid
+    else right = mid - 1
+  }
+  return left
+}
+
+sqrtFloor(8) // 2
+```
+
+找“最后一个满足条件的值”时，更新是 `left = mid`，这时 mid 必须向上取整：否则当 `right = left + 1` 时，mid 总是等于 left，区间永远不会缩小。
+
+### 在小数上二分
+
+答案是小数时，不再比较 `left < right`，而是固定循环一定的次数，或者区间小于精度就停：
+
+```js
+function cubeRoot(x) {
+  let left = Math.min(-1, x)
+  let right = Math.max(1, x)
+  for (let i = 0; i < 100; i++) {
+    const mid = (left + right) / 2
+    if (mid ** 3 < x) left = mid
+    else right = mid
+  }
+  return left
+}
+```
+
+## 前端里的二分
+
+- **虚拟列表**：每一项高度不同时，预先算出每一项的累计偏移量，滚动时用二分找到当前应该从哪一项开始渲染，见 [前端里的算法](/docs/algorithms/frontend-algorithms)
+- **文字截断**：在有限的宽度里放下尽可能多的文字，对字数二分，每次测量宽度
+- **`git bisect`**：在一串提交里二分查找第一个引入 bug 的提交，每次只要测试中间的那个版本
+
+## 常见的错误
+
+| 错误 | 后果 | 怎么避免 |
+| --- | --- | --- |
+| 循环条件和区间定义不一致 | 漏掉元素或者越界 | 先定义区间是闭区间还是半开区间，再写其他部分 |
+| 闭区间里写成 `right = mid` | 死循环 | 闭区间里 mid 已经检查过，要减一 |
+| `left = mid` 时 mid 向下取整 | 死循环 | 改成向上取整 |
+| 数组没有排序 | 结果错误 | 二分的前提是单调 |
+| 用二分查找第一个出现的位置，却在相等时直接返回 | 返回的不一定是第一个 | 用 lowerBound 的写法 |
+
+## 小结
+
+- 二分查找要求数据有序（更一般地说，满足单调性），复杂度 O(log n)
+- 先定义搜索区间（闭区间或半开区间），循环条件和更新方式都按这个定义来
+- lowerBound 找第一个大于等于目标的位置，upperBound 找第一个大于目标的位置，组合起来能解决首次出现、最后出现、出现次数、插入位置
+- 旋转数组：至少有一半是有序的，判断目标在不在那一半
+- 二分答案：确定范围、写检查函数、利用单调性二分，适合“最小化最大值”这类问题
+- `left = mid` 时 mid 要向上取整，否则会死循环

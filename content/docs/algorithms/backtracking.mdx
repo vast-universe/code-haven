@@ -1,0 +1,327 @@
+回溯就是“试一试，不行就退回来换一条路”。它本质上是对所有可能的选择做深度优先搜索：做一个选择，递归下去，回来时撤销这个选择，再试下一个。排列、组合、子集、数独、N 皇后，都是回溯。
+
+## 决策树
+
+以“求 [1, 2, 3] 的全排列”为例，每一步从还没用过的数里选一个：
+
+```text
+                      []
+          /           |           \
+        [1]          [2]          [3]
+       /   \        /   \        /   \
+    [1,2] [1,3]  [2,1] [2,3]  [3,1] [3,2]
+      |     |      |     |      |     |
+   [1,2,3][1,3,2][2,1,3][2,3,1][3,1,2][3,2,1]
+```
+
+回溯就是遍历这棵树：每个节点代表一个“已经做了的选择”，叶子节点就是一个完整的答案。
+
+## 模板
+
+```js
+function backtrack(path, choices) {
+  if (/* 满足结束条件 */ false) {
+    result.push([...path]) // 注意要复制一份，path 之后还会被修改
+    return
+  }
+  for (const choice of choices) {
+    if (/* 这个选择不合法 */ false) continue // 剪枝
+    path.push(choice) // 做选择
+    backtrack(path, choices) // 进入下一层
+    path.pop() // 撤销选择
+  }
+}
+```
+
+三个要素：
+
+1. **路径**：已经做了哪些选择
+2. **选择列表**：当前还可以做哪些选择
+3. **结束条件**：什么时候得到了一个完整的答案
+
+`push` 和 `pop` 是成对出现的：进入下一层之前做选择，回来之后撤销，让状态恢复到这一层开始的样子。
+
+## 全排列
+
+```js
+function permute(nums) {
+  const result = []
+  const path = []
+  const used = new Array(nums.length).fill(false)
+
+  function backtrack() {
+    if (path.length === nums.length) {
+      result.push([...path])
+      return
+    }
+    for (let i = 0; i < nums.length; i++) {
+      if (used[i]) continue
+      used[i] = true
+      path.push(nums[i])
+      backtrack()
+      path.pop()
+      used[i] = false
+    }
+  }
+
+  backtrack()
+  return result
+}
+
+permute([1, 2, 3]).length // 6
+```
+
+排列和顺序有关：每一层都可以从头开始选，用 `used` 数组记录哪些已经用过。
+
+## 子集和组合
+
+### 子集
+
+```js
+function subsets(nums) {
+  const result = []
+  const path = []
+
+  function backtrack(start) {
+    result.push([...path]) // 每个节点都是一个子集，不只是叶子
+    for (let i = start; i < nums.length; i++) {
+      path.push(nums[i])
+      backtrack(i + 1) // 只往后选，避免 [1,2] 和 [2,1] 重复
+      path.pop()
+    }
+  }
+
+  backtrack(0)
+  return result
+}
+
+subsets([1, 2, 3]) // [[], [1], [1,2], [1,2,3], [1,3], [2], [2,3], [3]]
+```
+
+组合和顺序无关，用一个 `start` 参数，保证只往后选，就不会出现顺序不同的重复结果。
+
+### 组合：从 n 个数里选 k 个
+
+```js
+function combine(n, k) {
+  const result = []
+  const path = []
+
+  function backtrack(start) {
+    if (path.length === k) {
+      result.push([...path])
+      return
+    }
+    // 剪枝：剩下的数不够凑满 k 个，就不用再试了
+    for (let i = start; i <= n - (k - path.length) + 1; i++) {
+      path.push(i)
+      backtrack(i + 1)
+      path.pop()
+    }
+  }
+
+  backtrack(1)
+  return result
+}
+
+combine(4, 2) // [[1,2], [1,3], [1,4], [2,3], [2,4], [3,4]]
+```
+
+### 组合总和：每个数可以重复使用
+
+```js
+function combinationSum(candidates, target) {
+  const result = []
+  const path = []
+  const sorted = [...candidates].sort((a, b) => a - b)
+
+  function backtrack(start, remain) {
+    if (remain === 0) {
+      result.push([...path])
+      return
+    }
+    for (let i = start; i < sorted.length; i++) {
+      if (sorted[i] > remain) break // 排过序，后面的更大，直接结束
+      path.push(sorted[i])
+      backtrack(i, remain - sorted[i]) // 传 i 而不是 i + 1：同一个数可以再选
+      path.pop()
+    }
+  }
+
+  backtrack(0, target)
+  return result
+}
+
+combinationSum([2, 3, 6, 7], 7) // [[2, 2, 3], [7]]
+```
+
+## 有重复元素时的去重
+
+`[1, 1, 2]` 的全排列，如果直接用上面的写法，会得到重复的结果。去重的方法是：**先排序，让相同的数挨在一起，在同一层里跳过重复的选择**：
+
+```js
+function permuteUnique(nums) {
+  const sorted = [...nums].sort((a, b) => a - b)
+  const result = []
+  const path = []
+  const used = new Array(sorted.length).fill(false)
+
+  function backtrack() {
+    if (path.length === sorted.length) {
+      result.push([...path])
+      return
+    }
+    for (let i = 0; i < sorted.length; i++) {
+      if (used[i]) continue
+      // 和前一个相同，而且前一个在这一层还没被用：说明这一层已经试过这个值了
+      if (i > 0 && sorted[i] === sorted[i - 1] && !used[i - 1]) continue
+      used[i] = true
+      path.push(sorted[i])
+      backtrack()
+      path.pop()
+      used[i] = false
+    }
+  }
+
+  backtrack()
+  return result
+}
+
+permuteUnique([1, 1, 2]) // [[1,1,2], [1,2,1], [2,1,1]]
+```
+
+组合和子集的去重更简单：`if (i > start && sorted[i] === sorted[i - 1]) continue`。
+
+## 不用路径数组的写法
+
+有时路径可以用参数传下去，不需要手动撤销，因为每次传的都是新值：
+
+```js
+// 生成 n 对合法的括号
+function generateParenthesis(n) {
+  const result = []
+  function build(path, open, close) {
+    if (path.length === 2 * n) {
+      result.push(path)
+      return
+    }
+    if (open < n) build(path + "(", open + 1, close) // 还能放左括号
+    if (close < open) build(path + ")", open, close + 1) // 右括号不能多于左括号
+  }
+  build("", 0, 0)
+  return result
+}
+
+generateParenthesis(3) // ["((()))", "(()())", "(())()", "()(())", "()()()"]
+```
+
+字符串是不可变的，`path + "("` 产生了一个新字符串，原来的 `path` 没变，所以不需要撤销。
+
+## N 皇后
+
+在 n × n 的棋盘上放 n 个皇后，任意两个不能在同一行、同一列、同一条斜线上。一行一行地放，用三个集合记录被占用的列和两个方向的斜线：
+
+```js
+function solveNQueens(n) {
+  const result = []
+  const columns = new Set()
+  const diagonals = new Set() // 同一条左上到右下的斜线上，row - col 相同
+  const antiDiagonals = new Set() // 同一条右上到左下的斜线上，row + col 相同
+  const placed = [] // placed[row] = 这一行皇后所在的列
+
+  function place(row) {
+    if (row === n) {
+      result.push(placed.map((col) => ".".repeat(col) + "Q" + ".".repeat(n - col - 1)))
+      return
+    }
+    for (let col = 0; col < n; col++) {
+      if (columns.has(col) || diagonals.has(row - col) || antiDiagonals.has(row + col)) continue
+      columns.add(col)
+      diagonals.add(row - col)
+      antiDiagonals.add(row + col)
+      placed.push(col)
+      place(row + 1)
+      columns.delete(col)
+      diagonals.delete(row - col)
+      antiDiagonals.delete(row + col)
+      placed.pop()
+    }
+  }
+
+  place(0)
+  return result
+}
+
+solveNQueens(4).length // 2
+solveNQueens(8).length // 92
+```
+
+用集合判断冲突是 O(1)，不用每次都扫描整个棋盘。
+
+## 网格上的回溯：单词搜索
+
+在字母网格里，能不能沿着相邻的格子拼出一个单词（每个格子只能用一次）：
+
+```js
+function exist(board, word) {
+  const rows = board.length
+  const cols = board[0].length
+
+  function dfs(r, c, i) {
+    if (i === word.length) return true
+    if (r < 0 || r >= rows || c < 0 || c >= cols || board[r][c] !== word[i]) return false
+    const saved = board[r][c]
+    board[r][c] = "#" // 标记为已使用
+    const found = dfs(r + 1, c, i + 1) || dfs(r - 1, c, i + 1) || dfs(r, c + 1, i + 1) || dfs(r, c - 1, i + 1)
+    board[r][c] = saved // 撤销标记
+    return found
+  }
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (dfs(r, c, 0)) return true
+    }
+  }
+  return false
+}
+```
+
+直接修改网格做标记、回来时恢复，省去了一个额外的“已访问”数组。
+
+## 剪枝
+
+回溯的复杂度通常是指数级的（全排列 n!，子集 2ⁿ），能不能跑得动，很大程度上取决于剪枝：尽早发现“这条路不可能得到答案”，就不再往下走。
+
+- **排序后提前结束**：组合总和里，当前的数已经大于剩下的目标，后面的更大，直接 `break`
+- **数量不够**：组合里剩下的数凑不满 k 个
+- **约束检查**：N 皇后在放下之前就检查冲突，而不是放满了再检查
+- **记录已经失败的状态**：同样的状态再次出现时直接返回，这就走向了记忆化搜索，见 [动态规划](/docs/algorithms/dynamic-programming)
+
+## 排列、组合、子集怎么区分
+
+| 问题 | 和顺序有关吗 | 写法 |
+| --- | --- | --- |
+| 排列 | 有关 | 每层从头选，用 `used` 数组 |
+| 组合、子集 | 无关 | 用 `start`，只往后选 |
+| 元素可以重复使用 | | 递归时传 `i`，而不是 `i + 1` |
+| 输入有重复元素 | | 先排序，同一层跳过相同的值 |
+| 子集 | | 每个节点都记录，不只是叶子 |
+
+## 常见问题
+
+### 为什么结果都是空数组
+
+存答案时写成了 `result.push(path)`：存进去的是同一个数组的引用，回溯结束时 `path` 已经被 `pop` 空了。要存一份副本：`[...path]`。
+
+### 回溯和动态规划有什么区别
+
+回溯要列举出所有具体的方案；动态规划一般只求方案的数量或最优值，并且子问题有重叠，可以复用结果。只问“有多少种”时，先想想能不能用动态规划。
+
+## 小结
+
+- 回溯是对决策树的深度优先搜索：做选择、递归、撤销选择
+- 三要素：路径、选择列表、结束条件；存答案时要复制路径
+- 排列用 `used`，组合和子集用 `start`；可重复使用就传 `i`
+- 输入有重复：排序后在同一层跳过相同的值
+- 复杂度通常是指数级，剪枝决定能不能跑得动
+- 网格搜索可以直接修改格子做标记，回来时恢复

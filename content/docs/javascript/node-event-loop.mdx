@@ -69,7 +69,7 @@ fs.readFile(__filename, () => {
 
 JS 是单线程的，但 Node 本身不是：
 
-- 网络 I/O 交给操作系统的异步机制（epoll、kqueue 等），不占线程
+- 网络 I/O 交给操作系统的 I/O 多路复用机制（epoll、kqueue 等），不占线程，原理见 [网络 I/O 模型](/docs/network/io-models)
 - 文件读写、`dns.lookup`、`crypto` 的部分方法（比如 `pbkdf2`、`scrypt`）、`zlib` 压缩，交给 libuv 的线程池执行
 
 线程池默认只有 4 个线程，可以用环境变量 `UV_THREADPOOL_SIZE` 调大。同时有大量文件读写或加密操作时，后面的任务会排队。

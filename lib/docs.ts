@@ -151,7 +151,7 @@ export const techs: Tech[] = [
           {
             slug: "variables-and-scope",
             title: "变量和作用域",
-            description: "var、let、const 的区别，作用域和变量提升。",
+            description: "var、let、const 的区别，作用域和变量提升，全局作用域的两层和块级作用域的细节。",
           },
           {
             slug: "data-types",
@@ -166,7 +166,7 @@ export const techs: Tech[] = [
           {
             slug: "error-handling",
             title: "错误处理",
-            description: "错误类型、try/catch/finally、自定义错误和全局兜底。",
+            description: "错误类型、try/catch/finally、自定义错误，错误分类、断言、错误监控和 React 错误边界。",
           },
         ],
       },
@@ -218,17 +218,17 @@ export const techs: Tech[] = [
           {
             slug: "functions-and-closures",
             title: "函数和闭包",
-            description: "函数的几种写法、闭包的原理和用法。",
+            description: "函数的几种写法、arguments 和 IIFE，闭包的用法、完整的防抖节流、React 的闭包陷阱。",
           },
           {
             slug: "this",
             title: "this 指向",
-            description: "不同调用方式下 this 指向谁，以及 call、apply、bind。",
+            description: "不同调用方式下 this 指向谁，call、apply、bind，间接调用、class 和全局环境里的 this。",
           },
           {
             slug: "prototype-and-class",
             title: "原型和 class",
-            description: "原型链、继承，以及 ES6 的 class 写法。",
+            description: "原型链的全貌、ES5 的几种继承、class 的写法、继承内置类和 Mixin。",
           },
         ],
       },
@@ -249,7 +249,7 @@ export const techs: Tech[] = [
           {
             slug: "modules",
             title: "模块",
-            description: "import 和 export 的写法，ES Module 和 CommonJS 的区别。",
+            description: "import 和 export 的写法，单例和实时绑定、导入 JSON、import.meta、动态导入和 CommonJS 互操作。",
           },
           {
             slug: "map-and-set",
@@ -269,7 +269,7 @@ export const techs: Tech[] = [
           {
             slug: "iterators-and-generators",
             title: "迭代器和生成器",
-            description: "可迭代协议、for...of 和生成器函数。",
+            description: "可迭代协议、生成器的 next 传值、return 和 throw、yield*，以及异步迭代。",
           },
         ],
       },
@@ -285,12 +285,12 @@ export const techs: Tech[] = [
           {
             slug: "promise",
             title: "Promise",
-            description: "Promise 的状态、链式调用和并发方法。",
+            description: "Promise 的状态、链式调用和并发方法，thenable、promisify、串行执行、取消和常见反模式。",
           },
           {
             slug: "async-await",
             title: "async / await",
-            description: "用同步的写法写异步代码，以及错误处理。",
+            description: "用同步的写法写异步代码，错误处理、return await、并行时的取消、竞态和异步初始化。",
           },
         ],
       },
@@ -301,12 +301,12 @@ export const techs: Tech[] = [
           {
             slug: "dom",
             title: "DOM 操作",
-            description: "查找、修改、创建和删除元素。",
+            description: "查找、修改、创建和删除元素，节点遍历、property 和 attribute、尺寸和位置。",
           },
           {
             slug: "events",
             title: "事件",
-            description: "事件监听、冒泡和事件委托。",
+            description: "事件监听、冒泡和委托，键盘和输入法、指针和焦点事件，自定义事件和 EventTarget。",
           },
           {
             slug: "bom",
@@ -316,12 +316,12 @@ export const techs: Tech[] = [
           {
             slug: "fetch",
             title: "网络请求",
-            description: "用 fetch 发请求、处理响应和错误。",
+            description: "用 fetch 发请求、处理响应和错误，请求选项、进度、重试和去重，和 axios 的对比。",
           },
           {
             slug: "storage",
             title: "本地存储",
-            description: "localStorage、sessionStorage 和 Cookie。",
+            description: "localStorage、sessionStorage 和 Cookie，过期封装、跨标签页通信、容量和清除策略。",
           },
         ],
       },
@@ -437,6 +437,11 @@ export const techs: Tech[] = [
             description: "轮询、SSE、流式读取和 WebSocket，以及心跳、重连和选型。",
           },
           {
+            slug: "frontend-routing",
+            title: "前端路由",
+            description: "路径匹配和优先级、守卫和重定向、懒加载、竞态、滚动恢复、焦点、Navigation API 和服务器配置。",
+          },
+          {
             slug: "indexeddb",
             title: "IndexedDB",
             description: "数据库、对象仓库、索引、事务和游标，以及 Promise 封装。",
@@ -539,7 +544,7 @@ export const techs: Tech[] = [
           {
             slug: "interview-core",
             title: "作用域、闭包、this 和原型",
-            description: "核心概念和看代码说输出题。",
+            description: "核心概念和看代码说输出题，以及模块和错误处理。",
           },
           {
             slug: "interview-async",
@@ -573,7 +578,7 @@ export const techs: Tech[] = [
   {
     slug: "network",
     title: "计算机网络",
-    description: "分层模型、TCP、HTTP、HTTPS、缓存、跨域和 Web 安全。",
+    description: "分层模型、IP 和路由、TCP、I/O 模型、HTTP、HTTPS、WebSocket、接口设计、缓存、跨域和 Web 安全。",
     category: "cs",
     badge: "Net",
     color: "bg-teal-600 text-white",
@@ -590,7 +595,7 @@ export const techs: Tech[] = [
           {
             slug: "ip-address",
             title: "IP 地址、子网和 NAT",
-            description: "IPv4、IPv6、子网掩码和 CIDR、私有地址、NAT、路由和 ARP。",
+            description: "IPv4、IPv6、子网和 CIDR、NAT、路由、IP 头部和分片、ICMP、ARP 和 DHCP。",
           },
           {
             slug: "dns",
@@ -606,7 +611,7 @@ export const techs: Tech[] = [
           {
             slug: "tcp-connection",
             title: "TCP 连接：握手和挥手",
-            description: "TCP 报文头、三次握手、四次挥手、连接状态和 TIME_WAIT。",
+            description: "TCP 报文头、三次握手、连接队列、四次挥手、TIME_WAIT，以及粘包和拆包。",
           },
           {
             slug: "udp",
@@ -660,6 +665,11 @@ export const techs: Tech[] = [
             title: "TCP 的可靠传输和拥塞控制",
             description: "重传、滑动窗口、流量控制、拥塞控制、Nagle 和队头阻塞。",
           },
+          {
+            slug: "io-models",
+            title: "网络 I/O 模型",
+            description: "阻塞和非阻塞、select、poll 和 epoll、水平和边缘触发、异步 I/O、Reactor 和 Node.js。",
+          },
         ],
       },
       {
@@ -676,6 +686,11 @@ export const techs: Tech[] = [
             title: "TLS 握手的细节",
             description: "TLS 1.2 和 1.3 的握手、前向保密、会话恢复、0-RTT、SNI、HSTS。",
           },
+          {
+            slug: "websocket",
+            title: "WebSocket 协议",
+            description: "握手和 Sec-WebSocket-Accept、帧格式、掩码、关闭码、代理和扩容，以及安全问题。",
+          },
         ],
       },
       {
@@ -686,6 +701,16 @@ export const techs: Tech[] = [
             slug: "cdn-and-proxy",
             title: "CDN、反向代理和负载均衡",
             description: "CDN 的调度和回源、正向代理和反向代理、四层和七层负载均衡。",
+          },
+          {
+            slug: "proxy-and-tunnel",
+            title: "代理、隧道和 VPN",
+            description: "HTTP 代理和 CONNECT 隧道、抓包代理、SOCKS5、PAC 和环境变量、VPN、SSH 端口转发。",
+          },
+          {
+            slug: "routing-protocols",
+            title: "路由协议：RIP、OSPF 和 BGP",
+            description: "自治系统、距离向量和计数到无穷、链路状态、BGP 和路由劫持、Anycast。",
           },
         ],
       },
@@ -704,6 +729,11 @@ export const techs: Tech[] = [
         title: "实践",
         level: "advanced",
         items: [
+          {
+            slug: "api-styles",
+            title: "REST、RPC 和 GraphQL",
+            description: "REST 的设计约定、游标分页和幂等键，gRPC 和 Protocol Buffers，tRPC，GraphQL 和 N+1。",
+          },
           {
             slug: "request-lifecycle",
             title: "一次请求的完整过程",
@@ -728,17 +758,236 @@ export const techs: Tech[] = [
           {
             slug: "interview-network-basics",
             title: "网络基础和 TCP",
-            description: "分层、IP、DNS、TCP 和 UDP 的高频题。",
+            description: "分层、IP、路由、DNS、TCP、UDP 和 I/O 模型的高频题。",
           },
           {
             slug: "interview-http",
             title: "HTTP 和 HTTPS",
-            description: "报文、状态码、缓存、Cookie、HTTP 版本和 HTTPS 的高频题。",
+            description: "报文、状态码、缓存、Cookie、HTTP 版本、HTTPS、WebSocket 和接口设计的高频题。",
           },
           {
             slug: "interview-network-practice",
             title: "跨域、安全和性能",
-            description: "CORS、Web 安全、CDN 和网络性能优化的高频题。",
+            description: "CORS、Web 安全、CDN、代理和网络性能优化的高频题。",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "algorithms",
+    title: "数据结构和算法",
+    description: "复杂度、常用数据结构、排序和查找、算法思想和高频算法题。",
+    category: "cs",
+    badge: "Algo",
+    color: "bg-rose-600 text-white",
+    sections: [
+      {
+        title: "入门",
+        level: "basic",
+        items: [
+          {
+            slug: "complexity",
+            title: "复杂度分析",
+            description: "时间和空间复杂度、常见的复杂度、均摊分析，以及 JS 内置方法的开销。",
+          },
+          {
+            slug: "recursion",
+            title: "递归",
+            description: "基线条件、调用栈、记忆化、递归转迭代和分治的思路。",
+          },
+        ],
+      },
+      {
+        title: "线性结构",
+        level: "basic",
+        items: [
+          {
+            slug: "arrays-and-strings",
+            title: "数组和字符串",
+            description: "前缀和、差分、原地修改、矩阵操作和字符串的常用处理。",
+          },
+          {
+            slug: "linked-list",
+            title: "链表",
+            description: "单链表和双链表、虚拟头节点、反转、快慢指针和合并。",
+          },
+          {
+            slug: "stack-and-queue",
+            title: "栈和队列",
+            description: "括号匹配、撤销重做、表达式求值、队列的实现和限流。",
+          },
+          {
+            slug: "hash-table",
+            title: "哈希表",
+            description: "哈希函数、冲突处理、扩容，以及计数、分组、两数之和等用法。",
+          },
+        ],
+      },
+      {
+        title: "树和堆",
+        level: "basic",
+        items: [
+          {
+            slug: "binary-tree",
+            title: "二叉树和遍历",
+            description: "前中后序和层序遍历、递归和迭代写法，以及常见的树操作。",
+          },
+          {
+            slug: "binary-search-tree",
+            title: "二叉搜索树",
+            description: "查找、插入、删除、验证，AVL 树的旋转、红黑树的规则，以及 B+ 树。",
+          },
+          {
+            slug: "heap",
+            title: "堆和优先队列",
+            description: "上浮下沉、建堆、Top K、合并有序序列和数据流的中位数。",
+          },
+        ],
+      },
+      {
+        title: "基础算法",
+        level: "basic",
+        items: [
+          {
+            slug: "sorting",
+            title: "排序算法",
+            description: "冒泡、插入、希尔、归并、快速、堆排序，计数、桶和基数排序，稳定性和 JS 的 sort。",
+          },
+          {
+            slug: "binary-search",
+            title: "二分查找",
+            description: "查找边界的写法、旋转数组，以及二分答案。",
+          },
+          {
+            slug: "bit-manipulation",
+            title: "位运算",
+            description: "JS 位运算的 32 位限制、常用技巧、异或、位掩码和枚举子集。",
+          },
+          {
+            slug: "math-algorithms",
+            title: "常用的数学算法",
+            description: "最大公约数、质数筛、取模和快速幂、大数运算、组合数、蓄水池抽样、按权重随机和进制转换。",
+          },
+        ],
+      },
+      {
+        title: "算法思想",
+        level: "advanced",
+        items: [
+          {
+            slug: "divide-and-conquer",
+            title: "分治",
+            description: "主定理、逆序对、最大子数组和、合并 K 个有序链表和给表达式加括号。",
+          },
+          {
+            slug: "two-pointers-and-sliding-window",
+            title: "双指针和滑动窗口",
+            description: "相向和同向双指针，固定和可变长度的滑动窗口。",
+          },
+          {
+            slug: "backtracking",
+            title: "回溯",
+            description: "决策树、排列、组合、子集、剪枝和去重，以及 N 皇后。",
+          },
+          {
+            slug: "greedy",
+            title: "贪心",
+            description: "贪心的正确性、区间调度、跳跃游戏，以及贪心失效的情况。",
+          },
+          {
+            slug: "dynamic-programming",
+            title: "动态规划",
+            description: "状态和转移方程、记忆化和递推、背包、最长子序列和编辑距离。",
+          },
+          {
+            slug: "dynamic-programming-advanced",
+            title: "动态规划进阶",
+            description: "空间压缩、还原方案、股票系列的状态机、区间 DP、状态压缩和树形 DP。",
+          },
+        ],
+      },
+      {
+        title: "图",
+        level: "advanced",
+        items: [
+          {
+            slug: "graph",
+            title: "图的表示和遍历",
+            description: "邻接表、BFS 和 DFS、岛屿数量、环检测和拓扑排序。",
+          },
+          {
+            slug: "shortest-path",
+            title: "最短路径和最小生成树",
+            description: "BFS、Dijkstra、Bellman-Ford、Floyd，以及 Kruskal 和 Prim。",
+          },
+          {
+            slug: "union-find",
+            title: "并查集",
+            description: "路径压缩、按大小合并，以及连通分量和冗余连接。",
+          },
+        ],
+      },
+      {
+        title: "进阶结构",
+        level: "advanced",
+        items: [
+          {
+            slug: "trie",
+            title: "字典树",
+            description: "插入、查找、前缀补全和敏感词过滤。",
+          },
+          {
+            slug: "string-matching",
+            title: "字符串匹配",
+            description: "暴力匹配、KMP 和 next 数组、Rabin-Karp 和前缀哈希，以及其他字符串算法。",
+          },
+          {
+            slug: "segment-tree-and-fenwick",
+            title: "线段树和树状数组",
+            description: "lowbit 和树状数组、线段树、懒标记、离散化计数，以及虚拟列表里的应用。",
+          },
+          {
+            slug: "monotonic-stack-queue",
+            title: "单调栈和单调队列",
+            description: "下一个更大元素、柱状图最大矩形、接雨水和滑动窗口最大值。",
+          },
+          {
+            slug: "lfu-bloom-skiplist",
+            title: "LFU、布隆过滤器和跳表",
+            description: "O(1) 的 LFU 缓存、布隆过滤器的原理和参数、跳表的实现，以及它们在实际系统里的用法。",
+          },
+        ],
+      },
+      {
+        title: "前端里的算法",
+        level: "advanced",
+        items: [
+          {
+            slug: "frontend-algorithms",
+            title: "前端里的算法",
+            description: "虚拟 DOM 的 diff、最长递增子序列、树形数据处理、虚拟列表和模糊匹配。",
+          },
+        ],
+      },
+      {
+        title: "面试题",
+        level: "interview",
+        items: [
+          {
+            slug: "interview-algo-linear",
+            title: "数组、链表、栈和哈希",
+            description: "线性结构、位运算和字符串匹配的高频算法题。",
+          },
+          {
+            slug: "interview-algo-tree",
+            title: "树、堆和图",
+            description: "树、平衡树、堆、图和区间查询的高频算法题。",
+          },
+          {
+            slug: "interview-algo-paradigms",
+            title: "双指针、回溯、贪心、动态规划和分治",
+            description: "算法思想类的高频算法题，包括状态机、区间、树形 DP 和分治。",
           },
         ],
       },

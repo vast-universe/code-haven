@@ -1,0 +1,356 @@
+图由节点和连接节点的边组成，用来表示“东西之间的关系”：社交网络里的好友、地图上的道路、模块之间的依赖、网页之间的链接。树是一种特殊的图（没有环、连通）。这一篇讲图的表示方式、两种遍历，以及网格搜索、环检测和拓扑排序。
+
+## 术语
+
+| 术语 | 含义 |
+| --- | --- |
+| 有向图 | 边有方向：A 关注了 B，不代表 B 关注了 A |
+| 无向图 | 边没有方向：A 和 B 是好友 |
+| 带权图 | 边上有一个数值：距离、耗时、费用 |
+| 度 | 一个节点连着几条边；有向图分入度（指向它的边数）和出度 |
+| 路径 | 从一个节点沿着边走到另一个节点经过的序列 |
+| 环 | 从一个节点出发，能沿着边回到它自己 |
+| 连通分量 | 无向图里互相能到达的一组节点 |
+| 有向无环图（DAG） | 有方向、没有环的图；依赖关系一般都是 DAG |
+
+## 表示方法
+
+### 邻接表
+
+每个节点记录它连着哪些节点，最常用：
+
+```js
+// 节点编号是 0 到 n-1，edges 里每一项是 [u, v]
+function buildGraph(n, edges, directed = false) {
+  const graph = Array.from({ length: n }, () => [])
+  for (const [u, v] of edges) {
+    graph[u].push(v)
+    if (!directed) graph[v].push(u)
+  }
+  return graph
+}
+
+const graph = buildGraph(5, [
+  [0, 1],
+  [0, 2],
+  [1, 3],
+  [2, 4],
+])
+// graph[0] 是 [1, 2]
+```
+
+节点不是数字、而是字符串（比如模块名）时，用 `Map`：
+
+```js
+function buildGraphByName(edges) {
+  const graph = new Map()
+  for (const [from, to] of edges) {
+    if (!graph.has(from)) graph.set(from, [])
+    if (!graph.has(to)) graph.set(to, [])
+    graph.get(from).push(to)
+  }
+  return graph
+}
+```
+
+### 邻接矩阵
+
+用一个 n × n 的二维数组，`matrix[u][v]` 表示 u 和 v 之间有没有边（或者边的权重）。
+
+| 对比项 | 邻接表 | 邻接矩阵 |
+| --- | --- | --- |
+| 空间 | O(节点数 + 边数) | O(节点数²) |
+| 判断两点之间有没有边 | O(度数) | O(1) |
+| 遍历一个节点的所有邻居 | O(度数) | O(节点数) |
+| 适合 | 稀疏图，大多数实际情况 | 稠密图、节点很少 |
+
+现实中的图大多是稀疏的：一个人不会和所有人都是好友，所以一般用邻接表。
+
+## 广度优先搜索
+
+从起点开始，先访问所有距离为 1 的节点，再访问距离为 2 的，一层层往外扩散。用队列：
+
+```js
+function bfs(graph, start) {
+  const distance = new Array(graph.length).fill(-1)
+  distance[start] = 0
+  const queue = [start]
+  for (let head = 0; head < queue.length; head++) {
+    const node = queue[head]
+    for (const next of graph[node]) {
+      if (distance[next] !== -1) continue // 访问过了
+      distance[next] = distance[node] + 1
+      queue.push(next)
+    }
+  }
+  return distance // 每个节点离起点的最少步数，-1 表示到不了
+}
+```
+
+- 用 `head` 下标读取队列，代替 `shift`，见 [栈和队列](/docs/algorithms/stack-and-queue)
+- **在入队时**标记已访问，而不是出队时，否则同一个节点可能被加入队列很多次
+- 边没有权重（或者权重都一样）时，BFS 第一次到达某个节点的步数，就是最短的步数
+
+## 深度优先搜索
+
+沿着一条路走到底，走不通再回来换一条：
+
+```js
+// 递归
+function dfs(graph, node, visited = new Set()) {
+  visited.add(node)
+  for (const next of graph[node]) {
+    if (!visited.has(next)) dfs(graph, next, visited)
+  }
+  return visited
+}
+
+// 迭代：用栈，适合节点很多、递归可能栈溢出的情况
+function dfsIterative(graph, start) {
+  const visited = new Set([start])
+  const stack = [start]
+  while (stack.length > 0) {
+    const node = stack.pop()
+    for (const next of graph[node]) {
+      if (visited.has(next)) continue
+      visited.add(next)
+      stack.push(next)
+    }
+  }
+  return visited
+}
+```
+
+### BFS 和 DFS 怎么选
+
+| 需求 | 选择 |
+| --- | --- |
+| 无权图的最短路径、最少步数 | BFS |
+| 按层处理 | BFS |
+| 判断能不能到达、找连通分量 | 都可以 |
+| 需要完整的路径、回溯、环检测、拓扑排序 | DFS 更自然 |
+
+## 网格上的搜索
+
+二维网格是一种隐式的图：每个格子是一个节点，和上下左右相邻的格子之间有边。
+
+### 岛屿数量
+
+网格里 `"1"` 是陆地、`"0"` 是水，相邻的陆地连成一个岛，一共有几个岛：
+
+```js
+function numIslands(grid) {
+  const rows = grid.length
+  const cols = grid[0]?.length ?? 0
+  const directions = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ]
+  let count = 0
+
+  const sink = (r, c) => {
+    // 把这个岛的陆地都改成水，避免重复计数
+    const stack = [[r, c]]
+    grid[r][c] = "0"
+    while (stack.length > 0) {
+      const [x, y] = stack.pop()
+      for (const [dx, dy] of directions) {
+        const nx = x + dx
+        const ny = y + dy
+        if (nx >= 0 && nx < rows && ny >= 0 && ny < cols && grid[nx][ny] === "1") {
+          grid[nx][ny] = "0"
+          stack.push([nx, ny])
+        }
+      }
+    }
+  }
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (grid[r][c] === "1") {
+        count++
+        sink(r, c)
+      }
+    }
+  }
+  return count
+}
+```
+
+每发现一块没访问过的陆地，就是一个新岛，然后把整个岛“淹掉”。这里直接修改了输入；不能修改时，另开一个 `visited` 数组。
+
+### 迷宫的最短路径
+
+从起点到终点最少走几步，用 BFS：
+
+```js
+function shortestPath(grid, start, end) {
+  const rows = grid.length
+  const cols = grid[0].length
+  const visited = Array.from({ length: rows }, () => new Array(cols).fill(false))
+  const queue = [[start[0], start[1], 0]]
+  visited[start[0]][start[1]] = true
+
+  for (let head = 0; head < queue.length; head++) {
+    const [r, c, steps] = queue[head]
+    if (r === end[0] && c === end[1]) return steps
+    for (const [dr, dc] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const nr = r + dr
+      const nc = c + dc
+      if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue
+      if (grid[nr][nc] === 1 || visited[nr][nc]) continue // 1 是墙
+      visited[nr][nc] = true
+      queue.push([nr, nc, steps + 1])
+    }
+  }
+  return -1
+}
+```
+
+### 多源 BFS
+
+从多个起点**同时**开始扩散，比如“所有腐烂的橘子同时向四周传染，几分钟后全部腐烂”：把所有起点一开始就放进队列，然后正常地做 BFS。
+
+## 环检测
+
+### 无向图
+
+DFS 时，如果遇到一个已经访问过、但不是父节点的邻居，就说明有环。也可以用并查集，见 [并查集](/docs/algorithms/union-find)。
+
+### 有向图：三色标记
+
+有向图里“访问过”不代表有环，要区分“正在访问”和“已经访问完”：
+
+```js
+function hasCycleDirected(graph) {
+  const WHITE = 0 // 还没访问
+  const GRAY = 1 // 正在访问：在当前的递归路径上
+  const BLACK = 2 // 已经访问完：它的所有后代都处理过了
+  const color = new Array(graph.length).fill(WHITE)
+
+  const dfs = (node) => {
+    color[node] = GRAY
+    for (const next of graph[node]) {
+      if (color[next] === GRAY) return true // 又回到了当前路径上的节点：有环
+      if (color[next] === WHITE && dfs(next)) return true
+    }
+    color[node] = BLACK
+    return false
+  }
+
+  for (let i = 0; i < graph.length; i++) {
+    if (color[i] === WHITE && dfs(i)) return true
+  }
+  return false
+}
+```
+
+垃圾回收的三色标记用的也是类似的颜色划分，见 [内存管理和垃圾回收](/docs/javascript/memory-and-gc)。
+
+## 拓扑排序
+
+给有向无环图的节点排一个顺序，使得每条边都是从前面的节点指向后面的节点。也就是：**所有依赖都排在它前面**。
+
+### Kahn 算法
+
+不断找出入度为 0 的节点（没有依赖、或者依赖都已经处理完了），把它放进结果，再把它指向的节点的入度减 1：
+
+```js
+// edges 里每一项 [from, to] 表示 from 必须排在 to 前面
+function topologicalSort(n, edges) {
+  const graph = Array.from({ length: n }, () => [])
+  const indegree = new Array(n).fill(0)
+  for (const [from, to] of edges) {
+    graph[from].push(to)
+    indegree[to]++
+  }
+
+  const queue = []
+  for (let i = 0; i < n; i++) if (indegree[i] === 0) queue.push(i)
+
+  const order = []
+  for (let head = 0; head < queue.length; head++) {
+    const node = queue[head]
+    order.push(node)
+    for (const next of graph[node]) {
+      indegree[next]--
+      if (indegree[next] === 0) queue.push(next)
+    }
+  }
+
+  return order.length === n ? order : null // 没能排完所有节点，说明有环
+}
+
+// 课程 0 是课程 1 和 2 的先修课，课程 1 和 2 是课程 3 的先修课
+topologicalSort(4, [
+  [0, 1],
+  [0, 2],
+  [1, 3],
+  [2, 3],
+]) // [0, 1, 2, 3]
+```
+
+拓扑排序同时也是一种环检测：有环时，环上的节点入度永远不会变成 0。
+
+### 按名字处理依赖
+
+实际场景里节点通常是名字。比如按依赖关系决定构建的顺序：
+
+```js
+function buildOrder(dependencies) {
+  // dependencies：{ 包名: [它依赖的包] }
+  const indegree = new Map()
+  const dependents = new Map() // 包名 → 依赖它的包
+  for (const [pkg, deps] of Object.entries(dependencies)) {
+    indegree.set(pkg, (indegree.get(pkg) ?? 0) + deps.length)
+    for (const dep of deps) {
+      if (!indegree.has(dep)) indegree.set(dep, 0)
+      if (!dependents.has(dep)) dependents.set(dep, [])
+      dependents.get(dep).push(pkg)
+    }
+  }
+
+  const queue = [...indegree].filter(([, d]) => d === 0).map(([pkg]) => pkg)
+  const order = []
+  for (let head = 0; head < queue.length; head++) {
+    const pkg = queue[head]
+    order.push(pkg)
+    for (const next of dependents.get(pkg) ?? []) {
+      indegree.set(next, indegree.get(next) - 1)
+      if (indegree.get(next) === 0) queue.push(next)
+    }
+  }
+  if (order.length !== indegree.size) throw new Error("存在循环依赖")
+  return order
+}
+
+buildOrder({
+  app: ["ui", "utils"],
+  ui: ["utils"],
+  utils: [],
+}) // ["utils", "ui", "app"]
+```
+
+## 前端里的图
+
+- **模块依赖**：打包工具从入口出发，沿着 `import` 遍历出整个依赖图；检测循环依赖、决定加载顺序，见 [ES Module 的加载过程](/docs/javascript/module-loading)
+- **Monorepo 的构建顺序**：按包之间的依赖做拓扑排序，没有依赖关系的可以并行构建
+- **任务编排**：工作流里的步骤有先后依赖，比如 CI 的多个任务
+- **状态机**：状态是节点、事件是边，可以检查有没有到不了的状态
+- **响应式系统**：计算属性之间的依赖关系也是一张图
+
+## 小结
+
+- 图由节点和边组成，分有向、无向、带权；稀疏图用邻接表，稠密图用邻接矩阵
+- BFS 用队列按层扩散，在无权图上能求最短步数；入队时标记已访问
+- DFS 用递归或栈，适合找路径、环检测、拓扑排序
+- 网格是隐式的图，岛屿数量用 DFS，迷宫最短路径用 BFS
+- 有向图的环检测用三色标记
+- 拓扑排序：不断取出入度为 0 的节点；排不完所有节点就说明有环

@@ -1,0 +1,195 @@
+并查集（Union-Find）专门解决一类问题：一堆元素，不断地把其中两个所在的集合合并起来，并且随时要能回答“这两个元素在不在同一个集合里”。判断图的连通性、找连通分量、Kruskal 最小生成树都会用到它。两个简单的优化之后，每次操作几乎是 O(1)。
+
+## 思路
+
+每个集合用一棵树表示，树根就是这个集合的“代表”。
+
+- **查找（find）**：从一个元素沿着父指针一直往上走，找到树根
+- **合并（union）**：分别找到两个元素的树根，把其中一棵树的根挂到另一棵树的根下面
+- **判断是否连通**：两个元素的树根相同，就在同一个集合里
+
+```text
+一开始每个元素自成一个集合：
+0   1   2   3   4
+
+union(0, 1)、union(2, 3)：
+  0       2     4
+  |       |
+  1       3
+
+union(1, 3)：找到 1 的根 0 和 3 的根 2，把 2 挂到 0 下面
+      0       4
+     / \
+    1   2
+        |
+        3
+```
+
+只需要一个数组 `parent`，`parent[i]` 是 i 的父节点，根节点的父节点是它自己。
+
+## 两个优化
+
+### 路径压缩
+
+查找时，把沿途经过的节点直接挂到根下面，下次再查就只要一步：
+
+```text
+查找 3 之前：0 ← 2 ← 3        查找之后：0 ← 2，0 ← 3
+```
+
+### 按大小合并
+
+合并时，把小的树挂到大的树下面，而不是随便挂，避免树变得很高。也可以按树的高度（秩）来决定。
+
+两个优化一起用，每次操作的均摊复杂度是 O(α(n))，α 是反阿克曼函数，增长得极其缓慢，对任何实际的数据量都不超过 5，可以看成常数。
+
+## 实现
+
+```js filename="union-find.js"
+export class UnionFind {
+  constructor(n) {
+    this.parent = Array.from({ length: n }, (_, i) => i)
+    this.size = new Array(n).fill(1)
+    this.count = n // 当前有几个集合
+  }
+
+  find(x) {
+    while (this.parent[x] !== x) {
+      this.parent[x] = this.parent[this.parent[x]] // 路径压缩：每走一步，就把它挂到祖父节点上
+      x = this.parent[x]
+    }
+    return x
+  }
+
+  union(a, b) {
+    let rootA = this.find(a)
+    let rootB = this.find(b)
+    if (rootA === rootB) return false // 已经在同一个集合里了
+    if (this.size[rootA] < this.size[rootB]) {
+      ;[rootA, rootB] = [rootB, rootA] // 保证 rootA 是大的那棵
+    }
+    this.parent[rootB] = rootA
+    this.size[rootA] += this.size[rootB]
+    this.count--
+    return true
+  }
+
+  connected(a, b) {
+    return this.find(a) === this.find(b)
+  }
+}
+```
+
+这里的路径压缩用的是“路径减半”的写法：不需要递归，也能达到同样的效果。递归的写法是：
+
+```js
+find(x) {
+  if (this.parent[x] !== x) this.parent[x] = this.find(this.parent[x]) // 直接挂到根下面
+  return this.parent[x]
+}
+```
+
+`union` 返回是否真的发生了合并，这个返回值在环检测、Kruskal 里很有用。
+
+## 应用
+
+### 连通分量的数量
+
+n 个城市，`isConnected[i][j]` 为 1 表示两个城市直接相连，有几个互相连通的城市群：
+
+```js
+function findCircleNum(isConnected) {
+  const n = isConnected.length
+  const uf = new UnionFind(n)
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      if (isConnected[i][j] === 1) uf.union(i, j)
+    }
+  }
+  return uf.count
+}
+```
+
+### 冗余的边
+
+一棵树多加了一条边，变成了有环的图，找出这条多余的边：
+
+```js
+function findRedundantConnection(edges) {
+  const uf = new UnionFind(edges.length + 1) // 节点编号从 1 开始
+  for (const [u, v] of edges) {
+    if (!uf.union(u, v)) return [u, v] // 两个点已经连通，再加这条边就形成了环
+  }
+  return null
+}
+
+findRedundantConnection([
+  [1, 2],
+  [1, 3],
+  [2, 3],
+]) // [2, 3]
+```
+
+这也是用并查集判断无向图是否有环的方法。
+
+### 合并账户
+
+每个账户有一个名字和若干个邮箱，共用同一个邮箱的账户属于同一个人，把它们合并。元素不是数字时，先给每个元素分配一个编号：
+
+```js
+function accountsMerge(accounts) {
+  const emailId = new Map()
+  const emailName = new Map()
+  for (const [name, ...emails] of accounts) {
+    for (const email of emails) {
+      if (!emailId.has(email)) emailId.set(email, emailId.size)
+      emailName.set(email, name)
+    }
+  }
+
+  const uf = new UnionFind(emailId.size)
+  for (const [, first, ...rest] of accounts) {
+    for (const email of rest) uf.union(emailId.get(first), emailId.get(email))
+  }
+
+  const groups = new Map() // 根 → 这个集合的邮箱
+  for (const [email, id] of emailId) {
+    const root = uf.find(id)
+    if (!groups.has(root)) groups.set(root, [])
+    groups.get(root).push(email)
+  }
+
+  return [...groups.values()].map((emails) => [emailName.get(emails[0]), ...emails.sort()])
+}
+```
+
+### 最小生成树
+
+Kruskal 算法按权重从小到大考虑每条边，用并查集判断两个端点是否已经连通，见 [最短路径和最小生成树](/docs/algorithms/shortest-path)。
+
+### 网格上的连通性
+
+网格的格子可以编号为 `row * cols + col`，相邻的陆地就 `union`，岛屿的数量就是陆地格子组成的集合个数。和 DFS 相比，并查集更适合“陆地一块块动态加入，每次加入后都要知道当前有几个岛”这种在线的场景。
+
+## 并查集的局限
+
+- **不支持拆分**：只能合并，不能把一个集合拆开。需要删除边的场景，有时可以把操作倒过来，从最终状态开始一条条加边
+- **不能列出路径**：只知道两个点连不连通，不知道具体怎么连通的，需要路径要用 BFS 或 DFS
+
+## 和 BFS、DFS 的比较
+
+| 对比项 | 并查集 | BFS 或 DFS |
+| --- | --- | --- |
+| 判断两点是否连通 | 几乎 O(1) | 每次都要遍历 |
+| 边是一条条动态加进来的 | 很适合 | 每加一条边都要重新搜索 |
+| 需要具体的路径或距离 | 不行 | 可以 |
+| 有向图 | 不适用 | 可以 |
+
+## 小结
+
+- 并查集维护一组不相交的集合，支持合并和判断是否在同一个集合
+- 每个集合是一棵树，根是代表；只需要一个 `parent` 数组
+- 路径压缩加按大小合并，均摊复杂度几乎是 O(1)
+- `union` 返回是否真的合并了：合并失败说明已经连通，可以用来判断环
+- 应用：连通分量、冗余连接、账户合并、Kruskal；元素不是数字时先编号
+- 不支持拆分集合，也给不出具体的路径

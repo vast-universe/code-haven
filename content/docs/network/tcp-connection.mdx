@@ -4,7 +4,7 @@ TCP 是一种**面向连接**的、**可靠**的、基于**字节流**的传输�
 
 - **面向连接**：通信之前，双方先建立连接，约定好初始的序号、窗口大小等参数
 - **可靠**：保证数据不丢、不重复、按顺序到达；丢了会重传
-- **字节流**：TCP 不知道“消息”的边界，发送方调用两次发送，接收方可能一次就读出来了，也可能分三次读出来。应用层要自己定义消息的边界，比如 HTTP 用 `Content-Length` 或分块编码
+- **字节流**：TCP 不知道“消息”的边界，发送方调用两次发送，接收方可能一次就读出来了，也可能分三次读出来。应用层要自己定义消息的边界，比如 HTTP 用 `Content-Length` 或分块编码，见下面的 [消息边界：粘包和拆包](#消息边界粘包和拆包)
 
 ## TCP 报文头
 
@@ -80,9 +80,67 @@ ESTABLISHED                                          │
 
 ### SYN 洪水攻击
 
-攻击者伪造大量的源 IP 发送 `SYN`，却从不回第三次握手的 `ACK`。服务器为每个半连接都分配资源、放进半连接队列，队列满了就无法接受正常的连接。
+攻击者伪造大量的源 IP 发送 `SYN`，却从不回第三次握手的 `ACK`。服务器为每个半连接都分配资源、放进半连接队列，队列满了就无法接受正常的连接，见下面的 [半连接队列和全连接队列](#半连接队列和全连接队列)。
 
 防御办法之一是 **SYN Cookie**：服务器不在收到 SYN 时分配资源，而是把连接信息编码进自己返回的初始序号里，等收到合法的第三次握手 `ACK` 时，从确认号里还原出这些信息再建立连接。
+
+## 半连接队列和全连接队列
+
+服务器调用 `listen` 之后，内核会为这个端口维护两个队列，连接要先后经过它们，才会交给应用程序：
+
+```text
+           SYN                       第三次握手的 ACK                   accept()
+客户端 ──────────→ 半连接队列（SYN 队列）────────────────→ 全连接队列（accept 队列）──────────→ 应用程序
+                   状态 SYN_RCVD                           状态 ESTABLISHED
+```
+
+### 两个队列各放什么
+
+- **半连接队列**：收到了 `SYN`、回了 `SYN` 加 `ACK`，还在等第三次握手的连接
+- **全连接队列**：三次握手已经完成，但应用程序还没调用 `accept` 取走的连接
+
+三次握手完全由内核完成，不需要应用程序参与。应用程序调用 `accept`，只是从全连接队列里拿走一个已经建好的连接。所以就算程序卡住了，客户端的握手也可能已经“成功”了。
+
+### 队列的长度
+
+| 队列 | Linux 上的长度由什么决定 |
+| --- | --- |
+| 全连接队列 | `listen(fd, backlog)` 的 `backlog` 和系统参数 `net.core.somaxconn` 中较小的那个 |
+| 半连接队列 | 和 `backlog`、`net.ipv4.tcp_max_syn_backlog` 有关，不同内核版本的算法不同 |
+
+`somaxconn` 在较新的内核里默认是 4096，老内核是 128。Node.js 的 `server.listen` 默认传的 `backlog` 是 511，可以在第三个参数里调整：
+
+```js
+server.listen(3000, "0.0.0.0", 1024) // 端口、地址、backlog
+```
+
+只调大 `backlog` 没用，实际生效的值还受 `somaxconn` 限制，两边都要改。
+
+### 队列满了会怎样
+
+**全连接队列满了**：Linux 默认会直接丢掉第三次握手的 `ACK`。客户端以为连接已经建好，开始发数据，服务器却还停在 `SYN_RCVD`，会重发 `SYN` 加 `ACK`，客户端的数据也收不到确认、只能重传。表现是请求偶尔卡住几秒，然后才成功或者超时。把 `net.ipv4.tcp_abort_on_overflow` 设为 1，内核会改为直接回 `RST`，客户端马上收到 `ECONNRESET`，问题更容易被发现。
+
+**半连接队列满了**：新的 `SYN` 被丢掉。客户端收不到回应，隔 1 秒、再隔 2 秒、4 秒地重发 `SYN`，表现是**建立连接偶尔要多花 1 秒或 3 秒**。开启了 SYN Cookie 时，队列满了也能继续接受连接。
+
+### 什么时候会排满
+
+全连接队列排满，说明应用程序取连接的速度跟不上新连接到来的速度：
+
+- 突发的流量，比如活动开始、大量客户端同时重连
+- 程序处理不过来，比如 Node.js 的事件循环被一段很重的同步代码卡住，几百毫秒里都没有机会 `accept`，见 [Node.js 的事件循环](/docs/javascript/node-event-loop) 和 [网络 I/O 模型](/docs/network/io-models)
+- 后端服务挂掉或者卡死，前面的负载均衡还在不停地把连接转过来
+
+解决办法：先找到程序为什么慢，再考虑扩容和调大队列。只调大队列，只是让连接在队列里等得更久。
+
+### 怎么观察
+
+```bash filename="终端"
+ss -lnt                                   # 监听中的端口：Recv-Q 是全连接队列当前的长度，Send-Q 是队列的上限
+netstat -s | grep -i -E "listen|overflow" # 全连接队列溢出、SYN 被丢弃的累计次数
+sysctl net.core.somaxconn                 # 查看全连接队列的系统上限
+```
+
+对于 `LISTEN` 状态的套接字，`ss` 里的 `Recv-Q` 长时间接近 `Send-Q`，说明队列快满了；`netstat -s` 里的溢出次数在不断增长，说明已经有连接被丢掉了。
 
 ## 四次挥手
 
@@ -194,6 +252,114 @@ server.listen(9000, "127.0.0.1")
 nc 127.0.0.1 9000   # 用 netcat 连上去，输入文字回车，就能看到回显
 ```
 
+## 消息边界：粘包和拆包
+
+上面的例子里，客户端连续发两条消息，服务器可能一次就收到了两条，也可能一条消息被分成两次收到。这就是常说的“粘包”和“拆包”。
+
+### 为什么会粘包
+
+“粘包”这个说法其实不太准确：TCP 是**字节流**，本来就没有“包”的概念。发送方的 `write` 只是把字节放进内核的发送缓冲区，内核什么时候发、一次发多少，由 Nagle 算法、MSS、拥塞窗口决定；接收方的一次 `read` 读出的也只是接收缓冲区里当前有的字节。
+
+```text
+发送方 write 了两次：  [你好][世界]
+
+接收方可能读到：      [你好世界]          两条消息粘在一起
+                     [你][好世界]        一条消息被拆开
+                     [你好世][界]        一个汉字被拆成了两半
+```
+
+最后一种情况尤其要注意：一个汉字在 UTF-8 里占 3 个字节，可能被拆在两次 `data` 事件里。每次都直接 `chunk.toString()` 就会出现乱码，要先把字节攒完整再解码，或者用 `socket.setEncoding("utf8")`，它内部会处理被拆开的字符。
+
+所以问题不在 TCP，而在应用层：**用 TCP 传消息，必须自己定义消息从哪里开始、到哪里结束**。
+
+### 三种划分消息的办法
+
+| 办法 | 做法 | 例子 |
+| --- | --- | --- |
+| 固定长度 | 每条消息都是固定的字节数，不够就补齐 | 一些硬件设备的协议 |
+| 分隔符 | 用一个不会出现在消息里的字符串结尾，比如换行 | Redis 协议、SMTP、SSE 的空行、每行一个 JSON 的 NDJSON |
+| 长度前缀 | 消息前面先放几个字节表示长度，再放内容 | HTTP 的 `Content-Length`、HTTP/2 的帧、[WebSocket 的帧](/docs/network/websocket)、gRPC、MySQL 协议 |
+
+固定长度最简单，但浪费空间；分隔符适合文本，但消息内容里出现分隔符时要转义；长度前缀最通用，可以传任意的二进制数据，大部分二进制协议都用它。
+
+### 用长度前缀实现
+
+每条消息前面加 4 个字节，表示后面的内容有多长。接收方把收到的字节都攒进一个缓冲区，够一条完整的消息就切出来：
+
+```js filename="framing.mjs"
+export function encode(message) {
+  const body = Buffer.from(JSON.stringify(message))
+  const header = Buffer.alloc(4)
+  header.writeUInt32BE(body.length) // 用大端序写入长度
+  return Buffer.concat([header, body])
+}
+
+export function createDecoder(onMessage, maxLength = 1024 * 1024) {
+  let buffer = Buffer.alloc(0)
+  return (chunk) => {
+    buffer = Buffer.concat([buffer, chunk])
+    // 一次 data 事件里可能有好几条消息，所以要循环
+    while (buffer.length >= 4) {
+      const length = buffer.readUInt32BE(0)
+      if (length > maxLength) throw new Error("消息太大") // 防止恶意的长度把内存撑爆
+      if (buffer.length < 4 + length) break // 这一条还没收全，等下一块数据
+      const body = buffer.subarray(4, 4 + length)
+      buffer = buffer.subarray(4 + length)
+      onMessage(JSON.parse(body.toString("utf8")))
+    }
+  }
+}
+```
+
+```js filename="server.mjs"
+import net from "node:net"
+import { createDecoder, encode } from "./framing.mjs"
+
+net
+  .createServer((socket) => {
+    socket.on("data", createDecoder((message) => {
+      console.log("收到一条完整的消息：", message)
+      socket.write(encode({ ok: true, echo: message }))
+    }))
+  })
+  .listen(9000)
+```
+
+```js filename="client.mjs"
+import net from "node:net"
+import { createDecoder, encode } from "./framing.mjs"
+
+const socket = net.connect(9000, "127.0.0.1", () => {
+  // 连续发三条，服务器还是能一条条地拆出来
+  for (let i = 1; i <= 3; i++) socket.write(encode({ id: i, text: "你好".repeat(i) }))
+})
+socket.on("data", createDecoder((message) => console.log(message)))
+```
+
+长度用几个字节、大端还是小端，是协议的一部分，双方必须一致。字节序见 [二进制数据](/docs/javascript/binary-data)。
+
+### 用分隔符实现
+
+如果消息是一行一行的文本，用 Node.js 自带的 `readline` 就能按换行切分，它内部已经处理了跨 `data` 事件的半行：
+
+```js
+import net from "node:net"
+import readline from "node:readline"
+
+net
+  .createServer((socket) => {
+    const lines = readline.createInterface({ input: socket })
+    lines.on("line", (line) => console.log("一条消息：", JSON.parse(line)))
+  })
+  .listen(9001)
+```
+
+这种格式要求消息本身不能包含换行，`JSON.stringify` 的输出默认就没有换行，所以“每行一个 JSON”是很常用的做法。
+
+### 什么时候需要自己处理
+
+用 HTTP、WebSocket、gRPC 时，协议已经处理好了消息边界，不需要关心。只有直接用 TCP 写自定义协议时才需要自己处理：Node.js 的 `net` 模块、和硬件设备或游戏服务器通信、实现某个数据库或中间件的客户端。
+
 ## 常见问题
 
 ### 拔掉网线，连接会立刻断开吗
@@ -204,10 +370,20 @@ nc 127.0.0.1 9000   # 用 netcat 连上去，输入文字回车，就能看到�
 
 服务器端口不限制连接数，限制来自文件描述符的数量、内存，以及五元组里客户端的地址和端口组合。客户端向同一个服务器地址和端口发起连接时，受限于本机可用的临时端口数量。
 
+### UDP 会粘包吗
+
+不会。UDP 是面向**报文**的：发送方发一次就是一个数据报，接收方一次也正好收到一个完整的数据报，边界是保留的。但 UDP 可能丢包、乱序，一个数据报太大还会被 IP 分片，见 [UDP 和 TCP 的区别](/docs/network/udp)。
+
+### 为什么建立连接偶尔要多花 1 秒
+
+很可能是服务器的半连接队列或全连接队列满了，第一次的 `SYN` 或第三次握手被丢掉，客户端等了 1 秒才重发。用 `netstat -s` 看看溢出次数有没有在增长。
+
 ## 小结
 
 - TCP 面向连接、可靠、基于字节流，没有消息边界
 - 三次握手：同步双方的初始序号，确认双方的收发能力，防止旧 SYN 造成混乱
+- 握手中的连接在半连接队列，握手完成、等待 `accept` 的在全连接队列；队列满了会丢包，表现为连接偶尔多花 1 秒或请求卡住
 - 四次挥手：两个方向分别关闭，收到 FIN 后自己可能还有数据要发
 - 主动关闭的一方进入 TIME_WAIT 等 2MSL；大量 TIME_WAIT 用长连接解决，大量 CLOSE_WAIT 是代码没关连接
 - RST 表示异常断开；拔网线不会立刻发现断线，要靠 keepalive 或应用层心跳
+- TCP 没有消息边界，应用层要用固定长度、分隔符或长度前缀划分消息，否则会出现粘包和拆包

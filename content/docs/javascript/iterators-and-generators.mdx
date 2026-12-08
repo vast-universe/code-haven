@@ -122,6 +122,143 @@ idGenerator()
   .toArray() // ["user-2", "user-4", "user-6"]
 ```
 
+## 生成器的双向通信
+
+### next 可以传值进去
+
+`yield` 不只是往外产出值，它本身也是一个表达式：下一次调用 `next(值)` 时，传进去的值就是这个 `yield` 表达式的结果：
+
+```js
+function* dialog() {
+  const name = yield "你叫什么？"
+  const age = yield `你好，${name}，几岁了？`
+  return `${name}，${age} 岁`
+}
+
+const it = dialog()
+it.next().value        // "你叫什么？"：第一次 next 让函数跑到第一个 yield
+it.next("小明").value  // "你好，小明，几岁了？"："小明" 成了第一个 yield 的结果
+it.next(18)            // { value: "小明，18 岁", done: true }
+```
+
+第一次调用 `next` 时传的值会被丢掉，因为这时还没有一个正在等待结果的 `yield`。
+
+### return 和 throw
+
+迭代器除了 `next`，还有两个方法：
+
+```js
+function* tasks() {
+  try {
+    yield "任务一"
+    yield "任务二"
+  } finally {
+    console.log("清理") // 不管怎么结束，finally 都会执行
+  }
+}
+
+const a = tasks()
+a.next()          // { value: "任务一", done: false }
+a.return("提前结束") // 打印“清理”，返回 { value: "提前结束", done: true }
+
+function* worker() {
+  while (true) {
+    try {
+      yield "等待任务"
+    } catch (error) {
+      console.log("处理错误：", error.message) // throw 进来的错误在 yield 这里被抛出
+    }
+  }
+}
+
+const b = worker()
+b.next()
+b.throw(new Error("超时")) // 打印“处理错误：超时”，生成器继续运行，返回 { value: "等待任务", done: false }
+```
+
+- `return(值)`：让生成器在当前的 `yield` 处直接结束，会执行 `finally`
+- `throw(错误)`：在当前的 `yield` 处抛出一个错误，生成器内部可以用 `try...catch` 处理
+
+### 提前退出时的清理
+
+`for...of` 中途 `break`、`return` 或者抛出异常时，会自动调用迭代器的 `return` 方法。所以生成器里的 `finally` 一定会执行，适合放释放资源的代码：
+
+```js
+function* readLines(file) {
+  const handle = open(file)
+  try {
+    while (handle.hasNext()) yield handle.readLine()
+  } finally {
+    handle.close() // 调用方 break 了也会关闭
+  }
+}
+
+for (const line of readLines("big.log")) {
+  if (line.includes("ERROR")) break // 触发 return，执行 finally
+}
+```
+
+自己手写的迭代器如果占用了资源，也应该实现 `return` 方法；解构、展开在只取一部分时，同样会调用它。
+
+### yield* 委托
+
+`yield*` 把另一个可迭代对象的值逐个产出，相当于把它“展开”在这里。用它递归遍历一棵树非常自然：
+
+```js
+function* walk(node) {
+  yield node.name
+  for (const child of node.children ?? []) {
+    yield* walk(child) // 把子树产出的值原样交出去
+  }
+}
+
+const tree = {
+  name: "根",
+  children: [{ name: "A", children: [{ name: "A1" }] }, { name: "B" }],
+}
+
+;[...walk(tree)] // ["根", "A", "A1", "B"]
+```
+
+调用方可以随时停下：只想找到第一个符合条件的节点时，找到就 `break`，剩下的子树不会再遍历。树的遍历见 [二叉树和遍历](/docs/algorithms/binary-tree)。
+
+`yield*` 也能用在数组、字符串等任何可迭代对象上：`yield* [1, 2, 3]`。
+
+## 生成器和 async 函数
+
+`yield` 能让函数暂停、`next(值)` 能把结果送回去，这正是“等一个异步结果，再接着往下执行”需要的能力。在 `async` 和 `await` 出现之前，就是用生成器加一个执行器来写异步代码的：
+
+```js
+function run(generatorFn, ...args) {
+  const it = generatorFn(...args)
+  return new Promise((resolve, reject) => {
+    function step(method, arg) {
+      let result
+      try {
+        result = it[method](arg) // 让生成器跑到下一个 yield
+      } catch (error) {
+        return reject(error)
+      }
+      if (result.done) return resolve(result.value)
+      // yield 出来的是一个 Promise，等它完成，再把结果送回去
+      Promise.resolve(result.value).then(
+        (value) => step("next", value),
+        (error) => step("throw", error) // 失败就在 yield 处抛出错误
+      )
+    }
+    step("next")
+  })
+}
+
+run(function* () {
+  const user = yield fetch("/api/user").then((r) => r.json()) // 相当于 await
+  const posts = yield fetch(`/api/posts?user=${user.id}`).then((r) => r.json())
+  return posts
+})
+```
+
+把 `function*` 换成 `async function`、`yield` 换成 `await`，就是现在的写法。`async` 函数可以理解为引擎内置了这个执行器，Babel 把 `async` 函数转成老语法时，生成的也是类似的代码。底层怎么暂停和恢复，见 [执行上下文和调用栈](/docs/javascript/execution-context)。
+
 ## 异步迭代
 
 数据是一批批异步到达时（分页接口、读取流），用 `async function*` 和 `for await...of`：
@@ -140,8 +277,36 @@ async function* fetchPages(url) {
 
 for await (const items of fetchPages("/api/posts")) {
   console.log("拿到一页：", items)
+  if (items.length < 20) break // break 同样会结束生成器，不会再请求下一页
 }
 ```
+
+### 异步迭代协议
+
+和同步的一样，只是方法名是 `Symbol.asyncIterator`，`next()` 返回的是一个 Promise。`for await...of` 也能遍历普通的同步可迭代对象，比如一个 Promise 数组，会依次等待每一项。
+
+### 读取流
+
+`ReadableStream` 实现了异步迭代协议，可以直接用 `for await` 逐块读取响应：
+
+```js
+const res = await fetch("/api/export")
+const decoder = new TextDecoder()
+
+for await (const chunk of res.body) {
+  console.log(decoder.decode(chunk, { stream: true })) // stream: true 防止一个汉字被切在两块之间
+}
+```
+
+Node.js 和较新的浏览器都支持；不确定目标浏览器是否支持时，用 `getReader()` 的写法，见 [实时通信](/docs/javascript/realtime)。Node.js 里读文件、按行读取，也都能用 `for await`。
+
+### 一次性收集：Array.fromAsync
+
+```js
+const allPages = await Array.fromAsync(fetchPages("/api/posts")) // 把所有页收集成一个数组
+```
+
+注意 `for await` 是**一项一项串行**等待的：上面的分页会一页请求完再请求下一页。互不依赖的请求要并行，还是用 `Promise.all`，见 [async 和 await](/docs/javascript/async-await)。
 
 ## 常见问题
 
@@ -153,9 +318,15 @@ for await (const items of fetchPages("/api/posts")) {
 
 直接写生成器的场景不多，但理解可迭代协议很有用：它解释了为什么 `Map`、`Set`、字符串都能展开，为什么普通对象要先 `Object.entries`。
 
+生成器真正被大量使用的地方：redux-saga 用它描述复杂的异步流程；早期的 Koa 用它写中间件；处理很大或者无限的数据时，用它按需计算，不用一次全部放进内存。
+
 ## 小结
 
 - 有 `Symbol.iterator` 方法的对象是可迭代的，能用 `for...of`、展开、解构
 - 普通对象不可迭代，用 `Object.entries` 转一下
 - 生成器用 `function*` 和 `yield`，惰性执行，适合表示序列
-- 异步的序列用 `async function*` 和 `for await...of`
+- `next(值)` 把值送进生成器，成为 `yield` 的结果；`return` 提前结束并执行 `finally`，`throw` 在 `yield` 处抛出错误
+- `for...of` 中途退出会调用迭代器的 `return`，生成器的 `finally` 适合释放资源
+- `yield*` 委托给另一个可迭代对象，递归遍历树很方便
+- 生成器加一个执行器就能写异步代码，`async` 函数就是这个思路的内置版本
+- 异步的序列用 `async function*` 和 `for await...of`，响应的 `body` 也能这样读；`for await` 是串行的

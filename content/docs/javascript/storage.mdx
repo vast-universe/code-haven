@@ -106,6 +106,121 @@ Cookie 最大的特点：每次向对应域名发请求，浏览器都会自动�
 - 只在当前页面流程里用的临时数据：`sessionStorage`
 - 登录凭证：由服务器设置的 `HttpOnly` Cookie
 - 大量数据、离线数据：IndexedDB，见 [IndexedDB](/docs/javascript/indexeddb)
+- 缓存接口响应和静态资源，做离线访问：Cache API，见 [Service Worker](/docs/javascript/service-worker)
+
+## 带过期时间和版本的封装
+
+`localStorage` 不会自动过期。需要“缓存一天”、或者数据结构升级后要丢掉旧数据时，把这些信息和值一起存进去：
+
+```js filename="lib/cache.js"
+const VERSION = 2 // 数据结构变了就加 1，旧版本的数据自动作废
+
+export function setCache(key, value, ttlMs) {
+  const record = { v: VERSION, value, expires: ttlMs ? Date.now() + ttlMs : null }
+  try {
+    localStorage.setItem(key, JSON.stringify(record))
+  } catch {
+    // 存储已满或不可用
+  }
+}
+
+export function getCache(key) {
+  try {
+    const record = JSON.parse(localStorage.getItem(key) ?? "null")
+    if (!record || record.v !== VERSION) return null
+    if (record.expires && Date.now() > record.expires) {
+      localStorage.removeItem(key) // 过期的顺手删掉
+      return null
+    }
+    return record.value
+  } catch {
+    return null
+  }
+}
+```
+
+```js
+setCache("dict:cities", cities, 24 * 60 * 60 * 1000) // 缓存一天
+const cached = getCache("dict:cities") ?? (await loadCities())
+```
+
+键名加上前缀（`dict:`、`draft:`），方便按类别清理，也避免和同域名下其他应用的键冲突：同一个源下所有页面共用一份 `localStorage`。
+
+## 跨标签页通信
+
+### storage 事件的细节
+
+前面提到的 `storage` 事件，有几个要注意的地方：
+
+- **修改数据的那个标签页自己收不到**，只有同源的其他标签页会收到
+- 只有值真正变化时才触发，写入一样的值不会触发
+- `removeItem` 时 `newValue` 是 `null`，`clear()` 时 `key` 也是 `null`
+- `sessionStorage` 只属于当前标签页，它的变化不会通知别的标签页
+
+### BroadcastChannel
+
+只是想通知其他标签页“发生了某件事”，不需要存数据时，用 `BroadcastChannel` 更直接：
+
+```js
+const channel = new BroadcastChannel("auth")
+
+// 在一个标签页里退出登录
+channel.postMessage({ type: "logout" })
+
+// 所有同源的标签页、iframe、Worker 都能收到（发消息的自己收不到）
+channel.addEventListener("message", (event) => {
+  if (event.data.type === "logout") location.href = "/login"
+})
+```
+
+可以发送任何能被结构化克隆的数据（对象、数组、`Date`、`Blob` 等），不需要手动转 JSON。
+
+| 方式 | 适合 | 特点 |
+| --- | --- | --- |
+| `storage` 事件 | 数据本来就存在 `localStorage` 里，顺便同步 | 只能传字符串，必须真的写入 |
+| `BroadcastChannel` | 广播一个消息：退出登录、切换主题、数据已更新 | 不存数据，能传对象 |
+| `SharedWorker` | 多个标签页共用一个后台的连接或状态，比如只建一条 WebSocket | 最灵活，也最复杂，见 [Web Worker](/docs/javascript/web-worker) |
+
+## 容量和清除
+
+### 容量是按源计算的
+
+- `localStorage` 和 `sessionStorage` 一般每个源 5MB 左右，计算的是字符串的长度，中文和英文都按字符算
+- IndexedDB、Cache API 共用一个大得多的配额，通常是磁盘空间的一定比例，见 [IndexedDB](/docs/javascript/indexeddb)
+
+可以查询当前用了多少：
+
+```js
+const { usage, quota } = await navigator.storage.estimate()
+console.log(`已用 ${(usage / 1024 / 1024).toFixed(1)}MB，共 ${(quota / 1024 / 1024).toFixed(0)}MB`)
+```
+
+`estimate` 统计的主要是 IndexedDB、Cache API 这类存储，不能用来精确计算 `localStorage` 还剩多少。
+
+### 浏览器会主动清除数据
+
+- 磁盘空间不足时，浏览器会按“最久没有访问”的顺序，清除一些网站的数据
+- Safari 对一段时间里用户没有和它交互过的网站，会清除脚本写入的存储，包括 `localStorage` 和 IndexedDB
+- 用户随时可以手动清除
+
+所以**浏览器里的存储只能当缓存**，重要的数据要存到服务器。调用 `navigator.storage.persist()` 可以申请“持久化”，浏览器同意后，空间不足时不会自动清除这个网站的数据，但用户手动清除时还是会删。
+
+## 同步读写的代价
+
+`localStorage` 的读写是**同步**的，会阻塞主线程。存一个几 MB 的大 JSON，每次读都要解析整个字符串，页面会明显卡一下：
+
+- 读一次，放进内存里的变量，之后从变量读；修改时再写回去
+- 写入很频繁时（比如输入框每次输入都保存草稿），配合防抖，见 [函数和闭包](/docs/javascript/functions-and-closures)
+- 数据量大、需要按条件查询时，用异步的 IndexedDB
+
+## Cookie 的更多细节
+
+- **大小**：每个 Cookie 约 4KB，包括名字和值；每个域名能存的数量也有限制。Cookie 多了，每个请求都会变大
+- **名字前缀**：以 `__Host-` 开头的 Cookie，浏览器要求它必须是 `Secure`、`path=/`、不能设置 `domain`，这样子域名就没法覆盖它，适合存会话标识
+- **第三方 Cookie**：浏览器在逐步限制它。嵌入在别人网站里的服务（客服、支付组件）需要 Cookie 时，可以加上 `Partitioned` 属性，Cookie 会按顶层网站分开保存
+- **Cookie Store API**：用异步的 `cookieStore.get`、`cookieStore.set` 代替拼字符串的 `document.cookie`，还能监听变化。目前主要是 Chromium 内核的浏览器支持
+
+Cookie 的属性和登录方案见 [Cookie、Session 和 Token](/docs/network/cookie-session-token)。
 
 ## 常见问题
 
@@ -123,7 +238,7 @@ Cookie 最大的特点：每次向对应域名发请求，浏览器都会自动�
 
 ### 多个标签页同步
 
-一个标签页修改了 `localStorage`，其他标签页会收到 `storage` 事件：
+一个标签页修改了 `localStorage`，其他标签页会收到 `storage` 事件，更多细节和 `BroadcastChannel` 见上面的 [跨标签页通信](#跨标签页通信)：
 
 ```js
 window.addEventListener("storage", (event) => {
@@ -138,3 +253,7 @@ window.addEventListener("storage", (event) => {
 - Cookie 容量小，会随请求自动发送，适合由服务器设置的登录凭证
 - 不要在 `localStorage` 存敏感信息，写入要处理异常
 - Next.js 里只能在客户端、挂载后访问浏览器存储
+- 需要过期时间和版本时，和值一起存进去；键名加前缀
+- `storage` 事件只通知其他标签页；单纯广播消息用 `BroadcastChannel`
+- 存储按源计算配额，浏览器可能主动清除，只能当缓存；`localStorage` 是同步的，读一次放进内存
+- 会话 Cookie 用 `__Host-` 前缀；嵌入别人网站的服务考虑 `Partitioned`

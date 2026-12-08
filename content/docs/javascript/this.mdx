@@ -117,6 +117,154 @@ bound("前端")
 
 `bind` 过的函数再 `bind`、`call` 都改不了它的 `this`，只有 `new` 能覆盖。
 
+## 更多调用方式
+
+### 间接调用会丢掉 this
+
+判断 `this` 时看的是**调用那一刻的表达式**。只要中间多了一步运算，拿到的就只是函数本身，`this` 就丢了：
+
+```js
+"use strict"
+
+const user = {
+  name: "小明",
+  getName() {
+    return this?.name
+  },
+}
+
+user.getName()          // "小明"
+;(user.getName)()       // "小明"：只加括号不算运算，仍然是方法调用
+;(0, user.getName)()    // undefined：逗号运算的结果只是函数本身
+;(false || user.getName)() // undefined：逻辑运算、赋值也一样
+user.getName?.()        // "小明"：可选链调用保留 this
+```
+
+`(0, fn)()` 这种写法在打包后的代码里经常能看到：打包工具故意用它来调用导入的函数，保证 `this` 是 `undefined`，和直接调用一个普通函数的行为一致。
+
+### 回调的 thisArg
+
+数组的 `forEach`、`map`、`filter`、`some`、`every`、`find` 等方法，第二个参数可以指定回调里的 `this`：
+
+```js
+const counter = {
+  total: 0,
+  add(n) {
+    this.total += n
+  },
+}
+
+;[1, 2, 3].forEach(counter.add, counter) // 第二个参数就是回调里的 this
+counter.total // 6
+```
+
+回调是箭头函数时，这个参数没有作用，因为箭头函数不看 `this` 从哪来。现在一般直接写 `forEach((n) => counter.add(n))`，更清楚。
+
+### getter、setter 里的 this
+
+getter 和 setter 里的 `this`，是**读取属性时用的那个对象**，即使 getter 定义在原型上：
+
+```js
+const base = {
+  get label() {
+    return `用户：${this.name}`
+  },
+}
+
+const user = Object.create(base)
+user.name = "小明"
+user.label // "用户：小明"：getter 在 base 上，this 是 user
+```
+
+`Proxy` 和 `Reflect` 里的 `receiver` 参数，传的也是这个对象，见 [Proxy 和 Reflect](/docs/javascript/proxy-and-reflect)。
+
+### 链式调用：返回 this
+
+方法最后 `return this`，调用方就能接着点下去，jQuery、各种构建器都是这样写的：
+
+```js
+class QueryBuilder {
+  #parts = []
+  where(condition) {
+    this.#parts.push(`WHERE ${condition}`)
+    return this
+  }
+  limit(n) {
+    this.#parts.push(`LIMIT ${n}`)
+    return this
+  }
+  build() {
+    return this.#parts.join(" ")
+  }
+}
+
+new QueryBuilder().where("age > 18").limit(10).build() // "WHERE age > 18 LIMIT 10"
+```
+
+## class 里的 this
+
+### 方法和箭头函数字段
+
+前面说过可以把方法写成箭头函数字段来固定 `this`，但它和普通方法有本质的区别：
+
+```js
+class Button {
+  label = "确定"
+
+  handleClick() {
+    console.log(this.label) // 普通方法：放在 Button.prototype 上
+  }
+
+  handlePress = () => {
+    console.log(this.label) // 箭头函数字段：每个实例都有自己的一份
+  }
+}
+```
+
+| 对比项 | 普通方法 | 箭头函数字段 |
+| --- | --- | --- |
+| 放在哪里 | 原型上，所有实例共用一份 | 每个实例上各有一份，实例多时更占内存 |
+| `this` | 取决于调用方式，单独传出去会丢 | 永远是这个实例 |
+| 子类能否用 `super.xxx()` 调用 | 能 | 不能，它不在原型上 |
+| 子类重写 | 正常覆盖 | 子类写同名的普通方法会被父类的字段覆盖，因为字段在构造时才赋值 |
+
+需要当作回调传出去的（事件处理函数）用箭头函数字段或者 `bind`；其他的用普通方法。
+
+### 静态方法里的 this
+
+静态方法里的 `this` 是**类本身**。通过子类调用时，`this` 就是子类，所以可以写出“谁调用就创建谁的实例”的工厂方法：
+
+```js
+class Model {
+  static create(data) {
+    return Object.assign(new this(), data) // this 是调用它的那个类
+  }
+}
+
+class User extends Model {}
+
+User.create({ name: "小明" }) instanceof User // true
+```
+
+### 构造函数里的 this
+
+子类的构造函数里，必须先调用 `super()` 才能使用 `this`：父类负责创建这个对象，`super()` 返回之前，`this` 还不存在。原因见 [原型和 class](/docs/javascript/prototype-and-class)。
+
+## 全局的 this
+
+在最外层写 `this`，不同的环境结果不一样：
+
+| 环境 | 最外层的 `this` |
+| --- | --- |
+| 浏览器的普通脚本 | `window` |
+| 浏览器和 Node.js 的 ES Module | `undefined` |
+| Node.js 的 CommonJS 文件 | `module.exports`，一开始是一个空对象 |
+| Web Worker | `self`，也就是 worker 的全局对象 |
+
+想拿到全局对象，不要依赖 `this`、`window` 或 `global`，统一用 `globalThis`，它在所有环境里都能用。
+
+HTML 里内联的事件属性（`<button onclick="...">`）里的 `this` 是这个元素，但这种写法现在已经很少用了。
+
 ## 常见问题
 
 ### 回调里丢了 this
@@ -158,9 +306,30 @@ class Counter {
 
 用普通函数作为事件处理函数时，`this` 是绑定事件的那个元素（等于 `event.currentTarget`）；用箭头函数就不是了。为了不混淆，直接用 `event.currentTarget` 更清楚。
 
+### 嵌套函数里的 this
+
+在方法里再写一个普通函数，里面的 `this` 不会继承外面的：
+
+```js
+const team = {
+  name: "前端组",
+  members: ["小明", "小红"],
+  list() {
+    return this.members.map(function (m) {
+      return `${this.name}：${m}` // 这里的 this 不是 team
+    })
+  },
+}
+```
+
+以前的写法是在外面 `const self = this`，现在把内层改成箭头函数就行。
+
 ## 小结
 
 - `this` 取决于怎么调用：普通调用是 `undefined`，方法调用是点前面的对象，`new` 是新对象
 - 方法被单独拿出来调用时，`this` 会丢
 - 箭头函数没有自己的 `this`，用外层的；不要用它写对象方法
 - `call`、`apply` 立刻执行，`bind` 返回绑定好的新函数
+- `(0, obj.fn)()` 这类间接调用会丢掉 `this`；可选链调用 `obj.fn?.()` 不会
+- class 里的箭头函数字段固定了 `this`，但每个实例一份、不在原型上，不能用 `super` 调用
+- 静态方法里的 `this` 是类本身；最外层的 `this` 因环境而异，拿全局对象用 `globalThis`

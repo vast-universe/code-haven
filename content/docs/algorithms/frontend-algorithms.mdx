@@ -1,0 +1,294 @@
+前面各篇讲的数据结构和算法，在前端开发里随处可见：框架的 diff 用到了最长递增子序列，菜单和权限是树，长列表要靠二分查找，命令面板的模糊搜索是双指针。这一篇把它们和实际的场景对应起来。
+
+## 虚拟 DOM 的 diff
+
+### 为什么不能直接比较两棵树
+
+找出两棵任意的树之间的最小差异，最优的算法是 O(n³)，1000 个节点就要比较 10 亿次。React 和 Vue 都用了几个**假设**，把它降到 O(n)：
+
+1. **只比较同一层**：节点跨层级移动很少见，遇到了就当作删除再新建
+2. **类型不同就整个替换**：`div` 变成 `span`，不再比较它们的子节点
+3. **用 key 识别列表里的元素**：同一个 key 就是同一个元素，只是位置可能变了
+
+### 列表的 diff 和 key
+
+列表变化时，要尽量**复用**已有的 DOM 节点，并且**少移动**它们。没有 key 时，框架只能按位置一一比较：在列表开头插入一项，后面的每一项都会被认为“变了”，全部重新渲染。
+
+用 key 时，先用一个 `Map` 记下旧列表里每个 key 的位置，新列表里的每一项都能 O(1) 找到它在旧列表里对应的节点，这是 [哈希表](/docs/algorithms/hash-table) 的典型用法：
+
+```js
+// 简化版：算出新列表里每一项在旧列表里的位置
+function mapToOldIndex(oldKeys, newKeys) {
+  const oldIndex = new Map(oldKeys.map((key, i) => [key, i]))
+  return newKeys.map((key) => oldIndex.get(key) ?? -1) // -1 表示是新加的
+}
+
+mapToOldIndex(["a", "b", "c", "d"], ["d", "a", "b", "e"]) // [3, 0, 1, -1]
+```
+
+用数组下标做 key，在插入、删除、排序时，key 和内容就对不上了，可能导致输入框里的内容错位，所以要用稳定的唯一 id。
+
+### Vue 3 用最长递增子序列减少移动
+
+拿到“新列表里每一项在旧列表里的位置”之后，问题变成：**最少移动几个节点**，才能把旧的顺序变成新的顺序？
+
+答案是：位置序列里**最长递增子序列**对应的那些节点，它们之间的相对顺序本来就是对的，**不用动**，只需要移动其他的节点。
+
+```text
+旧：a b c d e
+新：a c d b e
+新列表中每一项在旧列表里的位置：[0, 2, 3, 1, 4]
+最长递增子序列：0, 2, 3, 4（对应 a、c、d、e）
+只需要移动 b 一个节点
+```
+
+求最长递增子序列，并返回下标（Vue 3 源码里的 `getSequence` 也是这个思路）：
+
+```js
+function getSequence(arr) {
+  const prev = arr.slice() // prev[i]：在最长序列里，i 前面的那个元素的下标
+  const result = [0] // result[k]：长度为 k+1 的递增序列的最小结尾的下标
+  for (let i = 1; i < arr.length; i++) {
+    const current = arr[i]
+    const last = result[result.length - 1]
+    if (arr[last] < current) {
+      prev[i] = last
+      result.push(i)
+      continue
+    }
+    // 二分查找第一个大于等于 current 的位置，替换掉它
+    let left = 0
+    let right = result.length - 1
+    while (left < right) {
+      const mid = (left + right) >> 1
+      if (arr[result[mid]] < current) left = mid + 1
+      else right = mid
+    }
+    if (current < arr[result[left]]) {
+      if (left > 0) prev[i] = result[left - 1]
+      result[left] = i
+    }
+  }
+  // result 里的长度是对的，但下标不一定是同一条序列，用 prev 从后往前还原
+  let k = result.length
+  let index = result[k - 1]
+  while (k-- > 0) {
+    result[k] = index
+    index = prev[index]
+  }
+  return result
+}
+
+getSequence([0, 2, 3, 1, 4]) // [0, 1, 2, 4]：对应的值是 0、2、3、4
+```
+
+O(n log n)，用到了 [二分查找](/docs/algorithms/binary-search)，原理见 [动态规划](/docs/algorithms/dynamic-programming) 里的最长递增子序列。Vue 的源码里还会跳过值为 0 的项（表示新增的节点）。
+
+## 树形数据
+
+菜单、权限、组织架构、评论回复、文件目录，都是树。处理它们就是递归和遍历，见 [二叉树和遍历](/docs/algorithms/binary-tree)。
+
+### 扁平数组转成树
+
+后端常返回带 `parentId` 的扁平列表：
+
+```js
+function arrayToTree(items, rootId = null) {
+  const nodes = new Map(items.map((item) => [item.id, { ...item, children: [] }]))
+  const roots = []
+  for (const item of items) {
+    const node = nodes.get(item.id)
+    if (item.parentId === rootId) roots.push(node)
+    else nodes.get(item.parentId)?.children.push(node)
+  }
+  return roots
+}
+```
+
+先建索引再挂载，O(n)。对每个节点都用 `filter` 找子节点是 O(n²)。
+
+### 树转成扁平数组
+
+```js
+function flattenTree(nodes, depth = 0, result = []) {
+  for (const node of nodes) {
+    result.push({ ...node, depth, children: undefined })
+    flattenTree(node.children ?? [], depth + 1, result)
+  }
+  return result
+}
+```
+
+带上 `depth`，就能用一个普通的列表渲染出缩进的树，也方便配合虚拟列表。
+
+### 查找路径：面包屑
+
+```js
+function findPath(nodes, id, path = []) {
+  for (const node of nodes) {
+    const next = [...path, node]
+    if (node.id === id) return next
+    const found = findPath(node.children ?? [], id, next)
+    if (found) return found
+  }
+  return null
+}
+
+findPath(menu, "user-list")?.map((node) => node.title) // ["系统管理", "用户管理", "用户列表"]
+```
+
+### 过滤树：搜索菜单
+
+搜索时要保留匹配的节点，以及它的所有祖先，否则用户看不出它在哪个分组下面：
+
+```js
+function filterTree(nodes, keep) {
+  return nodes.flatMap((node) => {
+    const children = filterTree(node.children ?? [], keep)
+    if (keep(node) || children.length > 0) return [{ ...node, children }]
+    return []
+  })
+}
+
+filterTree(menu, (node) => node.title.includes("用户"))
+```
+
+后序的思路：先处理子节点，子节点里有匹配的，当前节点也要保留。
+
+### 按权限裁剪
+
+和过滤一样，只是条件换成“用户有没有这个权限”：
+
+```js
+const allowed = new Set(user.permissions)
+const visibleMenu = filterTree(menu, (node) => !node.permission || allowed.has(node.permission))
+```
+
+### 树形选择框的勾选
+
+勾选一个节点时，它的所有子孙都被勾选（向下传递）；一个节点的子节点全部被勾选时，它自己也变成勾选，部分勾选时显示“半选”（向上汇总）：
+
+```js
+// 计算每个节点的状态："checked"、"unchecked" 或 "indeterminate"
+function computeCheckState(node, checkedLeaves) {
+  if (!node.children?.length) return checkedLeaves.has(node.id) ? "checked" : "unchecked"
+  const states = node.children.map((child) => computeCheckState(child, checkedLeaves))
+  if (states.every((s) => s === "checked")) return "checked"
+  if (states.every((s) => s === "unchecked")) return "unchecked"
+  return "indeterminate"
+}
+```
+
+## 虚拟列表
+
+### 固定高度
+
+几万条数据全部渲染成 DOM 会非常卡。虚拟列表只渲染**可视区域里的那几十条**，用一个撑开高度的占位元素让滚动条看起来正常：
+
+```js
+function visibleRange(scrollTop, viewportHeight, itemHeight, total, overscan = 5) {
+  const start = Math.max(0, Math.floor(scrollTop / itemHeight) - overscan)
+  const end = Math.min(total, Math.ceil((scrollTop + viewportHeight) / itemHeight) + overscan)
+  return { start, end, offset: start * itemHeight } // 渲染 [start, end)，整体向下偏移 offset
+}
+```
+
+`overscan` 在可视区域外多渲染几条，快速滚动时不容易看到空白。
+
+### 高度不固定
+
+每一项的高度不同时，先算出每一项的累计偏移量（前缀和），滚动时用**二分查找**找到第一个底部超过 `scrollTop` 的项：
+
+```js
+function buildOffsets(heights) {
+  const offsets = [0]
+  for (const h of heights) offsets.push(offsets.at(-1) + h)
+  return offsets // offsets[i] 是第 i 项的顶部位置，最后一个是总高度
+}
+
+function findStartIndex(offsets, scrollTop) {
+  let left = 0
+  let right = offsets.length - 2 // 最后一项的下标
+  while (left < right) {
+    const mid = (left + right) >> 1
+    if (offsets[mid + 1] <= scrollTop) left = mid + 1 // 第 mid 项的底部还在 scrollTop 上面
+    else right = mid
+  }
+  return left
+}
+```
+
+真实的高度往往要渲染之后才知道：先用一个估计的高度，渲染后用 ResizeObserver 量出真实高度再更新偏移量，见 [几个 Observer](/docs/javascript/observers)。实际项目里用 TanStack Virtual 这类库。前缀和见 [数组和字符串](/docs/algorithms/arrays-and-strings)，二分见 [二分查找](/docs/algorithms/binary-search)。
+
+每测量到一项的真实高度，后面所有的偏移量都要跟着改，是 O(n)。数据量很大、一边滚动一边测量时，可以改用树状数组维护高度，修改和查找第一个可见项都是 O(log n)，见 [线段树和树状数组](/docs/algorithms/segment-tree-and-fenwick)。
+
+## 模糊搜索
+
+### 子序列匹配
+
+命令面板、文件搜索里，输入 `ucb` 能匹配到 `useCallback`：只要输入的字符按顺序出现在目标里就算匹配，见 [双指针和滑动窗口](/docs/algorithms/two-pointers-and-sliding-window) 里的判断子序列。
+
+再加上打分，让更好的匹配排在前面：
+
+```js
+function fuzzyScore(query, target) {
+  const q = query.toLowerCase()
+  const t = target.toLowerCase()
+  let score = 0
+  let qi = 0
+  let lastMatch = -1
+  for (let ti = 0; ti < t.length && qi < q.length; ti++) {
+    if (t[ti] !== q[qi]) continue
+    score += 1
+    if (lastMatch === ti - 1) score += 2 // 连续匹配加分
+    if (ti === 0 || /[\s_\-/.]/.test(target[ti - 1]) || target[ti] !== t[ti]) score += 3 // 单词开头、大写字母加分
+    lastMatch = ti
+    qi++
+  }
+  return qi === q.length ? score : -1 // 没有全部匹配上
+}
+
+const commands = ["useCallback", "useContext", "useEffect"]
+commands
+  .map((name) => ({ name, score: fuzzyScore("uc", name) }))
+  .filter((item) => item.score >= 0)
+  .sort((a, b) => b.score - a.score)
+```
+
+### 容错搜索
+
+用户打错字时（`reacr` 想搜 `react`），用编辑距离衡量两个词有多接近，距离小于某个阈值就算匹配，见 [动态规划](/docs/algorithms/dynamic-programming)。这个文档站的搜索用的是简单的包含匹配，文档量不大时最准确。
+
+### 搜索建议
+
+输入框的联想用字典树，见 [字典树](/docs/algorithms/trie)；配合 [防抖](/docs/javascript/functions-and-closures) 减少请求。
+
+## 文本对比
+
+代码评审、文档历史里显示“哪些行增加了、哪些删除了”，基础是最长公共子序列：两个版本的公共部分是没变的，其余的就是增删。Git 默认使用的 Myers 差分算法，是在这个问题上更高效的解法，复杂度和差异的大小有关，差异小时非常快。
+
+## 调度和缓存
+
+| 场景 | 数据结构 |
+| --- | --- |
+| React 调度器按优先级取出任务 | 小顶堆，见 [堆和优先队列](/docs/algorithms/heap) |
+| 请求的并发控制 | 队列，见 [栈和队列](/docs/algorithms/stack-and-queue) |
+| 缓存淘汰最久没用的数据 | LRU：哈希表加双向链表，见 [链表](/docs/algorithms/linked-list) |
+| 撤销和重做 | 两个栈 |
+| 模块依赖和构建顺序 | 图和拓扑排序，见 [图的表示和遍历](/docs/algorithms/graph) |
+| 深拷贝、深比较时处理循环引用 | 哈希表（`WeakMap`）记录访问过的对象 |
+
+## 常见问题
+
+### 业务开发真的需要自己写这些吗
+
+大部分时候用现成的库就好，但理解原理能帮你做对选择：为什么列表要有稳定的 key、为什么上万条数据要用虚拟列表、为什么树形菜单的过滤在数据多时会卡、为什么在循环里调用 `includes` 会让页面变慢。
+
+## 小结
+
+- 虚拟 DOM 的 diff 靠三个假设降到 O(n)；列表用 key 和哈希表找对应的节点
+- Vue 3 用最长递增子序列找出不需要移动的节点，只移动其余的
+- 树形数据：扁平转树先建索引、过滤树保留匹配节点的祖先、查找路径用于面包屑
+- 虚拟列表：固定高度直接计算，高度不固定用前缀和加二分查找
+- 模糊搜索：子序列匹配加打分；容错用编辑距离；联想用字典树
+- 文本对比基于最长公共子序列；调度用堆，缓存用 LRU，依赖用拓扑排序

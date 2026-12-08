@@ -236,3 +236,51 @@ Promise 本身不能取消。可以做的是：
 实现见 [手写常用工具函数](/docs/javascript/handwritten-utils) 里的“控制并发数量”。
 
 </Question>
+
+<Question title="return 和 return await 有什么区别？" hot>
+
+不在 `try` 里时结果一样。在 `try` 里直接 `return` 一个 Promise，函数在 Promise 完成之前就已经离开了 `try`，它的失败不会进入 `catch`，而是直接交给调用方：
+
+```js
+async function load() {
+  try {
+    return await fetchData() // 去掉 await，下面的 catch 就捕获不到了
+  } catch {
+    return fallback
+  }
+}
+```
+
+另外，`return await` 能让出错时的调用栈保留这个函数。
+
+</Question>
+
+<Question title="Promise.all 有一个失败了，其他的请求会停下来吗？">
+
+不会。`Promise.all` 立刻失败，但其他操作还在继续执行，只是结果被丢掉了。Promise 本身不能取消，要真正停下，就让这些操作共用一个 `AbortController`，在 `catch` 里 `abort()`。只想让各部分互不影响、部分失败也能显示时，用 `allSettled`。
+
+</Question>
+
+<Question title="手写 promisify：把回调风格的函数转成返回 Promise 的函数">
+
+```js
+function promisify(fn) {
+  return (...args) =>
+    new Promise((resolve, reject) => {
+      fn(...args, (err, value) => (err ? reject(err) : resolve(value)))
+    })
+}
+```
+
+适用于“最后一个参数是回调、回调的第一个参数是错误”的 Node.js 风格。Node.js 自带 `util.promisify`，大部分模块也已经有 Promise 版本，比如 `fs/promises`。
+
+</Question>
+
+<Question title="Promise 的 executor 里抛出错误、或者 resolve 之后再 reject，会怎样？">
+
+- executor 是同步执行的，里面抛出的错误会让 Promise 变成 rejected，不会抛到外面
+- 状态只变一次，`resolve` 之后再调用 `reject` 或 `resolve` 都没有效果；但 `resolve` 不是 `return`，后面的代码还会继续执行
+- `resolve` 一个 Promise 或 thenable，会跟随它的状态，而不是把它当成值
+
+</Question>
+

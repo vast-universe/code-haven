@@ -150,6 +150,157 @@ async function runInBatches(items, size, task) {
 await runInBatches(ids, 5, save) // 每次最多 5 个
 ```
 
+## await 的细节
+
+### await 之前的代码是同步执行的
+
+调用一个 `async` 函数时，第一个 `await` 之前的代码会**立刻同步执行**，遇到 `await` 才把控制权交还给调用方：
+
+```js
+async function load() {
+  console.log("1：开始")
+  await null
+  console.log("3：await 之后")
+}
+
+load()
+console.log("2：调用方继续执行")
+// 1：开始
+// 2：调用方继续执行
+// 3：await 之后
+```
+
+所以一个 `async` 函数里，如果在第一个 `await` 之前做了很重的同步计算，调用它的地方同样会被卡住。
+
+### await 后面可以是任何值
+
+`await` 一个普通的值，相当于 `await Promise.resolve(值)`，也会让出一次，后面的代码变成微任务；`await` 一个 thenable，会调用它的 `then`。`await` 一个 Promise 要经过几轮微任务，见 [Promise 和异步的面试题](/docs/javascript/interview-async)。
+
+### return 和 return await
+
+在 `try` 里直接 `return` 一个 Promise，它的失败**捕获不到**：
+
+```js
+async function withoutAwait() {
+  try {
+    return fetchData() // 返回的时候 try 已经结束了，失败会直接交给调用方
+  } catch {
+    return "兜底的数据" // 永远不会执行
+  }
+}
+
+async function withAwait() {
+  try {
+    return await fetchData() // 在 try 里等它完成，失败会进入下面的 catch
+  } catch {
+    return "兜底的数据"
+  }
+}
+```
+
+不在 `try` 里时，`return fetchData()` 和 `return await fetchData()` 的结果一样。习惯上统一写 `return await`，还有一个好处：出错时调用栈里能保留这个函数，方便排查。
+
+## 并行时的错误处理
+
+### Promise.all 失败了，其他的还在跑
+
+`Promise.all` 里有一个失败，它就立刻失败，但其他的请求**并没有停下**，只是结果没人要了：
+
+```js
+const [stats, orders] = await Promise.all([fetchStats(), fetchOrders()])
+// fetchStats 失败了：await 立刻抛出错误，fetchOrders 还在继续请求
+```
+
+一般这样也没关系。但如果剩下的操作很重（大文件上传、耗时的计算），或者有副作用，就应该让它们一起停下：
+
+```js
+async function loadDashboard() {
+  const controller = new AbortController()
+  // 用户取消、8 秒超时，任何一个发生都会中止
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
+  try {
+    return await Promise.all([
+      fetch("/api/stats", { signal }).then((r) => r.json()),
+      fetch("/api/orders", { signal }).then((r) => r.json()),
+    ])
+  } catch (error) {
+    controller.abort() // 一个失败了，另一个也没必要再等
+    throw error
+  }
+}
+```
+
+`AbortSignal.any` 把几个信号合成一个，比较新的浏览器和 Node.js 都已经支持。
+
+### 部分失败也要显示
+
+页面上几个模块互相独立，一个接口挂了，其他的照样显示，用 `allSettled`：
+
+```js
+const [stats, orders] = await Promise.allSettled([fetchStats(), fetchOrders()])
+
+renderStats(stats.status === "fulfilled" ? stats.value : null) // null 时显示“暂时无法加载”
+renderOrders(orders.status === "fulfilled" ? orders.value : null)
+```
+
+### 并发池
+
+上面的分批执行要等一整批结束才开始下一批，最慢的那个会拖住整批。更好的做法是并发池：始终保持 N 个任务在执行，空出一个位置马上补上一个，实现见 [手写常用工具函数](/docs/javascript/handwritten-utils) 里的控制并发数量。
+
+## 结果过期：竞态
+
+两次异步操作先后发出，后发的先回来，先发的后回来，旧的结果就会覆盖新的。搜索框、切换标签页、路由切换都会遇到。
+
+- 能取消就取消：每次发新请求前 `abort` 上一个，见 [网络请求](/docs/javascript/fetch)
+- 取消不了时，记一个标记，结果回来时先判断它还有没有用
+
+React 的 effect 里最常见的写法：
+
+```js
+useEffect(() => {
+  let ignore = false
+  fetchUser(id).then((user) => {
+    if (!ignore) setUser(user) // id 已经变了，这个结果作废
+  })
+  return () => {
+    ignore = true // id 变化或者组件卸载时，标记上一次的请求作废
+  }
+}, [id])
+```
+
+路由切换时的竞态处理见 [前端路由](/docs/javascript/frontend-routing)。
+
+## class 里的异步初始化
+
+构造函数不能是 `async` 的：`new` 必须同步地返回一个对象。需要异步初始化时，用一个静态的工厂方法：
+
+```js
+class Database {
+  #connection
+
+  constructor(connection) {
+    this.#connection = connection // 构造函数只接收已经准备好的东西
+  }
+
+  static async open(url) {
+    const connection = await connect(url) // 异步的部分放在这里
+    return new Database(connection)
+  }
+}
+
+const db = await Database.open("postgres://localhost/app")
+```
+
+这样拿到的实例一定是初始化完成的，不会出现“用的时候还没连上”的情况。
+
+## 异步代码的调用栈
+
+回调和 `then` 的链里出错时，调用栈往往只剩最后一段，看不出是从哪里调用过来的。`await` 的情况好得多：V8 能根据 `await` 把调用链串起来，在错误的 `stack` 里显示 `at async loadUser`、`at async main` 这样的行。这也是推荐用 `async` 函数加 `return await`，而不是一长串 `then` 的原因之一。DevTools 里还能看到包括定时器、事件在内的完整异步调用链，见 [DevTools 和性能分析](/docs/javascript/devtools-and-performance)。
+
+## 顶层 await 的代价
+
+模块顶层的 `await` 会让**导入这个模块的所有模块**都等它完成才开始执行。一个被很多地方导入的模块在顶层请求了接口，整个应用的启动就都被这个请求卡住。适合用在“必须先拿到才能继续”的初始化上，比如读取配置、加载 WebAssembly；不要在被大量导入的工具模块里用。加载顺序见 [ES Module 的加载过程](/docs/javascript/module-loading)。
+
 ## 常见问题
 
 ### 忘了写 await
@@ -179,9 +330,17 @@ function init() {
 
 `await` 之后的代码相当于放进了 `then` 里，是微任务，详见 [事件循环](/docs/javascript/event-loop)。
 
+### async 函数比 Promise 链慢吗
+
+不会。现在的引擎对 `async` 和 `await` 做了专门的优化，和手写 `then` 的性能基本一样，调用栈还更完整。按可读性选就好。
+
 ## 小结
 
 - `async` 函数总是返回 Promise，`await` 等待 Promise 并拿到结果
 - 错误用 `try` / `catch` 捕获，或在调用处 `catch`
 - 互不依赖的异步操作用 `Promise.all` 并行，不要一个个 `await`
 - `forEach` 不会等待，用 `for...of` 或 `Promise.all`
+- 第一个 `await` 之前的代码同步执行；在 `try` 里要写 `return await`，否则捕获不到失败
+- `Promise.all` 失败后其他操作还在跑，需要时用 `AbortController` 一起中止；部分失败也要显示用 `allSettled`
+- 结果可能过期时，能取消就取消，不能就用标记作废旧的结果
+- 构造函数不能是 `async`，用静态的工厂方法；顶层 `await` 会卡住所有导入它的模块

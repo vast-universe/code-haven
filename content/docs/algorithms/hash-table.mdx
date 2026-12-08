@@ -1,0 +1,260 @@
+哈希表能在平均 O(1) 的时间里完成插入、删除和查找，是“用空间换时间”最常用的工具。很多 O(n²) 的暴力解法，加一个哈希表就变成了 O(n)。JS 里的 `Map`、`Set` 和普通对象，底层都是哈希表。
+
+## 原理
+
+### 哈希函数
+
+哈希函数把任意的键转换成一个整数，再对数组长度取余，得到这个键应该放在数组的哪个位置（桶）：
+
+```text
+"apple"  ──哈希函数──→ 93041  ──取余 8──→ 放在第 1 个桶
+"banana" ──哈希函数──→ 51287  ──取余 8──→ 放在第 7 个桶
+```
+
+一个好的哈希函数要：
+
+- **确定**：同一个键总是得到同一个值
+- **均匀**：不同的键尽量分散到不同的桶里
+- **快**：计算本身不能太慢
+
+### 哈希冲突
+
+桶的数量有限，不同的键难免落到同一个桶里，这叫冲突。两种常见的解决办法：
+
+| 方法 | 做法 |
+| --- | --- |
+| 拉链法 | 每个桶是一个链表或数组，冲突的键都放在里面 |
+| 开放寻址 | 这个位置被占了，就按某种规则（比如往后一个）继续找空位 |
+
+### 负载因子和扩容
+
+负载因子 = 元素个数 ÷ 桶的数量。负载因子越大，冲突越多，查找越慢。超过一定的阈值（比如 0.75）时，就把桶的数量翻倍，把所有元素重新放一遍。
+
+扩容这一次是 O(n)，但平均到每次插入，仍然是均摊 O(1)，和动态数组的道理一样，见 [复杂度分析](/docs/algorithms/complexity)。
+
+## 自己实现一个
+
+```js filename="hash-map.js"
+export class HashMap {
+  #buckets = Array.from({ length: 8 }, () => [])
+  #size = 0
+
+  #hash(key) {
+    const text = String(key)
+    let h = 0
+    for (let i = 0; i < text.length; i++) {
+      h = (h * 31 + text.charCodeAt(i)) | 0 // 保持在 32 位整数范围内
+    }
+    return Math.abs(h) % this.#buckets.length
+  }
+
+  set(key, value) {
+    const bucket = this.#buckets[this.#hash(key)]
+    const entry = bucket.find((item) => item[0] === key)
+    if (entry) {
+      entry[1] = value
+      return
+    }
+    bucket.push([key, value])
+    this.#size++
+    if (this.#size > this.#buckets.length * 0.75) this.#resize()
+  }
+
+  get(key) {
+    return this.#buckets[this.#hash(key)].find((item) => item[0] === key)?.[1]
+  }
+
+  has(key) {
+    return this.#buckets[this.#hash(key)].some((item) => item[0] === key)
+  }
+
+  delete(key) {
+    const bucket = this.#buckets[this.#hash(key)]
+    const index = bucket.findIndex((item) => item[0] === key)
+    if (index === -1) return false
+    bucket.splice(index, 1)
+    this.#size--
+    return true
+  }
+
+  #resize() {
+    const old = this.#buckets
+    this.#buckets = Array.from({ length: old.length * 2 }, () => [])
+    for (const bucket of old) {
+      for (const [key, value] of bucket) this.#buckets[this.#hash(key)].push([key, value])
+    }
+  }
+
+  get size() {
+    return this.#size
+  }
+}
+```
+
+这里用拉链法：每个桶是一个数组。`String(key)` 让数字 1 和字符串 `"1"` 落在同一个桶里，但比较时用的是 `===`，所以它们仍然是两个不同的键。
+
+### 最坏情况
+
+如果所有的键都落进同一个桶，哈希表就退化成了一个链表，每次查找都是 O(n)。攻击者可以故意构造大量冲突的键（哈希洪水攻击），让服务器的 CPU 被占满。所以语言和框架的哈希函数一般会加入随机的种子，让攻击者猜不出哪些键会冲突。
+
+## JS 里的哈希表
+
+| 对比项 | `Map` | 普通对象 | `Set` |
+| --- | --- | --- | --- |
+| 存什么 | 键值对 | 键值对 | 只有值 |
+| 键的类型 | 任意值 | 字符串或 Symbol | 任意值 |
+| 顺序 | 插入顺序 | 整数键排在前面 | 插入顺序 |
+| 数量 | `size` | `Object.keys(obj).length` | `size` |
+| 原型上的默认键 | 没有 | 有，比如 `constructor` | 没有 |
+
+做算法题时，键是动态的就用 `Map` 和 `Set`：不用担心 `toString`、`__proto__` 这类键的问题，性能也稳定。详见 [Map 和 Set](/docs/javascript/map-and-set)。
+
+V8 的 `Map` 用的是一种能保持插入顺序的哈希表，所以遍历的顺序就是插入的顺序。
+
+### 用对象做键
+
+`Map` 的键比较的是引用：
+
+```js
+const map = new Map()
+map.set([1, 2], "a")
+map.get([1, 2]) // undefined：这是另一个数组
+
+// 需要按内容比较时，把它转成字符串
+const key = (x, y) => `${x},${y}`
+map.set(key(1, 2), "a")
+map.get(key(1, 2)) // "a"
+```
+
+网格题里记录访问过的坐标，常用模板字符串拼出 `row,col` 这样的字符串做键，或者用 `row * cols + col` 转成一个整数，后者更快。
+
+## 常见用法
+
+### 两数之和
+
+找出数组里两个数，它们的和等于目标值，返回它们的下标：
+
+```js
+function twoSum(nums, target) {
+  const seen = new Map() // 值 → 下标
+  for (let i = 0; i < nums.length; i++) {
+    const need = target - nums[i]
+    if (seen.has(need)) return [seen.get(need), i]
+    seen.set(nums[i], i)
+  }
+  return null
+}
+
+twoSum([2, 7, 11, 15], 9) // [0, 1]
+```
+
+暴力的双重循环是 O(n²)；边遍历边把见过的数存起来，每个数只要查一次“需要的另一半见过没有”，O(n)。
+
+### 计数
+
+```js
+// 出现次数最多的前 k 个
+function topKFrequent(nums, k) {
+  const count = new Map()
+  for (const n of nums) count.set(n, (count.get(n) ?? 0) + 1)
+  return [...count.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, k)
+    .map(([value]) => value)
+}
+
+topKFrequent([1, 1, 1, 2, 2, 3], 2) // [1, 2]
+```
+
+排序是 O(n log n)。用堆可以做到 O(n log k)，用“按次数分桶”可以做到 O(n)，见 [堆和优先队列](/docs/algorithms/heap)。
+
+### 分组
+
+把字母异位词分到同一组：排序后的字符串作为分组的键：
+
+```js
+function groupAnagrams(words) {
+  const groups = new Map()
+  for (const word of words) {
+    const key = [...word].sort().join("")
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(word)
+  }
+  return [...groups.values()]
+}
+
+groupAnagrams(["eat", "tea", "tan", "ate", "nat", "bat"])
+// [["eat", "tea", "ate"], ["tan", "nat"], ["bat"]]
+```
+
+业务代码里按字段分组，可以直接用 `Object.groupBy` 或 `Map.groupBy`，见 [Object 的静态方法](/docs/javascript/object-methods)。
+
+### 最长连续序列
+
+在 O(n) 时间里，找出未排序数组里最长的连续整数序列的长度：
+
+```js
+function longestConsecutive(nums) {
+  const set = new Set(nums)
+  let best = 0
+  for (const n of set) {
+    if (set.has(n - 1)) continue // 不是序列的起点，跳过
+    let length = 1
+    while (set.has(n + length)) length++
+    best = Math.max(best, length)
+  }
+  return best
+}
+
+longestConsecutive([100, 4, 200, 1, 3, 2]) // 4：1、2、3、4
+```
+
+只从序列的起点开始往后数，每个数最多被访问两次，所以是 O(n)。
+
+### 第一个只出现一次的字符
+
+```js
+function firstUnique(text) {
+  const count = new Map()
+  for (const ch of text) count.set(ch, (count.get(ch) ?? 0) + 1)
+  for (const [ch, c] of count) if (c === 1) return ch // Map 按插入顺序遍历
+  return null
+}
+```
+
+### 去重和判断存在
+
+```js
+const unique = [...new Set(list)]
+const hasDuplicate = new Set(list).size !== list.length
+const allowed = new Set(["png", "jpg", "webp"])
+allowed.has(extension)
+```
+
+## 哈希的其他用途
+
+哈希函数的思想用在很多地方：
+
+- **缓存的键**：缓存函数结果，用参数生成键，见 [手写常用工具函数](/docs/javascript/handwritten-utils)
+- **文件指纹**：打包后的文件名带上内容的哈希，见 [HTTP 缓存](/docs/network/http-cache)
+- **秒传**：上传前先算文件的哈希，见 [Blob、File 和文件处理](/docs/javascript/blob-and-file)
+- **一致性哈希**：负载均衡和分布式缓存中，增删机器时只有少量的键需要迁移，见 [CDN、反向代理和负载均衡](/docs/network/cdn-and-proxy)
+- **布隆过滤器**：用几个哈希函数在位数组里打标记，用很少的内存判断一个元素“一定不存在”，见 [LFU、布隆过滤器和跳表](/docs/algorithms/lfu-bloom-skiplist)
+
+## 常见问题
+
+### 哈希表一定比数组快吗
+
+查找一个值是否存在：数组 O(n)，哈希表 O(1)。但如果键本身就是连续的小整数（比如 0 到 25 的字母编号），直接用数组下标更快，也更省内存。
+
+### 需要按顺序遍历键怎么办
+
+哈希表不按大小排序。需要“找到比某个键大的最小键”这类有序操作时，用排序后的数组加二分，或者平衡树，见 [二叉搜索树](/docs/algorithms/binary-search-tree)。
+
+## 小结
+
+- 哈希函数把键变成数组下标；冲突用拉链法或开放寻址解决；负载因子超过阈值就扩容
+- 增删查平均 O(1)，最坏 O(n)
+- JS 里键是动态的就用 `Map` 和 `Set`；对象作为键比较的是引用，按内容比较要转成字符串
+- 经典用法：两数之和、计数、分组、最长连续序列、去重
+- 很多 O(n²) 的暴力解法，用哈希表记录“见过什么”就能变成 O(n)

@@ -1,0 +1,213 @@
+分治就是“分而治之”：把一个大问题拆成几个**互相独立**的、结构相同的小问题，分别解决，再把结果合并起来。归并排序、快速排序、二分查找、快速幂都是分治。[递归](/docs/algorithms/recursion) 里已经介绍了它的基本形式，这一篇讲怎么分析它的复杂度，以及几道经典的分治题。
+
+## 三个步骤
+
+1. **分解**：把问题拆成几个规模更小的子问题，通常是对半分
+2. **解决**：递归地解决每个子问题；规模足够小时直接求解
+3. **合并**：把子问题的结果合成原问题的结果
+
+难点通常在第 3 步。以归并排序为例：分解和解决都很简单，真正的工作是“把两个有序数组合并成一个”。很多分治题的关键，就是想清楚**跨越中点的那部分**怎么处理。
+
+### 和动态规划、回溯的区别
+
+| 对比项 | 分治 | 动态规划 | 回溯 |
+| --- | --- | --- | --- |
+| 子问题之间 | 互相独立，不重复 | 大量重复 | 是一棵决策树上的不同分支 |
+| 要不要缓存 | 不需要 | 必须缓存 | 一般不需要 |
+| 典型的题 | 排序、逆序对、最近点对 | 最优值、方案数 | 列出所有方案 |
+
+分治的子问题一旦出现重复，加上缓存就变成了记忆化搜索，也就是动态规划，见 [动态规划](/docs/algorithms/dynamic-programming)。
+
+## 复杂度：主定理
+
+分治的耗时可以写成一个递推式：
+
+```text
+T(n) = a × T(n / b) + f(n)
+
+a：拆成几个子问题
+b：每个子问题的规模是原来的几分之一
+f(n)：分解和合并自己要做多少事
+```
+
+画出递归树：一共有 `log_b(n)` 层，第 k 层有 aᵏ 个子问题。比较“最底层的叶子一共有多少”（n 的 `log_b(a)` 次方个）和“每层合并的工作量” f(n)：
+
+- **合并的工作量更小**：时间花在叶子上，结果是叶子的数量
+- **两者一样大**：每一层的工作量都差不多，再乘以层数 log n
+- **合并的工作量更大**：时间花在最上面的合并上，结果就是 f(n)
+
+这就是主定理的简化版本。常见的情况直接记下来就行：
+
+| 递推式 | 例子 | 复杂度 |
+| --- | --- | --- |
+| T(n) = T(n/2) + O(1) | 二分查找、快速幂 | O(log n) |
+| T(n) = T(n/2) + O(n) | 快速选择的平均情况 | O(n) |
+| T(n) = 2T(n/2) + O(1) | 遍历二叉树 | O(n) |
+| T(n) = 2T(n/2) + O(n) | 归并排序、快速排序的平均情况 | O(n log n) |
+| T(n) = 2T(n/2) + O(n log n) | 最近点对的简单实现 | O(n log² n) |
+| T(n) = 3T(n/2) + O(n) | Karatsuba 大数乘法 | O(n^1.585) |
+| T(n) = 4T(n/2) + O(n) | 不优化的分治大数乘法 | O(n²) |
+
+更多复杂度的分析方法见 [复杂度分析](/docs/algorithms/complexity)。
+
+## 逆序对
+
+数组里前面的数比后面的数大，这两个数就构成一个逆序对。求逆序对的总数，暴力枚举是 O(n²)。
+
+用归并排序：把数组分成左右两半，逆序对要么都在左边、要么都在右边（递归去数），要么一个在左一个在右，**跨越了中点**。合并两个有序的半边时，如果右边的 `nums[j]` 比左边的 `nums[i]` 小，那么左边从 i 到末尾的所有数都比它大，一次就能数出 `mid - i + 1` 个：
+
+```js
+function countInversions(nums) {
+  const arr = [...nums] // 排序会修改数组，先复制一份
+  const temp = new Array(arr.length)
+
+  // 排好 arr[left..right]，返回这一段里的逆序对数量
+  const sort = (left, right) => {
+    if (left >= right) return 0
+    const mid = (left + right) >> 1
+    let count = sort(left, mid) + sort(mid + 1, right)
+
+    let i = left
+    let j = mid + 1
+    let k = left
+    while (i <= mid && j <= right) {
+      if (arr[i] <= arr[j]) {
+        temp[k++] = arr[i++]
+      } else {
+        count += mid - i + 1 // arr[i..mid] 都比 arr[j] 大
+        temp[k++] = arr[j++]
+      }
+    }
+    while (i <= mid) temp[k++] = arr[i++]
+    while (j <= right) temp[k++] = arr[j++]
+    for (let p = left; p <= right; p++) arr[p] = temp[p]
+    return count
+  }
+
+  return sort(0, arr.length - 1)
+}
+
+countInversions([7, 5, 6, 4]) // 5：(7,5) (7,6) (7,4) (5,4) (6,4)
+```
+
+O(n log n)，只是在归并排序里多了一行计数。逆序对的数量可以衡量一个序列“有多乱”：两个人对同一组商品的排序，逆序对越少说明看法越一致。“计算右侧小于当前元素的个数”也是同样的思路，只是要按下标分别计数。归并排序本身见 [排序算法](/docs/algorithms/sorting)。
+
+## 最大子数组和
+
+求和最大的连续子数组。用 Kadane 算法是 O(n)，见 [动态规划](/docs/algorithms/dynamic-programming)。这里用分治来做，是为了练习“跨越中点”的思路：最大的子数组要么完全在左半边，要么完全在右半边，要么跨过了中点。跨过中点的那种，一定是“从中点往左延伸的最大和”加上“从中点右边往右延伸的最大和”：
+
+```js
+function maxSubArray(nums, left = 0, right = nums.length - 1) {
+  if (left === right) return nums[left]
+  const mid = (left + right) >> 1
+
+  let sum = 0
+  let leftBest = -Infinity
+  for (let i = mid; i >= left; i--) {
+    sum += nums[i]
+    leftBest = Math.max(leftBest, sum)
+  }
+  sum = 0
+  let rightBest = -Infinity
+  for (let i = mid + 1; i <= right; i++) {
+    sum += nums[i]
+    rightBest = Math.max(rightBest, sum)
+  }
+
+  return Math.max(
+    maxSubArray(nums, left, mid),
+    maxSubArray(nums, mid + 1, right),
+    leftBest + rightBest
+  )
+}
+
+maxSubArray([-2, 1, -3, 4, -1, 2, 1, -5, 4]) // 6：[4, -1, 2, 1]
+```
+
+T(n) = 2T(n/2) + O(n)，是 O(n log n)，比 Kadane 慢。但这种写法有一个优点：每一段的结果可以独立计算，改造成线段树之后，能在数组被修改时快速回答“某个区间的最大子数组和”，见 [线段树和树状数组](/docs/algorithms/segment-tree-and-fenwick)。
+
+## 合并 K 个有序链表
+
+两两合并：先把 k 个链表分成两半，分别合并成一个，再把这两个合并起来。
+
+```js
+// mergeTwo 是合并两个有序链表，见“链表”那一篇
+function mergeKLists(lists) {
+  if (lists.length === 0) return null
+  const merge = (left, right) => {
+    if (left === right) return lists[left]
+    const mid = (left + right) >> 1
+    return mergeTwo(merge(left, mid), merge(mid + 1, right))
+  }
+  return merge(0, lists.length - 1)
+}
+```
+
+设所有链表一共有 N 个节点。递归树有 log k 层，每一层所有的合并加起来正好处理 N 个节点，总共 O(N log k)。
+
+如果按顺序一个个合并（先合并前两个，再和第三个合并……），前面的节点会被反复处理，最坏 O(N × k)。分治让每个节点只被处理 log k 次。用堆也能做到 O(N log k)，见 [堆和优先队列](/docs/algorithms/heap)；`mergeTwo` 的实现见 [链表](/docs/algorithms/linked-list)。
+
+## 给表达式加括号
+
+给一个只含数字和 `+`、`-`、`*` 的表达式，用不同的方式加括号，求所有可能的计算结果。
+
+每个运算符都可以是“最后一个计算的”：在它这里把表达式切成左右两半，左边所有可能的结果和右边所有可能的结果两两组合：
+
+```js
+function diffWaysToCompute(expression, memo = new Map()) {
+  if (memo.has(expression)) return memo.get(expression)
+  const result = []
+  for (let i = 0; i < expression.length; i++) {
+    const op = expression[i]
+    if (op !== "+" && op !== "-" && op !== "*") continue
+    const lefts = diffWaysToCompute(expression.slice(0, i), memo)
+    const rights = diffWaysToCompute(expression.slice(i + 1), memo)
+    for (const a of lefts) {
+      for (const b of rights) {
+        result.push(op === "+" ? a + b : op === "-" ? a - b : a * b)
+      }
+    }
+  }
+  if (result.length === 0) result.push(Number(expression)) // 没有运算符，就是一个数
+  memo.set(expression, result)
+  return result
+}
+
+diffWaysToCompute("2*3-4*5") // [-34, -10, -14, -10, 10]，五种加括号的方式
+```
+
+这道题的子问题会重复：`"2*3-4*5"` 的左半边和右半边里都会多次出现 `"4*5"`、`"3-4"` 这样的子表达式，所以加了缓存。这正好说明分治和动态规划的界限并不绝对：拆法一样，子问题重复时就加缓存。“枚举最后一步”的思路，和区间 DP 里的戳气球是一样的，见 [动态规划进阶](/docs/algorithms/dynamic-programming-advanced)。
+
+## 其他经典的分治
+
+- **快速选择**：找第 k 大的元素，只递归包含第 k 个的那一边，平均 O(n)，见 [排序算法](/docs/algorithms/sorting)
+- **快速幂**：`xⁿ = (x^(n/2))²`，O(log n)，见 [递归](/docs/algorithms/recursion)
+- **平面上的最近点对**：按横坐标分成左右两半，分别求出最近距离 d，再只检查中线两侧宽度为 d 的带状区域里的点，带状区域里每个点只需要和后面几个点比较，总共 O(n log n)
+- **Karatsuba 大数乘法**：把两个大数各切成高低两半，原本要做 4 次一半大小的乘法，通过 `(a + b)(c + d) - ac - bd = ad + bc` 这个恒等式省掉一次，变成 3 次，复杂度从 O(n²) 降到大约 O(n^1.585)
+
+## 前端里的分治
+
+严格的分治算法在业务代码里不常见，但“拆开、分别处理、再合并”的思路很常用：
+
+- **大文件分片上传**：把文件切成很多块并行上传，服务器收齐后再合并，单个分片失败只需要重传这一片，见 [Blob、File 和文件处理](/docs/javascript/blob-and-file)
+- **多线程计算**：把一个很大的数组切成几块，交给几个 Web Worker 各算一部分，最后合并结果，见 [Web Worker](/docs/javascript/web-worker)
+- **排序**：V8 的 `sort` 用的 TimSort，就是先找出已经有序的片段，再像归并排序那样两两合并
+
+## 常见问题
+
+### 分治的递归会不会太深
+
+对半分的分治，递归深度只有 log n 层，一百万个元素也只有 20 层左右，不用担心栈溢出。要注意的是**分得不均匀**的情况：快速排序每次都选到最大或最小的数做基准，深度会变成 n，这就是要随机选择基准的原因。
+
+### 怎么判断一道题能不能用分治
+
+看两点：问题能不能拆成**同样结构**的小问题；小问题的答案能不能**高效地合并**成大问题的答案。合并这一步比暴力解还慢，分治就没有意义。
+
+## 小结
+
+- 分治分三步：分解、解决、合并；难点通常在合并，特别是处理“跨越中点”的部分
+- 子问题互相独立是分治，子问题重复就加缓存，变成动态规划
+- 复杂度用递推式 T(n) = aT(n/b) + f(n) 分析，比较叶子的数量和每层合并的工作量
+- 逆序对：在归并排序的合并过程中顺便计数，O(n log n)
+- 合并 K 个有序链表：两两分治合并，O(N log k)
+- 对半分的分治递归深度只有 log n；分得不均匀会退化

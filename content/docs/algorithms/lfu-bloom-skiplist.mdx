@@ -1,0 +1,347 @@
+这一篇讲三种在面试和后端系统里很常见的结构：**LFU 缓存**按访问次数淘汰数据；**布隆过滤器**用很少的内存判断“一个元素是不是一定不存在”；**跳表**用多层链表实现有序集合，是 Redis 有序集合的底层结构之一。它们都是在基础的数据结构上做组合，代码不长，但设计的思路很值得学。
+
+## LFU 缓存
+
+### 和 LRU 的区别
+
+缓存满了要淘汰一个，淘汰谁：
+
+- **LRU**（最近最少使用）：淘汰**最久没被访问**的。实现见 [数组、链表、栈和哈希](/docs/algorithms/interview-algo-linear) 里的 LRU 缓存，和 [链表](/docs/algorithms/linked-list) 里的双向链表
+- **LFU**（最不经常使用）：淘汰**访问次数最少**的；次数相同时，淘汰其中最久没被访问的
+
+两者各有适合的场景：
+
+| 情况 | LRU | LFU |
+| --- | --- | --- |
+| 一次性扫描大量冷数据（比如导出全部记录） | 热点数据全被挤掉 | 热点数据的次数高，不受影响 |
+| 访问的热点随时间变化 | 很快适应 | 以前的热点次数很高，迟迟不会被淘汰 |
+| 实现 | 简单 | 稍复杂 |
+
+### O(1) 的设计
+
+要求 `get` 和 `put` 都是 O(1)，需要三样东西：
+
+- `entries`：键 → 值和访问次数
+- `byFreq`：访问次数 → 有这个次数的所有键。同一个次数里要知道谁最久没被访问，用 JS 的 `Set`：它按插入顺序遍历，第一个就是最早插入的
+- `minFreq`：当前最小的访问次数，淘汰时直接找到它
+
+每次访问一个键，就把它从“次数 f”的集合里移到“次数 f + 1”的集合里；如果次数 f 的集合空了、并且 f 正好是最小次数，最小次数就加 1。新插入的键次数是 1，最小次数一定变成 1。
+
+```js filename="lfu-cache.js"
+export class LFUCache {
+  #capacity
+  #entries = new Map() // key → { value, freq }
+  #byFreq = new Map() // freq → Set<key>，Set 里越靠前的越久没被访问
+  #minFreq = 0
+
+  constructor(capacity) {
+    this.#capacity = capacity
+  }
+
+  #addToFreq(key, freq) {
+    if (!this.#byFreq.has(freq)) this.#byFreq.set(freq, new Set())
+    this.#byFreq.get(freq).add(key)
+  }
+
+  // 访问一次：次数加 1，移到下一个集合
+  #touch(key, entry) {
+    const keys = this.#byFreq.get(entry.freq)
+    keys.delete(key)
+    if (keys.size === 0) {
+      this.#byFreq.delete(entry.freq)
+      if (this.#minFreq === entry.freq) this.#minFreq++
+    }
+    entry.freq++
+    this.#addToFreq(key, entry.freq)
+  }
+
+  get(key) {
+    const entry = this.#entries.get(key)
+    if (!entry) return -1
+    this.#touch(key, entry)
+    return entry.value
+  }
+
+  put(key, value) {
+    if (this.#capacity <= 0) return
+    const entry = this.#entries.get(key)
+    if (entry) {
+      entry.value = value
+      this.#touch(key, entry)
+      return
+    }
+    if (this.#entries.size >= this.#capacity) {
+      // 淘汰：次数最少的集合里，最早插入的那个
+      const keys = this.#byFreq.get(this.#minFreq)
+      const oldest = keys.values().next().value
+      keys.delete(oldest)
+      if (keys.size === 0) this.#byFreq.delete(this.#minFreq)
+      this.#entries.delete(oldest)
+    }
+    this.#entries.set(key, { value, freq: 1 })
+    this.#addToFreq(key, 1)
+    this.#minFreq = 1
+  }
+}
+```
+
+```js
+const cache = new LFUCache(2)
+cache.put(1, 1)
+cache.put(2, 2)
+cache.get(1)    // 1，键 1 的次数变成 2
+cache.put(3, 3) // 淘汰键 2（次数 1）
+cache.get(2)    // -1
+cache.get(3)    // 3，键 3 的次数也变成 2
+cache.put(4, 4) // 键 1 和 3 的次数都是 2，淘汰更久没访问的键 1
+cache.get(1)    // -1
+```
+
+在其他语言里，同一个次数里的键一般用双向链表串起来；JS 的 `Map` 和 `Set` 本身就保持插入顺序，删除和插入都是 O(1)，省掉了自己写链表。
+
+### 实际系统里的淘汰策略
+
+纯粹的 LFU 有“历史包袱”：很久以前的热点，访问次数很高，现在不用了也很难被淘汰。实际的系统会做改进：
+
+- **次数会衰减**：Redis 的 LFU 淘汰策略（`allkeys-lfu`、`volatile-lfu`）用一个很小的计数器近似地记录访问频率，并且会随时间衰减
+- **近似而不是精确**：Redis 的 LRU 也不是精确的，而是随机取几个键，淘汰其中最久没访问的，省掉了维护链表的开销
+- **组合策略**：一些高性能的缓存库把 LRU 和频率统计结合起来，新数据先放在一个小的 LRU 区，频率足够高才晋升到主区
+
+前端里的缓存（请求缓存、组件缓存）一般用 LRU 就够了，比如 Vue 的 `KeepAlive` 设置 `max` 后就按 LRU 淘汰。
+
+## 布隆过滤器
+
+### 解决什么问题
+
+要判断一个元素在不在一个很大的集合里：
+
+- 用 `Set` 存一亿个 URL，内存要好几 GB
+- 布隆过滤器只用大约 114MB（误判率 1%），代价是**有时会把不存在的元素误判成存在**，但**不会把存在的元素判成不存在**
+
+也就是说，它的回答只有两种：“一定不存在”和“可能存在”。
+
+### 原理
+
+一个长度为 m 的位数组，初始全是 0，再准备 k 个不同的哈希函数：
+
+- **添加**：用 k 个哈希函数算出 k 个位置，把这些位都设成 1
+- **查询**：算出同样的 k 个位置，只要有一个是 0，就**一定不存在**；全是 1，就**可能存在**，因为这些位可能是被其他元素设成 1 的
+
+```text
+添加 "alice"：哈希到第 1、5、9 位      0 1 0 0 0 1 0 0 0 1 0 0
+添加 "bob"：  哈希到第 3、5、11 位     0 1 0 1 0 1 0 0 0 1 0 1
+查询 "carol"：哈希到第 1、3、7 位      第 7 位是 0 → 一定不存在
+查询 "dave"： 哈希到第 3、9、11 位     都是 1 → 可能存在（其实不存在，误判了）
+```
+
+### 位数组要多大
+
+设要存 n 个元素，能接受的误判率是 p：
+
+```text
+位数组的长度  m = -n × ln(p) / (ln 2)²
+哈希函数的个数 k = (m / n) × ln 2
+```
+
+| 误判率 | 每个元素需要的位数 | 哈希函数的个数 |
+| --- | --- | --- |
+| 10% | 约 4.8 | 3 |
+| 1% | 约 9.6 | 7 |
+| 0.1% | 约 14.4 | 10 |
+
+一百万个元素、误判率 1%，只需要大约 1.2MB。不管元素本身有多长（一个 URL 可能有上百字节），每个元素都只占约 10 个位。误判率每降低 10 倍，每个元素大约多用 4.8 位。
+
+### 实现布隆过滤器
+
+k 个哈希函数不用真的写 k 个：用两个哈希值 a 和 b，第 i 个位置取 `a + i × b`，效果和 k 个独立的哈希函数差不多。哈希函数用简单的 FNV-1a：
+
+```js filename="bloom-filter.js"
+function fnv1a(str, seed) {
+  let h = (0x811c9dc5 ^ seed) >>> 0
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193)
+  return h >>> 0
+}
+
+export class BloomFilter {
+  constructor(expected, falsePositiveRate = 0.01) {
+    this.size = Math.ceil((-expected * Math.log(falsePositiveRate)) / Math.LN2 ** 2)
+    this.hashCount = Math.max(1, Math.round((this.size / expected) * Math.LN2))
+    this.bits = new Uint8Array(Math.ceil(this.size / 8)) // 每个字节存 8 位
+  }
+
+  *#positions(item) {
+    const s = String(item)
+    const a = fnv1a(s, 0)
+    const b = (fnv1a(s, 0x9e3779b9) | 1) >>> 0 // 保证是奇数，并且是无符号数
+    for (let i = 0; i < this.hashCount; i++) yield (a + i * b) % this.size
+  }
+
+  add(item) {
+    for (const p of this.#positions(item)) this.bits[p >> 3] |= 1 << (p & 7)
+  }
+
+  /** false 表示一定不存在，true 表示可能存在 */
+  mightHave(item) {
+    for (const p of this.#positions(item)) {
+      if ((this.bits[p >> 3] & (1 << (p & 7))) === 0) return false
+    }
+    return true
+  }
+}
+
+const filter = new BloomFilter(100000) // 预计 10 万个元素，误判率 1%
+filter.add("alice")
+filter.mightHave("alice") // true
+filter.mightHave("carol") // false
+```
+
+10 万个元素时，位数组只有大约 117KB，用 7 个哈希位置；实测误判率大约 0.5%，低于设定的 1%。`p >> 3` 是第几个字节，`p & 7` 是字节里的第几位，位运算见 [位运算](/docs/algorithms/bit-manipulation)。
+
+写 `b` 时有一个坑：`x | 1` 会把结果变成 **32 位有符号整数**，哈希值大于 2³¹ 时就变成了负数，算出的位置也是负数，往 `Uint8Array` 的负下标写入会被静默忽略，结果是**存在的元素也被判成不存在**。所以后面要再加一个 `>>> 0`。
+
+### 用在哪里
+
+- **防止缓存穿透**：大量请求查询数据库里根本不存在的 ID，缓存里没有，每次都打到数据库上。先用布隆过滤器判断，一定不存在就直接返回
+- **爬虫的 URL 去重**：几十亿个 URL，判断一个链接有没有爬过，偶尔误判漏爬一个可以接受
+- **数据库和存储引擎**：LSM 树结构的存储（比如 LevelDB、RocksDB）给每个数据文件配一个布隆过滤器，查询时先判断键是否可能在这个文件里，避免无谓地读磁盘
+- **推荐去重**：已经给用户推荐过的内容不再推荐
+- **证书吊销**：Firefox 的 CRLite 用多层布隆过滤器，把所有被吊销的证书压缩到浏览器能下载的大小，见 [TLS 握手的细节](/docs/network/tls-in-depth)
+
+### 局限
+
+- **不能删除**：一个位可能被好几个元素共用，把它改回 0 会影响其他元素。需要删除时用计数布隆过滤器（每个位置换成一个小计数器），或者布谷鸟过滤器
+- **要提前估计元素的数量**：实际存的远多于预计时，误判率会急剧上升，只能重建一个更大的
+- **不能列出存了哪些元素**：它只存了位，不存元素本身
+
+和 [哈希表](/docs/algorithms/hash-table) 比：哈希表的回答是精确的，但要存下元素本身；布隆过滤器用一点误判，换来了极小的内存。
+
+## 跳表
+
+### 在链表上加“快速通道”
+
+有序链表的查找是 O(n)，因为只能一个个往后走。跳表在链表上面再加几层“快速通道”：第 1 层是完整的链表，第 2 层大约每 2 个节点抽 1 个，第 3 层再从第 2 层里每 2 个抽 1 个……
+
+```text
+第 4 层  head ──────────────────────────────→ 50 ────────────────────→ null
+第 3 层  head ──────────────→ 20 ───────────→ 50 ────────────────────→ null
+第 2 层  head ──────→ 10 ───→ 20 ────→ 35 ──→ 50 ──────→ 70 ─────────→ null
+第 1 层  head → 5 ──→ 10 ───→ 20 → 30 → 35 ──→ 50 → 60 → 70 → 80 ───→ null
+```
+
+查找 60：从最高层开始，往右走，下一个节点比目标大就往下一层。
+
+1. 第 4 层：50 比 60 小，走到 50；再往右是 null，往下
+2. 第 3 层、第 2 层：50 的右边是 null 和 70，都不小于 60，往下
+3. 第 1 层：50 的右边是 60，找到了
+
+和二分查找很像：每下一层，范围大约缩小一半，期望的查找次数是 O(log n)。
+
+### 层数靠随机
+
+插入一个新节点时，它出现在几层**不是算出来的，而是随机决定的**：先放在第 1 层，然后像抛硬币一样，有一半的概率再往上加一层，直到抛出反面。这样第 k 层的节点数大约是 n / 2ᵏ⁻¹，自然形成了上面的结构，不需要像平衡树那样旋转。
+
+### 实现跳表
+
+```js filename="skip-list.js"
+const MAX_LEVEL = 16 // 能支撑大约 2¹⁶ 个元素保持 O(log n)，更多就调大
+
+class SkipNode {
+  constructor(val, level) {
+    this.val = val
+    this.next = new Array(level).fill(null) // next[i] 是第 i 层的下一个节点
+  }
+}
+
+export class SkipList {
+  #head = new SkipNode(-Infinity, MAX_LEVEL)
+  #level = 1 // 当前用到了几层
+
+  #randomLevel() {
+    let level = 1
+    while (level < MAX_LEVEL && Math.random() < 0.5) level++
+    return level
+  }
+
+  // 每一层里，最后一个小于 val 的节点
+  #findPrevious(val) {
+    const update = new Array(MAX_LEVEL).fill(this.#head)
+    let node = this.#head
+    for (let i = this.#level - 1; i >= 0; i--) {
+      while (node.next[i] && node.next[i].val < val) node = node.next[i]
+      update[i] = node
+    }
+    return update
+  }
+
+  has(val) {
+    const node = this.#findPrevious(val)[0].next[0]
+    return node !== null && node.val === val
+  }
+
+  add(val) {
+    const update = this.#findPrevious(val)
+    const level = this.#randomLevel()
+    this.#level = Math.max(this.#level, level)
+    const created = new SkipNode(val, level)
+    for (let i = 0; i < level; i++) {
+      // 和链表插入一样，每一层都插在 update[i] 的后面
+      created.next[i] = update[i].next[i]
+      update[i].next[i] = created
+    }
+  }
+
+  delete(val) {
+    const update = this.#findPrevious(val)
+    const target = update[0].next[0]
+    if (!target || target.val !== val) return false
+    for (let i = 0; i < target.next.length; i++) update[i].next[i] = target.next[i]
+    while (this.#level > 1 && !this.#head.next[this.#level - 1]) this.#level-- // 去掉空的层
+    return true
+  }
+
+  /** 按顺序列出 [min, max] 之间的值 */
+  *range(min, max) {
+    let node = this.#findPrevious(min)[0].next[0]
+    while (node && node.val <= max) {
+      yield node.val
+      node = node.next[0]
+    }
+  }
+}
+
+const list = new SkipList()
+for (const n of [3, 7, 1, 9, 5]) list.add(n)
+;[...list.range(2, 8)] // [3, 5, 7]
+list.delete(7)
+list.has(7)            // false
+```
+
+为了简单，这里假设没有重复的值。查找、插入、删除的期望复杂度都是 O(log n)，空间期望是 O(n)：每个节点平均出现在 2 层。
+
+### 为什么 Redis 用跳表
+
+Redis 的有序集合（排行榜、按时间排序的消息）在元素较多时，用“哈希表 + 跳表”实现：哈希表按成员查分数，跳表按分数排序。选跳表而不是红黑树，原因是：
+
+- **范围查询简单**：找到起点后，沿着第 1 层往后走就行，上面的 `range` 只有几行。红黑树要做中序遍历
+- **实现简单**：不需要旋转，代码量少得多，也更容易调试
+- **调整灵活**：每层的晋升概率可以调，用空间换时间
+
+和平衡树的比较见 [二叉搜索树](/docs/algorithms/binary-search-tree)。
+
+## 常见问题
+
+### 布隆过滤器说“存在”，还要再查一次吗
+
+要。它说存在只是“可能存在”，需要精确结果时，还要去数据库或者完整的集合里确认一次。它的价值在于过滤掉绝大多数“一定不存在”的查询。
+
+### 跳表最坏情况下会很慢吗
+
+理论上，如果随机数总是抽到很低（或者很高）的层数，跳表会退化成普通链表，变成 O(n)。但这种情况的概率小到可以忽略。平衡树保证的是最坏情况，跳表保证的是期望情况。
+
+## 小结
+
+- LRU 淘汰最久没访问的，LFU 淘汰访问次数最少的；LFU 用“键 → 次数”“次数 → 键的有序集合”和最小次数实现 O(1)
+- 实际系统的 LFU 会让次数随时间衰减，避免历史热点一直占着缓存
+- 布隆过滤器用 k 个哈希函数设置位数组，回答“一定不存在”或“可能存在”；1% 误判率每个元素约 9.6 位
+- 布隆过滤器不能删除，要提前估计元素数量；常用来防缓存穿透、URL 去重、减少读磁盘
+- 跳表在有序链表上加多层快速通道，层数随机决定，期望 O(log n)；范围查询简单，Redis 的有序集合用它

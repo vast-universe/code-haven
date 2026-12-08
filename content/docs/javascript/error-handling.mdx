@@ -42,6 +42,24 @@ test() // "finally"
 
 `finally` 里写 `return` 或 `throw`，会覆盖 `try`、`catch` 的返回值，甚至把错误吞掉。`finally` 只用来做清理，不要在里面 `return`。
 
+### return 和 finally 的执行顺序
+
+`try` 里有 `return` 时，`return` 后面的表达式**先计算**，然后执行 `finally`，最后才真正返回：
+
+```js
+function test() {
+  try {
+    return log("计算返回值")
+  } finally {
+    log("执行 finally")
+  }
+}
+// 计算返回值
+// 执行 finally
+```
+
+所以 `finally` 适合关闭 loading、释放锁：不管 `try` 里是正常返回、提前 `return` 还是抛出错误，它都会执行。
+
 ### catch 可以不写参数
 
 ES2019 起，用不到错误对象时可以省略参数，直接写 `catch` 加代码块。
@@ -143,6 +161,181 @@ Node.js 里对应的是 `process.on("uncaughtException")` 和 `process.on("unhan
 
 全局兜底只用来记录，不能代替正常的错误处理。React 里渲染出错要用错误边界显示备用界面，Next.js 里对应的是 `error.tsx` 文件。
 
+## Error 对象的更多细节
+
+### 自定义错误的基类
+
+每个自定义错误类都要写一遍 `this.name = "..."`，可以抽一个基类，用 `new.target.name` 自动取子类的名字：
+
+```js filename="lib/errors.js"
+export class AppError extends Error {
+  constructor(message, options) {
+    super(message, options) // options 里可以带 cause
+    this.name = new.target.name // new 的是哪个子类，就是哪个名字
+  }
+}
+
+export class NotFoundError extends AppError {}
+export class PermissionError extends AppError {}
+
+new NotFoundError("订单不存在").name // "NotFoundError"
+```
+
+打包工具压缩代码时可能会改掉类名，`name` 就变成了一个字母。需要靠 `name` 区分错误的话，还是手动写死字符串，或者在压缩配置里保留类名。
+
+### stack
+
+`stack` 不是标准里规定的属性，但所有主流引擎都支持，格式各不相同。V8 里还有 `Error.captureStackTrace(this, 构造函数)`，可以把某个函数之上的调用栈截掉，让栈从调用方开始。默认只保留 10 层，可以通过 `Error.stackTraceLimit` 调整。
+
+### 错误对象转成 JSON 是空的
+
+`message`、`stack` 都是**不可枚举**的属性，所以 `JSON.stringify(error)` 得到的是 `"{}"`，上报时要手动取出来：
+
+```js
+function serializeError(error) {
+  if (!(error instanceof Error)) return { message: String(error) } // 有人 throw 了一个字符串
+  return {
+    name: error.name,
+    message: error.message,
+    stack: error.stack,
+    cause: error.cause ? serializeError(error.cause) : undefined, // 递归带上原始错误
+  }
+}
+```
+
+`structuredClone` 和 `postMessage` 能正确地复制 `Error` 对象，传给 Worker 时不用转换。
+
+## 区分预期的错误和意外的错误
+
+不是所有错误都一样，处理方式要看它属于哪一类：
+
+| 类型 | 例子 | 怎么处理 |
+| --- | --- | --- |
+| 预期的业务错误 | 余额不足、用户名已存在、表单校验不通过 | 明确告诉用户怎么办，通常不需要上报 |
+| 环境和网络问题 | 断网、超时、接口偶尔返回 503 | 自动重试，失败后提示“网络不好，请重试” |
+| 程序的 bug | 读 `undefined` 的属性、调用不存在的方法 | 上报监控，显示通用的错误页面，不要把错误详情直接展示给用户 |
+
+业务错误最好不要靠解析错误信息的文字来判断，而是让后端返回一个稳定的错误码，前端按错误码映射成提示文字。错误格式的约定见 [REST、RPC 和 GraphQL](/docs/network/api-styles)。
+
+```js
+const MESSAGES = {
+  INSUFFICIENT_BALANCE: "余额不足，请先充值",
+  USERNAME_TAKEN: "这个用户名已经被注册了",
+}
+
+function toUserMessage(error) {
+  return MESSAGES[error.code] ?? "操作失败，请稍后再试" // 不认识的错误给一个通用的提示
+}
+```
+
+## 断言
+
+“这里的值一定不是空的，如果是，说明前面的代码有 bug”，这种不变量用断言表达，失败时尽早抛出，比之后在别的地方莫名其妙地报错好排查得多：
+
+```js
+function assert(condition, message) {
+  if (!condition) throw new Error(`断言失败：${message}`)
+}
+
+assert(user.id, "进入订单页时用户应该已经登录")
+```
+
+注意 `console.assert` 只会打印一条错误，**不会**抛出异常，代码会接着往下执行。
+
+## 前端的错误监控
+
+### 能捕获到哪些错误
+
+| 错误 | 怎么捕获 |
+| --- | --- |
+| 同步代码里没有被捕获的错误 | `window` 的 `error` 事件 |
+| 没有处理的 Promise 失败 | `window` 的 `unhandledrejection` 事件 |
+| 图片、脚本、样式加载失败 | 资源加载的 `error` 不冒泡，要在**捕获阶段**监听，见 [事件](/docs/javascript/events) |
+| React 渲染时的错误 | 错误边界 |
+| 接口返回的错误 | 在封装的请求函数里统一处理 |
+| 页面卡死、白屏 | 捕获不到，要靠长任务监控、检查关键元素有没有渲染出来 |
+
+### 跨域脚本只显示 Script error.
+
+从 CDN 加载的脚本出错时，`error` 事件里只能拿到一句 `Script error.`，没有具体信息和调用栈。这是浏览器的安全限制：不允许页面读取跨域脚本的错误详情。解决办法是：
+
+- 给 `script` 标签加上 `crossorigin="anonymous"` 属性
+- CDN 返回 `Access-Control-Allow-Origin` 响应头
+
+两边都做到，才能拿到完整的错误信息，CORS 的原理见 [跨域和 CORS](/docs/network/cors)。
+
+### source map
+
+线上的代码是压缩过的，调用栈里只能看到 `a.js:1:23456` 这样的位置。打包时生成 source map，上传到错误监控平台，平台就能把位置还原成源码里的文件和行号。source map 里包含完整的源码，**不要**部署到公开能访问的地方。
+
+### 上报
+
+```js filename="lib/monitor.js"
+const reported = new Set()
+
+export function report(error, extra = {}) {
+  const info = serializeError(error)
+  const key = `${info.name}:${info.message}` // 同一个错误在一个页面里只报一次
+  if (reported.has(key)) return
+  reported.add(key)
+
+  const payload = JSON.stringify({
+    ...info,
+    ...extra,
+    url: location.href,
+    release: "2026.12.08", // 发布的版本号，用来对应 source map，也能看出是不是新版本引入的
+    time: Date.now(),
+  })
+  navigator.sendBeacon("/api/errors", payload) // 页面关闭时也能发出去
+}
+
+window.addEventListener("error", (event) => report(event.error ?? new Error(event.message)))
+window.addEventListener("unhandledrejection", (event) => report(event.reason))
+```
+
+- **去重和采样**：一个循环里的错误可能在一秒内触发几千次，要在客户端去重，访问量大时再按比例采样
+- **带上上下文**：版本号、页面地址、用户 ID（不要带敏感信息）、浏览器，出了问题才能复现
+- **不要让上报本身出错**：上报的代码要足够简单，失败了也不能影响页面
+
+实际项目一般直接用 Sentry 这类现成的工具，它们把上面这些都做好了。`sendBeacon` 见 [BOM：window、location 和 history](/docs/javascript/bom)。
+
+## React 的错误边界
+
+组件渲染时抛出的错误，如果没有处理，React 会卸载整个组件树，页面直接白屏。错误边界是一个能接住**子组件**渲染错误的组件，目前只能用 class 组件写：
+
+```jsx filename="components/error-boundary.jsx"
+import { Component } from "react"
+
+export class ErrorBoundary extends Component {
+  state = { error: null }
+
+  static getDerivedStateFromError(error) {
+    return { error } // 出错后显示备用的界面
+  }
+
+  componentDidCatch(error, info) {
+    report(error, { componentStack: info.componentStack }) // 上报，带上组件栈
+  }
+
+  render() {
+    if (this.state.error) {
+      return this.props.fallback ?? <p>这一块加载失败了</p>
+    }
+    return this.props.children
+  }
+}
+```
+
+```jsx
+<ErrorBoundary fallback={<p>图表暂时无法显示</p>}>
+  <SalesChart />
+</ErrorBoundary>
+```
+
+- 它捕获的是渲染、生命周期和构造函数里的错误；**事件处理函数和异步代码里的错误捕获不到**，那些要自己 `try` / `catch`
+- 按区域包裹：一个图表挂了，只有这一块显示备用界面，页面其他部分照常使用
+- Next.js 的 `error.tsx` 就是框架帮你在每个路由外面包了一层错误边界
+
 ## 常见问题
 
 ### 吞掉错误
@@ -161,6 +354,14 @@ try {
 
 只在知道怎么处理的地方捕获：能重试、能给用户提示、能用默认值兜底。处理不了的就让它往上抛，交给上层或全局兜底。
 
+### try 和 catch 会影响性能吗
+
+以前的引擎在 `try` 里的代码不做优化，所以有“不要在热点代码里写 `try`”的说法。现在的引擎早就没有这个问题了，该写就写。真正有开销的是**创建** `Error` 对象时收集调用栈，所以不要用抛出错误来做正常的流程控制。
+
+### TypeScript 里 catch 的参数为什么是 unknown
+
+JS 能 `throw` 任何值，不一定是 `Error`。所以 TypeScript 把 `catch` 的参数当成 `unknown`，使用前要先判断：`if (err instanceof Error) console.log(err.message)`。
+
 ## 小结
 
 - 常见的内置错误：`SyntaxError`、`ReferenceError`、`TypeError`、`RangeError`
@@ -168,3 +369,9 @@ try {
 - 始终抛出 `Error` 对象；用自定义错误类区分种类，用 `cause` 保留原始错误
 - 异步回调里的错误，外层 `try` 捕获不到
 - 全局用 `error` 和 `unhandledrejection` 兜底上报
+- `try` 里的 `return` 表达式先计算，再执行 `finally`
+- 自定义错误可以抽一个基类，用 `new.target.name` 设置名字；`JSON.stringify(error)` 是空对象，上报时手动取出字段
+- 区分业务错误、网络问题和 bug，分别提示、重试和上报；业务错误按错误码映射提示文字
+- 用断言尽早暴露不该出现的状态，`console.assert` 不会抛出
+- 跨域脚本要加 `crossorigin` 才能拿到错误详情；上传 source map 还原线上的调用栈；上报要去重、带版本号
+- React 用错误边界接住渲染错误，事件和异步里的错误要自己处理

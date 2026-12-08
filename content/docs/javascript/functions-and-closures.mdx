@@ -158,11 +158,224 @@ const format = pipe(
 format("  Hello ") // "hello"
 ```
 
+## 函数也是对象
+
+函数可以像普通值一样传来传去，因为它本身就是一个对象，有自己的属性：
+
+```js
+function greet(name, greeting = "你好", ...rest) {}
+
+greet.name   // "greet"
+greet.length // 1：只数默认参数和剩余参数之前的参数个数
+
+const add = (a, b) => a + b
+add.length   // 2
+```
+
+- `name` 在调试时很有用：调用栈、性能面板里显示的就是它。箭头函数赋值给变量时，`name` 会自动取变量名
+- `length` 常被柯里化这类工具用来判断“参数够了没有”，见 [手写常用工具函数](/docs/javascript/handwritten-utils)
+- 也可以给函数挂自定义属性，比如 `fn.cache = new Map()`，但一般用闭包保存状态更清楚
+
+### 具名函数表达式
+
+函数表达式也可以有名字，这个名字**只在函数内部可见**，适合写递归：
+
+```js
+const factorial = function fact(n) {
+  return n <= 1 ? 1 : n * fact(n - 1) // 内部用 fact，外面的变量名改了也不影响
+}
+
+typeof fact // "undefined"：外面访问不到
+```
+
+## arguments 和剩余参数
+
+普通函数里有一个 `arguments` 对象，装着调用时传进来的所有参数：
+
+```js
+function sum() {
+  let total = 0
+  for (let i = 0; i < arguments.length; i++) total += arguments[i]
+  return total
+}
+
+sum(1, 2, 3) // 6
+```
+
+它有几个让人头疼的地方：
+
+- 它是**类数组**，有 `length` 和下标，但没有 `map`、`reduce`，要先 `Array.from(arguments)`
+- 箭头函数没有自己的 `arguments`，在箭头函数里访问到的是外层函数的
+- 非严格模式下、参数列表里没有默认值和剩余参数时，`arguments[0]` 和第一个参数是**联动**的，改一个另一个也跟着变；严格模式下两者互不影响
+
+现在一律用剩余参数代替它，得到的是真正的数组，箭头函数里也能用：
+
+```js
+const sum = (...nums) => nums.reduce((a, b) => a + b, 0)
+```
+
+## 立即执行函数
+
+定义完马上调用的函数叫 IIFE。在 ES Module 出现之前，它是隔离作用域、避免变量污染全局的主要办法：
+
+```js
+const counter = (() => {
+  let n = 0 // 外面访问不到
+  return {
+    next: () => ++n,
+    reset: () => (n = 0),
+  }
+})()
+
+counter.next() // 1
+counter.next() // 2
+```
+
+这就是早期的“模块模式”：用闭包保存私有状态，只返回需要公开的方法。现在每个文件本来就是一个独立的模块，见 [模块](/docs/javascript/modules)，IIFE 主要还用在两个地方：老代码和第三方的嵌入脚本里；需要在不支持顶层 `await` 的地方写一段 `await` 时，`(async () => { ... })()`。
+
+## 闭包的更多用法
+
+### 只执行一次
+
+```js
+function once(fn) {
+  let done = false
+  let result
+  return function (...args) {
+    if (!done) {
+      done = true
+      result = fn.apply(this, args)
+    }
+    return result // 之后的调用都返回第一次的结果
+  }
+}
+
+const init = once(() => console.log("初始化"))
+init() // 打印“初始化”
+init() // 什么也不做
+```
+
+初始化 SDK、绑定只需要一次的全局事件都可以这样包一下。
+
+### 预先填好一部分参数
+
+`bind` 除了绑定 `this`，还能先填好前面的几个参数，得到一个参数更少的新函数，叫偏函数：
+
+```js
+const log = (level, module, message) => console.log(`[${level}] ${module}：${message}`)
+
+const warnPay = log.bind(null, "warn", "支付") // this 用不到，传 null
+warnPay("余额不足") // [warn] 支付：余额不足
+```
+
+用箭头函数写也一样：`const warnPay = (msg) => log("warn", "支付", msg)`。柯里化是它的通用版本，见 [函数式编程](/docs/javascript/functional-programming)。
+
+### 防抖和节流的完整版
+
+前面的防抖和节流是最简单的写法，实际项目里还常常需要：
+
+- **防抖立即执行一次**：按钮防重复点击时，希望第一次点击马上生效，之后一段时间内的点击都忽略
+- **能取消**：组件卸载时，取消还没执行的那一次
+- **节流保留最后一次**：简单的节流会丢掉最后一次触发，比如滚动停下时的位置，要补上最后一次
+
+```js filename="utils/debounce.js"
+export function debounce(fn, delay = 300, { leading = false } = {}) {
+  let timer = null
+  function debounced(...args) {
+    const callNow = leading && timer === null // 开启了 leading，并且不在等待中
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      timer = null
+      if (!leading) fn.apply(this, args) // 普通模式：停下来之后才执行
+    }, delay)
+    if (callNow) fn.apply(this, args)
+  }
+  debounced.cancel = () => {
+    clearTimeout(timer)
+    timer = null
+  }
+  return debounced
+}
+
+export function throttle(fn, interval = 300) {
+  let last = 0
+  let timer = null
+  return function (...args) {
+    const remaining = interval - (Date.now() - last)
+    clearTimeout(timer)
+    if (remaining <= 0) {
+      last = Date.now()
+      fn.apply(this, args)
+    } else {
+      // 还没到时间：安排在剩余时间后执行，保证最后一次触发不会丢
+      timer = setTimeout(() => {
+        last = Date.now()
+        fn.apply(this, args)
+      }, remaining)
+    }
+  }
+}
+```
+
+lodash 的 `debounce` 和 `throttle` 还支持 `maxWait` 等更多选项，需要的时候直接用它。
+
+## React 里的闭包陷阱
+
+React 的函数组件每次渲染都会重新执行一遍，每次渲染里的变量、函数都是**新的一份**。effect 和回调捕获的，是**它们被创建时那一次渲染**的变量：
+
+```jsx
+function Timer() {
+  const [count, setCount] = useState(0)
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setCount(count + 1) // count 永远是第一次渲染时的 0
+    }, 1000)
+    return () => clearInterval(id)
+  }, []) // 依赖是空的，effect 只在第一次渲染后执行
+
+  return <p>{count}</p>
+}
+// 页面上的数字变成 1 之后就再也不动了
+```
+
+定时器里的回调是第一次渲染时创建的，它的闭包里 `count` 是 0，之后每秒都执行 `setCount(0 + 1)`。这就是“过期闭包”。几种改法：
+
+- **用函数式更新**：`setCount((c) => c + 1)`，React 会把最新的值传进来，不依赖闭包里的旧值。这个例子用这种最简单
+- **把用到的值写进依赖数组**：`[count]`，每次 `count` 变化都重新创建定时器，回调里就是新值
+- **用 ref 保存最新值**：`latest.current = count`，回调里读 `latest.current`。ref 是同一个对象，读到的永远是最新的
+
+这个问题的本质就是闭包，和用 `var` 写循环时所有回调共享一个变量是反过来的：这里是每一次渲染各有一份，回调卡在了旧的那份上。依赖数组的规则见 [useEffect](/docs/react/use-effect)。
+
+## 闭包保留了什么
+
+闭包并不会保留外层函数的**所有**变量。引擎在编译时会分析哪些变量被内部函数用到，只把用到的放进一个共享的“上下文”对象里。但要注意：
+
+```js
+function setup() {
+  const hugeData = new Array(1_000_000).fill("x")
+  const small = 1
+
+  const useHuge = () => hugeData.length // 用到了 hugeData
+  const useSmall = () => small
+
+  return useSmall // 只返回了 useSmall
+}
+
+const keep = setup()
+```
+
+`useHuge` 没有被返回，按理说 `hugeData` 可以被回收了。但同一个外层函数里的闭包**共用同一个上下文对象**，`useSmall` 还活着，这个上下文就还在，`hugeData` 也跟着留了下来。在 V8 里这是真实存在的情况，排查内存问题时值得留意。底层原理见 [执行上下文和调用栈](/docs/javascript/execution-context)，怎么用堆快照找到它见 [内存管理和垃圾回收](/docs/javascript/memory-and-gc)。
+
 ## 常见问题
 
 ### 闭包导致内存一直占用
 
 闭包引用的变量不会被回收。如果引用了很大的对象（比如整个列表数据），而闭包函数又一直存在（比如挂在全局事件上），这块内存就一直释放不掉。不用的事件监听要及时移除。
+
+### 函数声明和箭头函数用哪个
+
+两种都很常见，团队统一就好。一般的习惯是：顶层的、需要提升或者需要 `this` 的用函数声明；回调、简短的工具函数用箭头函数。对象的方法不要用箭头函数，见 [this 指向](/docs/javascript/this)。
 
 ### 循环里的闭包
 
@@ -175,3 +388,8 @@ format("  Hello ") // "hello"
 - 默认参数只在传 `undefined` 时生效
 - 闭包 = 函数 + 它定义时能访问的变量，常用于私有变量、防抖、节流
 - 高阶函数接收或返回函数
+- 函数是对象，有 `name` 和 `length`；用剩余参数代替类数组的 `arguments`
+- IIFE 用闭包隔离作用域，是模块出现之前的“模块模式”
+- `once`、偏函数、带 `leading` 和 `cancel` 的防抖、保留最后一次的节流，都是闭包的实际应用
+- React 的 effect 和回调捕获的是创建时那次渲染的变量，用函数式更新、依赖数组或 ref 解决过期闭包
+- 同一个外层函数里的闭包共用一个上下文，一个闭包活着，另一个引用的大对象也可能释放不掉

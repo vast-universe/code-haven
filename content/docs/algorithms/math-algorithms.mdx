@@ -1,0 +1,394 @@
+算法题和业务代码里经常碰到一些数学问题：化简比例、判断质数、对一个大数取模、计算超过 `Number.MAX_SAFE_INTEGER` 的数、从一堆数据里公平地随机抽取。它们的代码都不长，但细节容易写错。这一篇把常用的整理在一起。JS 自带的 `Math` 对象、随机数和洗牌见 [数学运算和随机数](/docs/javascript/math)。
+
+## 最大公约数和最小公倍数
+
+### 辗转相除法
+
+两个数的最大公约数（GCD），等于较小的数和“两数相除的余数”的最大公约数：
+
+```js
+const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b))
+const lcm = (a, b) => (a / gcd(a, b)) * b // 先除后乘，避免乘积太大
+
+gcd(1920, 1080) // 120
+lcm(4, 6)       // 12
+```
+
+为什么成立：设 `a = q × b + r`，任何同时整除 a 和 b 的数，也一定整除 `r = a - q × b`；反过来也一样。所以 (a, b) 和 (b, r) 的公约数完全相同。每两步余数至少减半，复杂度是 O(log min(a, b))。
+
+### 用在哪里
+
+- **化简比例**：1920 × 1080 的屏幕，除以最大公约数 120，就是 16:9。设计稿和图片的宽高比都可以这样算
+- **化简分数**：分子分母同时除以最大公约数
+- **周期对齐**：两个定时任务分别每 4 秒、每 6 秒执行一次，每隔最小公倍数 12 秒会同时执行
+- **网格和步长**：一个长 a、宽 b 的区域，要铺满尺寸最大的正方形瓷砖，边长就是 gcd(a, b)
+
+## 质数
+
+### 判断一个数是不是质数
+
+如果 n 有一个大于 √n 的因数，那么一定也有一个小于 √n 的因数和它配对。所以只需要试到 √n：
+
+```js
+function isPrime(n) {
+  if (n < 2) return false
+  for (let i = 2; i * i <= n; i++) {
+    if (n % i === 0) return false
+  }
+  return true
+}
+
+isPrime(97) // true
+isPrime(91) // false，91 = 7 × 13
+```
+
+O(√n)。写成 `i * i <= n` 而不是 `i <= Math.sqrt(n)`，可以避免每次都开方，也避免浮点误差。
+
+### 埃拉托斯特尼筛法
+
+要找出 n 以内的**所有**质数，一个个判断太慢。筛法的思路是：从 2 开始，每找到一个质数，就把它的倍数全部划掉：
+
+```js
+function primesBelow(n) {
+  const isComposite = new Uint8Array(n) // 默认全是 0，表示还没被划掉
+  const primes = []
+  for (let i = 2; i < n; i++) {
+    if (isComposite[i]) continue
+    primes.push(i)
+    for (let j = i * i; j < n; j += i) isComposite[j] = 1 // 比 i * i 小的倍数，已经被更小的质数划掉了
+  }
+  return primes
+}
+
+primesBelow(30)        // [2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
+primesBelow(1e6).length // 78498
+```
+
+复杂度是 O(n log log n)，几乎是线性的。用 `Uint8Array` 而不是普通数组，一百万个标记只占 1MB，二进制数组见 [二进制数据](/docs/javascript/binary-data)。
+
+还有一种线性筛（欧拉筛），保证每个合数只被它最小的质因数划掉一次，严格 O(n)，但实际速度差别不大。
+
+## 取模
+
+### JS 的 % 是求余数
+
+JS 的 `%` 结果的符号和**被除数**相同，所以负数取模会得到负数：
+
+```js
+-7 % 3                  // -1
+((-7 % 3) + 3) % 3      // 2，数学上的取模结果
+```
+
+用下标做循环（轮播图往前翻、循环队列）时，往负方向走一定要这样处理，否则会得到负的下标：
+
+```js
+const mod = (a, m) => ((a % m) + m) % m
+
+const prevIndex = mod(current - 1, slides.length) // 第 0 张往前翻，回到最后一张
+```
+
+### 为什么题目要求对 10⁹ + 7 取模
+
+方案数之类的结果会大得惊人，题目常要求“答案对 1000000007 取模”。选它是因为：它是质数，方便做除法（求逆元）；它小于 2³⁰，两个余数相加不会超出 32 位整数。
+
+但在 JS 里要特别小心**乘法**：两个接近 10⁹ 的数相乘，结果接近 10¹⁸，已经超过了 2⁵³，不能精确表示了：
+
+```js
+(123456789 * 987654321) % 1_000_000_007              // 259106854，错的
+(123456789n * 987654321n) % 1_000_000_007n           // 259106859n，对的
+```
+
+解决办法：用 `BigInt` 做乘法；或者选一个小一些的模数，保证乘积不超过 2⁵³。数字的精度见 [数字的底层表示](/docs/javascript/number-internals)。
+
+### 快速幂取模
+
+计算 aⁿ mod m，n 可能非常大。[递归](/docs/algorithms/recursion) 里讲过用分治的快速幂，这里写成循环的版本：把 n 看成二进制，n 的第 k 位是 1，结果就要乘上 a 的 2ᵏ 次方：
+
+```js
+function powMod(base, exp, mod) {
+  let result = 1n
+  base %= mod
+  while (exp > 0n) {
+    if (exp & 1n) result = (result * base) % mod // 这一位是 1，乘上当前的 base
+    base = (base * base) % mod // base 依次是 a、a²、a⁴、a⁸……
+    exp >>= 1n
+  }
+  return result
+}
+
+powMod(2n, 100n, 1_000_000_007n) // 976371285n
+```
+
+O(log n)。每一步都取模，数字不会变得很大。RSA 加密、Diffie-Hellman 密钥交换的核心运算就是它，见 [HTTPS 的原理](/docs/network/https)。位运算见 [位运算](/docs/algorithms/bit-manipulation)。
+
+## 大数运算
+
+### 超过安全整数的范围
+
+JS 能精确表示的最大整数是 `2⁵³ - 1`，也就是 `Number.MAX_SAFE_INTEGER`（9007199254740991）。超过它就会出错：
+
+```js
+9007199254740993 + 1 // 9007199254740992，连 9007199254740993 本身都表示不了
+```
+
+后端返回的 64 位 ID、订单号、金额都可能超过这个范围。处理办法：
+
+- 让后端把这类字段作为**字符串**返回，前端只展示、不计算
+- 需要计算时用 `BigInt`：`BigInt("9007199254740993") + 1n`
+- `JSON.parse` 遇到超大的数字会直接丢失精度。较新的浏览器里，reviver 回调的第三个参数能拿到数字的原始文本；也可以用专门处理大数的 JSON 库，见 [JSON](/docs/javascript/json)
+
+### 字符串相加
+
+面试常要求不用 `BigInt`，模拟竖式加法：从最低位开始，逐位相加，记住进位：
+
+```js
+function addStrings(a, b) {
+  let i = a.length - 1
+  let j = b.length - 1
+  let carry = 0
+  const digits = []
+  while (i >= 0 || j >= 0 || carry) {
+    const sum = (i >= 0 ? Number(a[i--]) : 0) + (j >= 0 ? Number(b[j--]) : 0) + carry
+    digits.push(sum % 10)
+    carry = Math.floor(sum / 10)
+  }
+  return digits.reverse().join("")
+}
+
+addStrings("9007199254740993", "1") // "9007199254740994"
+```
+
+O(max(m, n))。`while` 的条件里带着 `carry`，最高位有进位时才不会漏掉。
+
+### 字符串相乘
+
+模拟竖式乘法：`a[i] × b[j]` 的结果落在第 `i + j` 和 `i + j + 1` 位上：
+
+```js
+function multiplyStrings(a, b) {
+  if (a === "0" || b === "0") return "0"
+  const result = new Array(a.length + b.length).fill(0) // m 位乘 n 位，结果最多 m + n 位
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      const sum = result[i + j + 1] + Number(a[i]) * Number(b[j])
+      result[i + j + 1] = sum % 10
+      result[i + j] += Math.floor(sum / 10) // 进位加到更高的一位
+    }
+  }
+  return result.join("").replace(/^0+/, "") // 去掉开头多余的 0
+}
+
+multiplyStrings("123456789", "987654321") // "121932631112635269"
+```
+
+O(m × n)。更快的大数乘法用分治（Karatsuba）或者快速傅里叶变换，见 [分治](/docs/algorithms/divide-and-conquer)。
+
+### 金额不要用浮点数
+
+```js
+0.1 + 0.2 // 0.30000000000000004
+```
+
+金额用**整数的分**来存和计算，展示时再除以 100，用 `Intl.NumberFormat` 格式化，见 [日期和 Intl 格式化](/docs/javascript/date-and-intl)。比较两个浮点数是否相等，要判断差值是否足够小：`Math.abs(a - b) < Number.EPSILON` 适合 1 附近的数，数值很大时要用相对误差。
+
+## 排列组合
+
+### 组合数
+
+从 n 个里选 k 个，C(n, k) = n! / (k! × (n - k)!)。直接算阶乘很快就会溢出，边乘边除，每一步的结果都是整数：
+
+```js
+function combination(n, k) {
+  if (k < 0 || k > n) return 0
+  k = Math.min(k, n - k) // C(n, k) = C(n, n - k)，选小的那个少算几次
+  let result = 1
+  for (let i = 1; i <= k; i++) result = (result * (n - k + i)) / i
+  return result
+}
+
+combination(5, 2)  // 10
+combination(52, 5) // 2598960，一副牌里抽 5 张有多少种组合
+```
+
+结果很大或者要取模时，用杨辉三角递推：`C(n, k) = C(n - 1, k - 1) + C(n - 1, k)`，这本身就是一个动态规划。
+
+### 和算法题的联系
+
+很多计数问题的答案其实是组合数：
+
+- 在 m × n 的网格里从左上走到右下，只能向右或向下，一共要走 m - 1 步向下、n - 1 步向右，路径数是 C(m + n - 2, m - 1)，和 [动态规划](/docs/algorithms/dynamic-programming) 里“不同路径”的结果一样
+- n 个元素的子集有 2ⁿ 个，排列有 n! 个，这决定了 [回溯](/docs/algorithms/backtracking) 的复杂度
+- n 对括号的合法组合数是卡特兰数，n 个节点能组成的不同二叉搜索树的数量也是它
+
+## 随机
+
+### 蓄水池抽样
+
+从一个很长的数据流里**等概率**地随机抽取 k 个，但不知道数据一共有多少个，也不能把它们全部存下来（比如从日志流里抽样、从一个很大的文件里随机取几行）：
+
+```js
+function reservoirSample(iterable, k) {
+  const sample = []
+  let i = 0
+  for (const item of iterable) {
+    i++
+    if (sample.length < k) {
+      sample.push(item) // 前 k 个直接放进去
+    } else {
+      const j = Math.floor(Math.random() * i) // 0 到 i - 1
+      if (j < k) sample[j] = item // 以 k / i 的概率替换掉一个
+    }
+  }
+  return sample
+}
+```
+
+为什么是等概率：第 i 个元素被选进来的概率是 k / i。之后的第 i + 1 个元素到来时，它被替换掉的概率是 (k / (i + 1)) × (1 / k) = 1 / (i + 1)，留下来的概率是 i / (i + 1)。一直乘到第 n 个：
+
+```text
+k/i × i/(i+1) × (i+1)/(i+2) × …… × (n-1)/n = k/n
+```
+
+每个元素最终留下的概率都是 k / n。空间只要 O(k)，配合生成器可以处理任意长的数据，生成器见 [迭代器和生成器](/docs/javascript/iterators-and-generators)。
+
+### 按权重随机
+
+抽奖时，一等奖、二等奖、谢谢参与的概率是 1%、9%、90%。把权重求前缀和，在 `[0, 总权重)` 里生成一个随机数，看它落在哪一段：
+
+```js
+function createWeightedPicker(items, weights) {
+  const prefix = [] // [1, 10, 100]
+  let total = 0
+  for (const w of weights) {
+    total += w
+    prefix.push(total)
+  }
+  return () => {
+    const r = Math.random() * total
+    // 二分查找第一个大于 r 的前缀和
+    let left = 0
+    let right = prefix.length - 1
+    while (left < right) {
+      const mid = (left + right) >> 1
+      if (prefix[mid] > r) right = mid
+      else left = mid + 1
+    }
+    return items[left]
+  }
+}
+
+const draw = createWeightedPicker(["一等奖", "二等奖", "谢谢参与"], [1, 9, 90])
+draw() // 大约 90% 的概率是“谢谢参与”
+```
+
+预处理 O(n)，每次抽取 O(log n)。前缀和见 [数组和字符串](/docs/algorithms/arrays-and-strings)，二分见 [二分查找](/docs/algorithms/binary-search)。真正的抽奖要在服务端做，前端的随机结果可以被用户随意修改。
+
+### 洗牌
+
+把数组随机打乱，用 Fisher-Yates 洗牌算法，见 [数学运算和随机数](/docs/javascript/math)。`arr.sort(() => Math.random() - 0.5)` 得到的结果并不均匀，不要用。
+
+## 进制转换
+
+### 内置的方法
+
+```js
+(255).toString(16)      // "ff"
+(255).toString(2)       // "11111111"
+parseInt("ff", 16)      // 255
+(123456789).toString(36) // "21i3v9"，36 进制用 0-9 和 a-z
+```
+
+`toString` 和 `parseInt` 支持 2 到 36 进制。
+
+### 自定义字符集：短链接
+
+短链接服务把数据库里的自增 ID 转成一个短字符串。用 0-9、a-z、A-Z 共 62 个字符做 62 进制：
+
+```js
+const ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+function toBase62(n) {
+  if (n === 0) return "0"
+  let s = ""
+  while (n > 0) {
+    s = ALPHABET[n % 62] + s // 每次取出最低的一位
+    n = Math.floor(n / 62)
+  }
+  return s
+}
+
+const fromBase62 = (s) => [...s].reduce((n, ch) => n * 62 + ALPHABET.indexOf(ch), 0)
+
+toBase62(123456789)  // "8m0Kx"
+fromBase62("8m0Kx")  // 123456789
+```
+
+6 位 62 进制能表示 568 亿个不同的值。连续的 ID 转出来的短链接也是连续的，容易被猜到，实际使用时会先把 ID 打乱，或者把字符集的顺序打乱。
+
+### Excel 的列名
+
+Excel 的列名是 A、B……Z、AA、AB……，它像 26 进制，但**没有 0**：Z 表示 26，下一个是 AA。转换时每次先减 1，变成 0 到 25：
+
+```js
+function toColumnName(n) {
+  let name = ""
+  while (n > 0) {
+    n-- // 把 1 到 26 变成 0 到 25
+    name = String.fromCharCode(65 + (n % 26)) + name // 65 是 "A" 的编码
+    n = Math.floor(n / 26)
+  }
+  return name
+}
+
+const fromColumnName = (name) => [...name].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0)
+
+toColumnName(27)     // "AA"
+toColumnName(703)    // "AAA"
+fromColumnName("ZZ") // 702
+```
+
+做在线表格、导出 Excel 时会用到。
+
+## 简单的几何
+
+### 两个矩形是否重叠
+
+两个和坐标轴平行的矩形，只要在横向和纵向上都有重叠，就是相交的：
+
+```js
+const overlaps = (a, b) =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+
+overlaps(elementA.getBoundingClientRect(), elementB.getBoundingClientRect())
+```
+
+拖拽时判断有没有放到目标区域里、框选时判断哪些元素被选中、小游戏里的碰撞检测，都是这个判断。只是想知道元素是否进入了可视区域，用 `IntersectionObserver` 更省性能，见 [几个 Observer](/docs/javascript/observers)。
+
+### 点到点的距离
+
+```js
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
+```
+
+只是比较远近时，可以直接比较距离的平方，省掉开方。
+
+## 常见问题
+
+### 为什么不直接用 BigInt
+
+`BigInt` 很好用，但它比普通数字慢得多，不能和普通数字混合运算，不能用 `Math` 的方法，`JSON.stringify` 也不支持它。只在确实需要超大整数时才用。面试题要求“模拟大数运算”时，考的是对进位的处理，不能用 `BigInt`。
+
+### Math.random 能用来生成验证码、token 吗
+
+不能。`Math.random` 不是密码学安全的，结果可能被预测。安全相关的随机数用 `crypto.getRandomValues` 或 `crypto.randomUUID`。
+
+## 小结
+
+- 最大公约数用辗转相除，O(log n)；最小公倍数先除后乘
+- 判断质数试到 √n；找出所有质数用埃氏筛，O(n log log n)
+- JS 的 `%` 是求余，负数取模用 `((a % m) + m) % m`；两个大数相乘会超出 2⁵³，取模前就已经错了，用 `BigInt`
+- 快速幂把指数看成二进制，O(log n)
+- 超过 `Number.MAX_SAFE_INTEGER` 的 ID 用字符串传；字符串加法、乘法模拟竖式，注意进位；金额用整数的分
+- 组合数边乘边除；网格路径、子集数量都是组合数
+- 蓄水池抽样从未知长度的数据流里等概率取 k 个；按权重随机用前缀和加二分
+- 62 进制做短链接；Excel 列名是没有 0 的 26 进制；矩形重叠要横纵都重叠

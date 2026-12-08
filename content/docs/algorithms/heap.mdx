@@ -1,0 +1,269 @@
+堆是一种特殊的完全二叉树：每个节点都比它的子节点小（小顶堆），或者都比子节点大（大顶堆）。它不保证整体有序，只保证**堆顶是最小（或最大）的**，正好适合“反复取出当前最小值”的场景：优先队列、Top K、任务调度。JS 没有内置的堆，要自己实现。
+
+## 结构
+
+```text
+小顶堆：
+          1
+        /   \
+       3     2
+      / \   /
+     7   4 5
+
+存在数组里：[1, 3, 2, 7, 4, 5]
+```
+
+堆是完全二叉树，所以直接存在数组里，不需要指针。下标为 i 的节点：
+
+- 父节点：`(i - 1) >> 1`
+- 左子节点：`2 * i + 1`
+- 右子节点：`2 * i + 2`
+
+## 两个核心操作
+
+### 上浮
+
+插入时，把新元素放在数组末尾，然后和父节点比较，比父节点小就交换，一直往上，直到不比父节点小：
+
+```text
+插入 0：[1, 3, 2, 7, 4, 5, 0]
+0 比父节点 2 小，交换 → [1, 3, 0, 7, 4, 5, 2]
+0 比父节点 1 小，交换 → [0, 3, 1, 7, 4, 5, 2]
+到达堆顶，结束
+```
+
+### 下沉
+
+取出堆顶时，把最后一个元素放到堆顶，然后和两个子节点里较小的那个比较，比它大就交换，一直往下：
+
+```text
+取出 0：最后一个元素 2 放到堆顶 → [2, 3, 1, 7, 4, 5]
+2 比较小的子节点 1 大，交换 → [1, 3, 2, 7, 4, 5]
+2 的子节点是 5，2 更小，结束
+```
+
+两个操作都只沿着一条路径走，树的高度是 log n，所以都是 O(log n)。
+
+## 实现
+
+```js filename="min-heap.js"
+export class MinHeap {
+  #items = []
+
+  constructor(compare = (a, b) => a - b) {
+    this.compare = compare // 返回负数表示 a 应该排在 b 前面
+  }
+
+  get size() {
+    return this.#items.length
+  }
+
+  peek() {
+    return this.#items[0]
+  }
+
+  push(value) {
+    this.#items.push(value)
+    this.#siftUp(this.#items.length - 1)
+  }
+
+  pop() {
+    const items = this.#items
+    if (items.length === 0) return undefined
+    const top = items[0]
+    const last = items.pop()
+    if (items.length > 0) {
+      items[0] = last
+      this.#siftDown(0)
+    }
+    return top
+  }
+
+  #siftUp(i) {
+    const items = this.#items
+    while (i > 0) {
+      const parent = (i - 1) >> 1
+      if (this.compare(items[i], items[parent]) >= 0) break
+      ;[items[i], items[parent]] = [items[parent], items[i]]
+      i = parent
+    }
+  }
+
+  #siftDown(i) {
+    const items = this.#items
+    const n = items.length
+    while (true) {
+      const left = 2 * i + 1
+      const right = left + 1
+      let smallest = i
+      if (left < n && this.compare(items[left], items[smallest]) < 0) smallest = left
+      if (right < n && this.compare(items[right], items[smallest]) < 0) smallest = right
+      if (smallest === i) break
+      ;[items[i], items[smallest]] = [items[smallest], items[i]]
+      i = smallest
+    }
+  }
+}
+```
+
+```js
+const heap = new MinHeap()
+for (const n of [5, 3, 8, 1]) heap.push(n)
+heap.pop() // 1
+heap.pop() // 3
+
+const maxHeap = new MinHeap((a, b) => b - a) // 传入反过来的比较函数，就是大顶堆
+
+const tasks = new MinHeap((a, b) => a.priority - b.priority) // 存对象，按某个字段比较
+tasks.push({ name: "发邮件", priority: 3 })
+tasks.push({ name: "修复线上问题", priority: 1 })
+tasks.pop().name // "修复线上问题"
+```
+
+## 建堆
+
+把一个已有的数组变成堆，一个个 `push` 是 O(n log n)。更快的做法是：从最后一个非叶子节点开始，往前依次做下沉：
+
+```js
+function heapify(items, compare = (a, b) => a - b) {
+  const n = items.length
+  const siftDown = (i) => {
+    while (true) {
+      const left = 2 * i + 1
+      const right = left + 1
+      let smallest = i
+      if (left < n && compare(items[left], items[smallest]) < 0) smallest = left
+      if (right < n && compare(items[right], items[smallest]) < 0) smallest = right
+      if (smallest === i) return
+      ;[items[i], items[smallest]] = [items[smallest], items[i]]
+      i = smallest
+    }
+  }
+  for (let i = (n >> 1) - 1; i >= 0; i--) siftDown(i)
+  return items
+}
+```
+
+这样建堆的复杂度是 **O(n)**：一半的节点是叶子，不用动；越往上的节点越少，虽然要下沉得更远，但加起来是线性的。堆排序就是先建堆、再反复取出堆顶，见 [排序算法](/docs/algorithms/sorting)。
+
+## 复杂度
+
+| 操作 | 复杂度 |
+| --- | --- |
+| 查看堆顶 | O(1) |
+| 插入 | O(log n) |
+| 取出堆顶 | O(log n) |
+| 建堆 | O(n) |
+| 查找任意元素 | O(n)，堆不支持高效的查找 |
+
+## 应用
+
+### Top K
+
+找出最大的 k 个数：维护一个大小为 k 的**小顶堆**。堆满了之后，新来的数比堆顶大，就把堆顶挤掉。最后堆里剩下的就是最大的 k 个：
+
+```js
+function topK(nums, k) {
+  const heap = new MinHeap()
+  for (const n of nums) {
+    heap.push(n)
+    if (heap.size > k) heap.pop() // 把最小的那个扔掉
+  }
+  const result = []
+  while (heap.size > 0) result.push(heap.pop())
+  return result.reverse() // 从大到小
+}
+
+topK([3, 1, 5, 12, 2, 11], 3) // [12, 11, 5]
+```
+
+复杂度 O(n log k)。k 远小于 n 时比整体排序快，而且适合数据源源不断到来、无法一次性全部放进内存的情况。
+
+### 合并 k 个有序数组
+
+把每个数组的第一个元素放进堆里，每次取出最小的，再把它所在数组的下一个元素放进去：
+
+```js
+function mergeKSorted(lists) {
+  const heap = new MinHeap((a, b) => a.value - b.value)
+  lists.forEach((list, listIndex) => {
+    if (list.length > 0) heap.push({ value: list[0], listIndex, index: 0 })
+  })
+  const result = []
+  while (heap.size > 0) {
+    const { value, listIndex, index } = heap.pop()
+    result.push(value)
+    const next = index + 1
+    if (next < lists[listIndex].length) {
+      heap.push({ value: lists[listIndex][next], listIndex, index: next })
+    }
+  }
+  return result
+}
+
+mergeKSorted([
+  [1, 4, 7],
+  [2, 5, 8],
+  [3, 6, 9],
+]) // [1, 2, 3, 4, 5, 6, 7, 8, 9]
+```
+
+堆里最多有 k 个元素，总共 n 个数，复杂度 O(n log k)。合并多个排好序的日志文件、多路归并都是这个思路。
+
+### 数据流的中位数
+
+数据一个个到来，随时要能拿到当前的中位数。用两个堆：大顶堆存较小的一半，小顶堆存较大的一半，保持两边数量相等或者大顶堆多一个：
+
+```js
+class MedianFinder {
+  #low = new MinHeap((a, b) => b - a) // 大顶堆：较小的一半
+  #high = new MinHeap() // 小顶堆：较大的一半
+
+  add(num) {
+    this.#low.push(num)
+    this.#high.push(this.#low.pop()) // 保证较小一半的最大值，不超过较大一半的最小值
+    if (this.#high.size > this.#low.size) this.#low.push(this.#high.pop())
+  }
+
+  median() {
+    if (this.#low.size > this.#high.size) return this.#low.peek()
+    return (this.#low.peek() + this.#high.peek()) / 2
+  }
+}
+
+const finder = new MedianFinder()
+;[5, 15, 1, 3].forEach((n) => finder.add(n))
+finder.median() // 4：排好序是 1 3 5 15，中间两个的平均
+```
+
+每次添加 O(log n)，查询 O(1)。
+
+### 任务调度
+
+- **React 的调度器**：待执行的任务放在一个小顶堆里，按过期时间排序，每次取出最紧急的任务执行
+- **定时器**：Node.js 等运行时管理大量定时器时，也会用堆这类结构快速找到最早到期的那个
+- **Dijkstra 最短路径**：每次取出当前距离最近的节点，见 [最短路径和最小生成树](/docs/algorithms/shortest-path)
+
+## 常见问题
+
+### 堆和二叉搜索树有什么区别
+
+| 对比项 | 堆 | 二叉搜索树 |
+| --- | --- | --- |
+| 规则 | 父节点比子节点小（或大） | 左边比根小，右边比根大 |
+| 擅长 | 反复取出最小或最大值 | 查找任意值、按顺序遍历、范围查询 |
+| 存储 | 数组，不需要指针 | 节点加指针 |
+| 平衡 | 天然是完全二叉树，不会退化 | 需要额外的平衡机制 |
+
+### 能不能用排序代替堆
+
+只需要取一次时，排序就够了。数据会不断变化（不断有新元素加入，不断取出最小值）时，每次都重新排序是 O(n log n)，堆每次只要 O(log n)。
+
+## 小结
+
+- 堆是完全二叉树，堆顶是最小（或最大）值，存在数组里
+- 插入：放在末尾上浮；取出：最后一个放到堆顶下沉，都是 O(log n)
+- 建堆从最后一个非叶子节点开始下沉，是 O(n)
+- Top K 用大小为 k 的小顶堆；合并 k 个有序序列用堆，O(n log k)
+- 数据流的中位数用一大一小两个堆
+- React 调度器、Dijkstra 都用到了堆

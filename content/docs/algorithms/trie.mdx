@@ -1,0 +1,230 @@
+字典树（Trie，也叫前缀树）专门用来存一组字符串，并且快速地回答“有没有以某个前缀开头的字符串”。搜索框的自动补全、敏感词过滤、路由匹配都会用到它。
+
+## 结构
+
+把字符串的每个字符作为一条边，共享相同的前缀：
+
+```text
+存入 cat、car、cart、dog：
+
+        (根)
+       /    \
+      c      d
+      |      |
+      a      o
+     / \     |
+    t*  r*   g*
+        |
+        t*
+
+* 表示有一个单词在这里结束
+```
+
+- 根节点不代表任何字符
+- 从根到某个节点的路径，就是一个前缀
+- 节点上要有一个标记，表示“有没有单词在这里结束”：`car` 和 `cart` 都在，`r` 和 `t` 两个节点都要标记
+
+## 实现
+
+```js filename="trie.js"
+class TrieNode {
+  children = new Map() // 字符 → 子节点
+  isEnd = false // 是否有单词在这里结束
+  passCount = 0 // 有几个单词经过这个节点，用来统计前缀
+}
+
+export class Trie {
+  root = new TrieNode()
+
+  insert(word) {
+    let node = this.root
+    for (const ch of word) {
+      if (!node.children.has(ch)) node.children.set(ch, new TrieNode())
+      node = node.children.get(ch)
+      node.passCount++
+    }
+    node.isEnd = true
+  }
+
+  #walk(prefix) {
+    let node = this.root
+    for (const ch of prefix) {
+      node = node.children.get(ch)
+      if (!node) return null
+    }
+    return node
+  }
+
+  search(word) {
+    return this.#walk(word)?.isEnd ?? false
+  }
+
+  startsWith(prefix) {
+    return this.#walk(prefix) !== null
+  }
+
+  countPrefix(prefix) {
+    return this.#walk(prefix)?.passCount ?? 0
+  }
+}
+```
+
+```js
+const trie = new Trie()
+;["cat", "car", "cart", "dog"].forEach((w) => trie.insert(w))
+
+trie.search("car") // true
+trie.search("ca") // false：只是前缀，不是完整的单词
+trie.startsWith("ca") // true
+trie.countPrefix("ca") // 3：cat、car、cart
+```
+
+用 `Map` 存子节点，什么字符都能存，包括中文。只有小写字母时，可以用长度为 26 的数组，更快也更省内存。
+
+### 复杂度
+
+| 操作 | 复杂度 |
+| --- | --- |
+| 插入一个单词 | O(单词长度) |
+| 查找一个单词 | O(单词长度) |
+| 判断前缀 | O(前缀长度) |
+
+和存了多少个单词无关。用 `Set` 判断一个完整的单词是否存在也很快，但判断“有没有以某个前缀开头的单词”，`Set` 只能逐个检查。
+
+## 自动补全
+
+找到前缀对应的节点，从它开始做深度优先搜索，收集所有单词：
+
+```js
+// 加在 Trie 类里
+suggest(prefix, limit = 10) {
+  const start = this.#walk(prefix)
+  if (!start) return []
+  const result = []
+  const dfs = (node, path) => {
+    if (result.length >= limit) return
+    if (node.isEnd) result.push(path)
+    for (const [ch, child] of node.children) dfs(child, path + ch)
+  }
+  dfs(start, prefix)
+  return result
+}
+```
+
+```js
+trie.suggest("ca") // ["cat", "car", "cart"]
+```
+
+真实的搜索建议还要按热度排序。常见的做法是在每个节点上缓存“经过这个节点的最热门的几个词”，查询时直接返回，不用每次都遍历子树。
+
+## 删除
+
+从下往上，删掉不再被任何单词使用的节点：
+
+```js
+// 加在 Trie 类里
+delete(word) {
+  if (!this.search(word)) return false
+  let node = this.root
+  for (const ch of word) {
+    const child = node.children.get(ch)
+    child.passCount--
+    if (child.passCount === 0) {
+      node.children.delete(ch) // 后面的节点都只属于这个单词，整段删掉
+      return true
+    }
+    node = child
+  }
+  node.isEnd = false // 这个单词是别的单词的前缀，只取消标记
+  return true
+}
+```
+
+## 敏感词过滤
+
+把所有敏感词放进字典树，然后从文本的每个位置出发，沿着字典树往下匹配：
+
+```js
+function maskSensitive(text, words) {
+  const trie = new Trie()
+  words.forEach((w) => trie.insert(w))
+  const chars = Array.from(text) // 按字符拆，中文和 emoji 都不会被拆坏
+  const masked = [...chars]
+
+  for (let i = 0; i < chars.length; i++) {
+    let node = trie.root
+    let matchEnd = -1
+    for (let j = i; j < chars.length; j++) {
+      node = node.children.get(chars[j])
+      if (!node) break
+      if (node.isEnd) matchEnd = j + 1 // 记录最长的匹配
+    }
+    for (let k = i; k < matchEnd; k++) masked[k] = "*"
+  }
+  return masked.join("")
+}
+
+maskSensitive("这是一段包含坏词和另一个坏词的文本", ["坏词", "另一个"])
+// "这是一段包含**和*****的文本"
+```
+
+最坏情况是 O(文本长度 × 最长敏感词长度)。敏感词非常多、文本很长时，用 **AC 自动机**：在字典树上加上“匹配失败时跳到哪里”的指针（类似 KMP），只扫描一遍文本就能找出所有的敏感词。
+
+前端的过滤只能改善体验，真正的审核要在服务器上做。
+
+## 其他应用
+
+### 路由匹配
+
+Web 框架的路由表经常用字典树（更准确地说是压缩字典树，把只有一个子节点的路径合并成一个节点）来匹配地址：
+
+```text
+/docs
+/docs/:tech
+/docs/:tech/:slug
+/api/users
+```
+
+按 `/` 把地址拆成一段段，每一段是一条边，`:tech` 这类参数段作为特殊的子节点。查找时间只和地址的段数有关，和路由的总数无关。
+
+### 最长公共前缀
+
+把所有字符串放进字典树，从根往下走，只要节点只有一个子节点、而且不是某个单词的结尾，就继续走：
+
+```js
+function longestCommonPrefix(words) {
+  if (words.length === 0) return ""
+  const trie = new Trie()
+  words.forEach((w) => trie.insert(w))
+  let prefix = ""
+  let node = trie.root
+  while (node.children.size === 1 && !node.isEnd) {
+    const [ch, child] = node.children.entries().next().value
+    prefix += ch
+    node = child
+  }
+  return prefix
+}
+
+longestCommonPrefix(["flower", "flow", "flight"]) // "fl"
+```
+
+这道题直接逐个字符比较更简单，用字典树的好处是可以反复查询。
+
+### 单词搜索
+
+在字母网格里找出所有出现的单词：把单词表建成字典树，从每个格子出发做回溯，沿着字典树走，走不下去就立刻剪枝。这比对每个单词单独搜索一遍快得多，回溯的写法见 [回溯](/docs/algorithms/backtracking)。
+
+## 常见问题
+
+### 字典树很占内存吗
+
+每个节点都要一个 `Map`，字符串很多、前缀重复不多时，内存比直接存字符串多得多。可以用压缩字典树（基数树）合并单链的部分，或者只在需要前缀查询的场景使用。
+
+## 小结
+
+- 字典树把字符串的每个字符作为一条边，共享相同的前缀；节点上标记是否有单词结束
+- 插入、查找、判断前缀都是 O(字符串长度)，和单词的总数无关
+- 自动补全：找到前缀节点，向下做深度优先搜索
+- 敏感词过滤：从每个位置沿字典树匹配；敏感词多时用 AC 自动机
+- 路由匹配用压缩字典树；子节点用 `Map` 能存任意字符

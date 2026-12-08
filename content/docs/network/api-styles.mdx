@@ -1,0 +1,323 @@
+前端每天都在调接口，但接口的风格不只一种：最常见的是 REST，内部服务之间常用 gRPC 这类 RPC，数据关系复杂的产品会用 GraphQL，全栈 TypeScript 项目里还有 tRPC。这一篇讲它们各自的思路、HTTP 在其中扮演的角色、常见的坑，以及怎么选。HTTP 本身的方法和状态码见 [HTTP 报文、方法和状态码](/docs/network/http-messages)。
+
+## 三种思路
+
+| 风格 | 把接口看成什么 | 一个典型的请求 |
+| --- | --- | --- |
+| REST | **资源**的集合，用 HTTP 方法操作资源 | `GET /users/42/orders?status=paid` |
+| RPC | 一组可以**远程调用的函数** | 调用 `OrderService.ListOrders(userId: 42)` |
+| GraphQL | 一张**数据关系图**，客户端写查询语句，要什么拿什么 | `POST /graphql`，正文里是一段查询 |
+
+## REST
+
+### 资源和方法
+
+REST 用 URL 表示**资源**（名词），用 HTTP 方法表示**操作**（动词）：
+
+| 操作 | 请求 | 成功时的状态码 |
+| --- | --- | --- |
+| 列出订单 | `GET /orders?status=paid&limit=20` | `200` |
+| 查看一个订单 | `GET /orders/1001` | `200`，不存在是 `404` |
+| 创建订单 | `POST /orders` | `201`，`Location` 头指向新资源 |
+| 整体替换 | `PUT /orders/1001` | `200` 或 `204` |
+| 修改部分字段 | `PATCH /orders/1001` | `200` |
+| 删除 | `DELETE /orders/1001` | `204` |
+| 子资源 | `GET /users/42/orders` | `200` |
+
+- URL 里用名词的复数，不要写成 `/getOrders`、`/deleteOrder?id=1`
+- 过滤、排序、分页放在查询参数里
+- 实在不好用资源表达的操作（比如“取消订单”），常见的做法是 `POST /orders/1001/cancel`，或者把它建模成一个资源 `POST /orders/1001/cancellations`
+
+REST 最大的好处是**充分利用了 HTTP 本身**：GET 可以被浏览器和 CDN 缓存（见 [HTTP 缓存](/docs/network/http-cache)），GET、PUT、DELETE 是幂等的、失败可以安全地重试，状态码让网关、监控、重试逻辑都能直接理解请求的结果。
+
+### 分页：偏移和游标
+
+```http
+GET /posts?offset=40&limit=20
+GET /posts?cursor=eyJjcmVhdGVkQXQiOiIyMDI2LTEyLTA4VDEwOjAwOjAwWiIsImlkIjo0Mn0&limit=20
+```
+
+| 对比项 | 偏移分页 | 游标分页 |
+| --- | --- | --- |
+| 能不能跳到第 N 页 | 能 | 不能，只能上一页、下一页 |
+| 翻页时有新数据插入 | 会出现重复或漏掉的条目 | 不受影响 |
+| 翻到很后面时的性能 | 数据库要先跳过前面的 N 条，越往后越慢 | 按索引直接定位，一直很快 |
+| 适合 | 后台的表格 | 信息流、无限滚动、聊天记录 |
+
+游标通常是“最后一条记录的排序字段”编码后的字符串，前端只负责原样带回去，不要解析它：
+
+```js
+const encodeCursor = (last) => Buffer.from(JSON.stringify(last)).toString("base64url")
+const decodeCursor = (cursor) => JSON.parse(Buffer.from(cursor, "base64url").toString())
+
+encodeCursor({ createdAt: "2026-12-08T10:00:00Z", id: 42 })
+// 服务端查询：WHERE (created_at, id) < (游标里的值) ORDER BY created_at DESC, id DESC LIMIT 20
+```
+
+排序字段要加上 `id` 这类唯一的字段兜底，否则两条记录的时间相同时，分页的边界会不确定。
+
+### 错误的格式
+
+状态码说明错误的大类，正文里再给出具体的原因。有一个标准格式叫 Problem Details（RFC 9457），`Content-Type` 是 `application/problem+json`：
+
+```json
+{
+  "type": "https://example.com/errors/insufficient-balance",
+  "title": "余额不足",
+  "status": 422,
+  "detail": "当前余额 30 元，需要 50 元",
+  "balance": 30
+}
+```
+
+不一定要用这个标准，但全站的错误格式要统一，前端才能写一个统一的处理函数。为什么不要“全部返回 200 再在正文里放错误码”，见 [HTTP 报文、方法和状态码](/docs/network/http-messages)。
+
+### 安全地重试：幂等键
+
+网络超时的时候，前端不知道“创建订单”的请求到底有没有被服务器处理。直接重试，可能会创建两个订单。做法是：客户端为每个操作生成一个唯一的键，放在请求头里；服务器记住处理过的键，重复的请求直接返回第一次的结果：
+
+```js
+const idempotencyKey = crypto.randomUUID() // 重试时用同一个键
+
+await fetch("/orders", {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+  body: JSON.stringify({ productId: 7, quantity: 1 }),
+})
+```
+
+支付接口普遍这样设计。
+
+### 版本
+
+接口要做不兼容的修改时，常见的方式有：
+
+- 放在路径里：`/v1/orders`、`/v2/orders`，最直观，也最常见
+- 放在请求头里：`Accept: application/vnd.example.v2+json`，URL 不变，但调试时不够直观
+
+更好的做法是尽量**兼容地演进**：只增加字段，不修改、不删除已有字段的含义；前端读取数据时，对不认识的字段和缺失的字段都要有容错。
+
+### REST 的问题
+
+- **获取过多**：列表页只需要标题和作者，接口却返回了每篇文章的全文
+- **获取不足**：一个页面要先请求文章，再根据作者 ID 请求作者，再请求评论，形成请求的瀑布，见 [网络性能优化](/docs/network/network-performance)
+- **接口跟着页面走**：为了减少请求，后端为每个页面写一个专门的聚合接口，接口越来越多
+
+常见的解决办法是加一层 **BFF**（为前端服务的后端）：由前端团队维护一个 Node.js 服务，调用各个后端服务，拼装成页面需要的数据。Next.js 的服务端组件、路由处理器也经常承担这个角色。GraphQL 则是从协议层面解决这个问题。
+
+## RPC
+
+### 像调用本地函数一样
+
+RPC（远程过程调用）的目标是：调用另一台机器上的函数，写起来和调用本地函数一样。框架负责把参数**序列化**、通过网络发送、在对方那里执行、再把结果序列化传回来：
+
+```text
+客户端：  const order = await orderService.getOrder({ id: 1001 })
+           ↓ 序列化参数，发送
+服务端：  执行 getOrder，序列化返回值
+           ↓ 传回来
+客户端：  拿到 order
+```
+
+不同的 RPC 框架，区别主要在**用什么格式序列化**、**跑在什么协议上**：JSON-RPC 用 JSON；gRPC 用 Protocol Buffers 和 HTTP/2；Thrift、Dubbo 等有自己的格式。
+
+### gRPC
+
+gRPC 先用 `.proto` 文件定义接口和数据结构，再用工具为各种语言生成客户端和服务端的代码：
+
+```proto filename="order.proto"
+syntax = "proto3";
+
+service OrderService {
+  rpc GetOrder (GetOrderRequest) returns (Order);
+  rpc WatchOrders (WatchRequest) returns (stream Order); // 服务端流
+}
+
+message GetOrderRequest {
+  int64 id = 1;
+}
+
+message Order {
+  int64 id = 1;
+  string status = 2;
+  repeated string items = 3;
+}
+```
+
+- **跑在 HTTP/2 上**：一条连接上多路复用很多个调用，支持流式传输，见 [HTTP/1.1、HTTP/2 和 HTTP/3](/docs/network/http-versions)
+- **四种调用方式**：一问一答；服务端流（客户端发一次，服务端持续推送）；客户端流（客户端持续上传，最后服务端回一次）；双向流
+- **截止时间**（deadline）：每个调用都可以带上“最晚什么时候必须返回”，一条调用链上的每个服务都能知道还剩多少时间，超时了就不再继续往下调用
+- **错误**：gRPC 有自己的一套状态码（`NOT_FOUND`、`DEADLINE_EXCEEDED`、`UNAVAILABLE` 等），放在 HTTP/2 的尾部头（trailers）里，HTTP 状态码通常都是 200
+
+### Protocol Buffers 为什么小
+
+Protocol Buffers 是二进制格式：不传字段名，只传字段的**编号**；整数用 varint 编码，小的数字只占 1 个字节：
+
+```js
+// varint：每个字节用低 7 位存数据，最高位表示“后面还有没有字节”
+function encodeVarint(n) {
+  const bytes = []
+  do {
+    let byte = n & 0x7f
+    n >>>= 7
+    if (n !== 0) byte |= 0x80
+    bytes.push(byte)
+  } while (n !== 0)
+  return bytes
+}
+
+encodeVarint(1)   // [1]
+encodeVarint(150) // [150, 1]，也就是 0x96 0x01
+encodeVarint(300) // [172, 2]
+```
+
+一个 `id` 为 150、`name` 为 `"hi"` 的消息，编码后只有 7 个字节：`08 96 01 12 02 68 69`（字段 1 的 varint、字段 2 的长度和内容）；同样的数据写成 JSON 是 22 个字节。体积小、解析快，代价是**不能直接阅读**，调试要借助工具，双方都必须有同一份 `.proto` 定义。位运算见 [位运算](/docs/algorithms/bit-manipulation)，消息靠长度前缀划分的思路见 [TCP 连接：握手和挥手](/docs/network/tcp-connection) 里的粘包和拆包。
+
+兼容性靠字段编号：新增字段用新的编号，旧的客户端会忽略不认识的字段；已经用过的编号不能挪作他用。
+
+### 浏览器里用 gRPC
+
+浏览器的 `fetch` 拿不到 HTTP/2 的尾部头，也不能精细地控制 HTTP/2 的帧，所以不能直接调用 gRPC 服务。办法有：
+
+- **gRPC-Web**：一种浏览器能用的变体，通常要在前面放一个代理（比如 Envoy）把它转换成标准的 gRPC
+- **Connect** 这类协议：同一个服务同时支持 gRPC、gRPC-Web 和基于 JSON 的普通 HTTP 调用
+- 更常见的是 gRPC 只用在**服务之间**，面向浏览器的那一层还是 REST 或 GraphQL，由 BFF 或网关转换
+
+### tRPC：TypeScript 里的 RPC
+
+前后端都是 TypeScript、在同一个仓库里时，tRPC 让前端直接引用后端路由的**类型**，不需要写接口定义文件，也不需要生成代码：
+
+```ts filename="server/router.ts"
+export const appRouter = router({
+  getOrder: publicProcedure
+    .input(z.object({ id: z.number() })) // 用 zod 校验输入
+    .query(({ input }) => db.order.findUnique({ where: { id: input.id } })),
+})
+
+export type AppRouter = typeof appRouter // 只导出类型
+```
+
+```ts filename="app/order.tsx"
+const order = await trpc.getOrder.query({ id: 1001 }) // 参数和返回值都有完整的类型提示
+```
+
+后端改了字段名，前端立刻出现类型错误。它底层还是普通的 HTTP 和 JSON，但只适合前后端同属一个 TypeScript 项目的情况，不适合给第三方或其他语言的客户端用。
+
+## GraphQL
+
+### 客户端决定要什么
+
+GraphQL 只有一个接口地址，服务端定义一套**类型系统**（Schema），客户端写一个查询，**精确地声明**要哪些字段、要往下展开哪些关联的数据：
+
+```graphql
+query PostPage($id: ID!) {
+  post(id: $id) {
+    title
+    author {
+      name
+      avatar
+    }
+    comments(first: 10) {
+      content
+      author { name }
+    }
+  }
+}
+```
+
+```js
+const res = await fetch("/graphql", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ query: POST_PAGE_QUERY, variables: { id: "42" } }),
+})
+const { data, errors } = await res.json()
+```
+
+返回的 JSON 和查询的结构完全一样，一个请求就拿到了一个页面需要的全部数据，不多也不少，解决了 REST 的获取过多和获取不足。
+
+- **Query** 读数据，**Mutation** 写数据，**Subscription** 订阅实时的更新（通常基于 WebSocket，见 [WebSocket 协议](/docs/network/websocket) 里的子协议）
+- Schema 本身就是文档，可以在 GraphiQL 这类工具里浏览、自动补全；也能根据 Schema 为前端生成 TypeScript 类型
+
+### N+1 问题和 DataLoader
+
+服务端为每个字段写一个解析函数。上面的查询里，10 条评论各自要查一次作者，加上查评论的那一次，就是 1 + 10 次数据库查询，这就是 **N+1 问题**。
+
+解决办法是 **DataLoader**：在同一轮事件循环里，先把所有“按 ID 查作者”的请求收集起来，合并成一次批量查询：
+
+```js filename="data-loader.js"
+export function createLoader(batchFn) {
+  const cache = new Map() // 同一个请求里，同一个 ID 只查一次
+  let queue = []
+
+  return function load(key) {
+    if (cache.has(key)) return cache.get(key)
+    const promise = new Promise((resolve, reject) => {
+      queue.push({ key, resolve, reject })
+      if (queue.length === 1) {
+        // 等这一轮的同步代码和微任务都执行完，再统一发一次批量查询
+        queueMicrotask(async () => {
+          const batch = queue
+          queue = []
+          try {
+            const values = await batchFn(batch.map((item) => item.key)) // 返回值的顺序要和键一致
+            batch.forEach((item, i) => item.resolve(values[i]))
+          } catch (error) {
+            batch.forEach((item) => item.reject(error))
+          }
+        })
+      }
+    })
+    cache.set(key, promise)
+    return promise
+  }
+}
+
+// 每个请求创建一个新的 loader，缓存不要跨用户共享
+const loadUser = createLoader((ids) => db.users.findByIds(ids)) // 一次 WHERE id IN (……)
+
+await Promise.all(comments.map((c) => loadUser(c.authorId))) // 只发出一次查询
+```
+
+批量的时机依赖事件循环和微任务，见 [事件循环](/docs/javascript/event-loop)。
+
+### GraphQL 的代价
+
+- **HTTP 缓存基本失效**：查询通常都是 `POST /graphql`，CDN 和浏览器缓存都用不上。缓存要放到客户端（Apollo Client、urql、Relay 都按类型和 ID 做了规范化的缓存），或者用**持久化查询**：先把查询语句注册到服务端换成一个哈希，之后用 `GET /graphql?id=哈希&variables=……` 请求，就又能被 CDN 缓存了
+- **状态码不再表示结果**：查询部分成功、部分失败时，HTTP 状态码通常还是 200，错误放在响应的 `errors` 数组里。监控和错误处理要读正文，不能只看状态码
+- **查询可能很昂贵**：客户端可以写出嵌套很深的查询（文章 → 作者 → 所有文章 → 每篇的评论 → ……），一个请求就能拖垮数据库。服务端要限制查询的深度和复杂度，或者只允许执行事先登记过的查询
+- **服务端更复杂**：权限要细到字段，性能问题更难定位，需要专门的工具链
+
+## 怎么选
+
+| 对比项 | REST | gRPC | GraphQL | tRPC |
+| --- | --- | --- | --- | --- |
+| 数据格式 | 通常是 JSON | Protocol Buffers，二进制 | JSON | JSON |
+| 接口的约定 | OpenAPI 文档（可选） | `.proto` 文件，强制 | Schema，强制 | TypeScript 类型 |
+| HTTP 缓存 | 天然支持 | 不适用 | 要借助持久化查询 | 有限 |
+| 浏览器直接调用 | 能 | 要 gRPC-Web 等 | 能 | 能 |
+| 流式传输 | 借助 SSE、WebSocket | 原生支持四种方式 | Subscription | 有限支持 |
+| 学习和维护成本 | 低 | 中 | 高 | 低，但只限 TypeScript |
+| 适合 | 公开接口、大部分业务接口 | 服务之间的内部调用、对性能和类型要求高 | 数据关系复杂、多个客户端需要不同的数据 | 全栈 TypeScript 的单体项目 |
+
+很多系统是组合使用的：服务之间用 gRPC；对外和给浏览器用的接口是 REST；页面数据复杂的产品，在前面加一层 GraphQL 或者 BFF 做聚合。
+
+## 常见问题
+
+### 用了 GraphQL，前端就不需要后端改接口了吗
+
+只要需要的字段和关联在 Schema 里已经有了，前端确实可以自己组合查询，不用等后端加接口。但新的数据、新的业务逻辑，还是要后端在 Schema 里加上类型和解析函数。
+
+### 接口的类型怎么在前后端之间共享
+
+REST 可以写 OpenAPI 文档，再用工具生成 TypeScript 类型和请求函数；GraphQL 和 gRPC 本身就有 Schema 或 `.proto`，都有代码生成工具；前后端在同一个 TypeScript 仓库里时，tRPC 或者直接共享类型文件最省事。运行时还是要校验数据，类型只在编译时起作用，见 [JSON](/docs/javascript/json)。
+
+## 小结
+
+- REST 用 URL 表示资源，用 HTTP 方法表示操作，充分利用缓存、幂等和状态码；分页优先用游标，错误格式要统一，重试用幂等键
+- REST 的问题是获取过多、获取不足和请求瀑布，常用 BFF 聚合数据
+- RPC 让远程调用像调用本地函数；gRPC 用 `.proto` 定义接口，基于 HTTP/2，支持流式调用和截止时间，Protocol Buffers 用字段编号和 varint 让数据很小
+- 浏览器不能直接调用 gRPC，要用 gRPC-Web 等方案；tRPC 适合全栈 TypeScript 项目，直接共享类型
+- GraphQL 让客户端声明要哪些字段，一个请求拿到页面的全部数据；服务端要用 DataLoader 解决 N+1，限制查询的复杂度
+- GraphQL 的代价是 HTTP 缓存失效、状态码不再表示结果、服务端更复杂
+- 对外和大部分业务用 REST，服务之间用 gRPC，数据关系复杂、多端需求不同时考虑 GraphQL

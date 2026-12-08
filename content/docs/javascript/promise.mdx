@@ -115,6 +115,192 @@ await withTimeout(fetch("/api/slow"), 3000)
 
 对于 `fetch`，更好的做法是用 `AbortSignal.timeout`，见 [网络请求](/docs/javascript/fetch)。
 
+## 创建 Promise 的细节
+
+### executor 里的几条规则
+
+```js
+new Promise((resolve, reject) => {
+  throw new Error("出错了") // 在 executor 里抛出的错误，会让这个 Promise 变成 rejected
+}).catch((e) => console.log(e.message)) // "出错了"
+
+new Promise((resolve, reject) => {
+  resolve("第一次")
+  reject(new Error("被忽略")) // 状态已经变了，之后的 resolve、reject 都没有效果
+  resolve("也被忽略")
+  console.log("这一行还是会执行") // resolve 不是 return，后面的代码照常执行
+})
+```
+
+- executor 是**同步**执行的，`new Promise` 这一行执行完，executor 里的同步代码也执行完了
+- `resolve` 之后如果不想再执行后面的代码，要写 `return resolve(...)`
+
+### resolve 一个 Promise 或 thenable
+
+`resolve` 和 `Promise.resolve` 收到的如果本身是一个 Promise，或者是一个有 `then` 方法的对象（thenable），会**跟随**它的状态，而不是把它当成普通的值：
+
+```js
+const p = Promise.resolve(1)
+Promise.resolve(p) === p // true：已经是 Promise 就原样返回
+
+const thenable = {
+  then(resolve) {
+    resolve(42)
+  },
+}
+await Promise.resolve(thenable) // 42：调用了它的 then
+```
+
+所以不同的 Promise 实现（以前的 jQuery Deferred、Bluebird）之间能够互相配合。反过来也要小心：如果一个普通对象碰巧有一个叫 `then` 的方法，把它 `resolve` 出去或者 `await` 它，都会被当成 thenable 去调用。
+
+### Promise.try
+
+一个函数可能同步返回值、也可能同步抛错、也可能返回 Promise，想统一当成 Promise 处理时，可以用较新的 `Promise.try`，它会把同步的异常也变成 rejected：
+
+```js
+Promise.try(() => JSON.parse(text)) // 解析失败也会进入 catch，而不是直接抛出
+  .then(render)
+  .catch(showError)
+```
+
+还不支持的环境里，写成 `new Promise((resolve) => resolve(fn()))` 效果一样。
+
+## then 的第二个参数和 catch
+
+`then` 可以传两个回调，第二个处理失败，看起来和 `catch` 一样，但有一个区别：
+
+```js
+promise.then(
+  () => {
+    throw new Error("第一个回调里出错")
+  },
+  (err) => console.log("捕获不到上面的错误") // 只处理 promise 本身的失败
+)
+
+promise
+  .then(() => {
+    throw new Error("第一个回调里出错")
+  })
+  .catch((err) => console.log("能捕获到")) // catch 在后面，能处理前面所有环节的错误
+```
+
+第二个参数只管**前一个** Promise 的失败，管不了同一个 `then` 里第一个回调抛出的错误。一般都用 `catch` 写在链的后面。
+
+## 把回调 API 包装成 Promise
+
+很多老的 API 用“最后一个参数是回调，回调的第一个参数是错误”的风格（Node.js 的回调风格），可以统一包装：
+
+```js
+function promisify(fn) {
+  return (...args) =>
+    new Promise((resolve, reject) => {
+      fn(...args, (err, value) => (err ? reject(err) : resolve(value)))
+    })
+}
+
+const readFile = promisify(fs.readFile)
+const text = await readFile("a.txt", "utf8")
+```
+
+Node.js 自带了 `util.promisify`，而且大部分模块已经提供了 Promise 版本：`fs/promises`、`timers/promises`、`stream/promises`。浏览器里只用事件通知的 API（比如 `IDBRequest`、`FileReader`、图片加载），也可以这样包一层，见 [IndexedDB](/docs/javascript/indexeddb)。
+
+```js
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error(`图片加载失败：${src}`))
+    img.src = src
+  })
+}
+```
+
+## 按顺序执行一组任务
+
+有一组返回 Promise 的任务，要一个接一个执行，后一个等前一个完成：
+
+```js
+const tasks = [() => upload(a), () => upload(b), () => upload(c)]
+
+// 用 reduce 把它们串成一条链
+const results = await tasks.reduce(
+  (chain, task) => chain.then((acc) => task().then((value) => [...acc, value])),
+  Promise.resolve([])
+)
+
+// 用 async 函数写更直观
+const results2 = []
+for (const task of tasks) results2.push(await task())
+```
+
+注意数组里放的是**返回 Promise 的函数**，而不是 Promise 本身：Promise 一创建，里面的操作就已经开始了，`[upload(a), upload(b)]` 这样写，两个上传在数组创建时就同时开始了。
+
+## Promise 不能取消
+
+Promise 一旦创建，就没有办法从外面让它停下来。`Promise.race` 实现的超时，只是**不再等它**了，原来的操作还在继续运行：
+
+```js
+await Promise.race([fetch("/api/slow"), timeout(3000)])
+// 3 秒后 race 失败了，但那个请求还在下载，下载完的数据被丢掉
+```
+
+真正要停止的操作，要靠操作本身支持取消。浏览器里统一的做法是 `AbortSignal`：`fetch`、`addEventListener`、很多 Node.js 的 API 都接受 `signal` 参数，见 [网络请求](/docs/javascript/fetch)。自己写的异步函数，也可以接受一个 `signal`，在关键的地方检查 `signal.aborted`。
+
+## Promise.any 和 AggregateError
+
+`Promise.any` 只要有一个成功就成功；**全部**失败时，得到的是一个 `AggregateError`，所有的失败原因都在它的 `errors` 里：
+
+```js
+try {
+  // 从几个镜像里，用最先成功的那一个
+  const res = await Promise.any(mirrors.map((url) => fetch(url)))
+} catch (error) {
+  error instanceof AggregateError // true
+  error.errors // 每个镜像各自的错误
+}
+```
+
+## 常见的反模式
+
+### 把 Promise 再包一层 new Promise
+
+```js
+// 多此一举，而且 reject 很容易漏掉：getUser 失败时，外面这个 Promise 永远不会结束
+function load() {
+  return new Promise((resolve) => {
+    getUser().then((user) => resolve(user))
+  })
+}
+
+// 直接返回就行
+const load = () => getUser()
+```
+
+`new Promise` 只在包装回调或事件类的 API 时才需要。
+
+### executor 写成 async
+
+```js
+new Promise(async (resolve) => {
+  const data = await fetchData() // 这里出错，错误会被吞掉，外面的 Promise 也一直 pending
+  resolve(data)
+})
+```
+
+executor 里需要 `await`，说明你要的其实就是一个 `async` 函数，直接写 `async function`。
+
+### 在 then 里嵌套 then
+
+```js
+getUser().then((user) => {
+  getPosts(user.id).then((posts) => {
+    render(user, posts) // 又回到了回调地狱，错误也跑不到外面的 catch
+  })
+})
+```
+
+在 `then` 里 `return` 新的 Promise，保持一条扁平的链；需要同时用到前后两步的结果时，用 `async` 函数最清楚。
+
 ## 常见问题
 
 ### then 里忘了 return
@@ -135,6 +321,8 @@ getUser()
 
 Promise 失败了却没有 `catch`，浏览器控制台会报 `Uncaught (in promise)`，Node.js 默认会直接退出进程。每条 Promise 链的末尾都要有错误处理。
 
+“没有处理”的判断时机是：这一轮的微任务都执行完时，还没有任何 `catch` 或 `then` 的第二个参数接住它，就触发全局的 `unhandledrejection` 事件。之后才补上的 `catch`，会再触发一个 `rejectionhandled` 事件。全局兜底的写法见 [错误处理](/docs/javascript/error-handling)。
+
 ### 在外面控制 Promise 的结果
 
 需要在 `new Promise` 外面调用 `resolve` 时，可以用 ES2024 的 `Promise.withResolvers`：
@@ -153,4 +341,9 @@ await promise
 - 每个 `then` 返回新 Promise，回调里返回的值会传给下一个
 - 并发：全部成功用 `all`，都要结果用 `allSettled`，要最快的用 `race`，要第一个成功的用 `any`
 - 链里发起异步操作要 `return`，链尾要有 `catch`
+- executor 同步执行，里面抛错会变成 rejected；`resolve` 一个 Promise 或 thenable 会跟随它的状态
+- `then` 的第二个参数管不了同一个 `then` 里第一个回调的错误，一般用 `catch`
+- 回调风格的 API 用 `promisify` 包装；按顺序执行时，数组里放返回 Promise 的函数
+- Promise 不能取消，`race` 超时只是不再等待，真正停止要用 `AbortSignal`
+- 避免多包一层 `new Promise`、`async` 的 executor 和嵌套的 `then`
 - 想知道内部是怎么实现的，见 [手写 Promise](/docs/javascript/handwritten-promise)

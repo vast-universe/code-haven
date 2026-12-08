@@ -151,6 +151,139 @@ async function search(keyword) {
 }
 ```
 
+## 请求选项一览
+
+| 选项 | 常用的值 | 作用 |
+| --- | --- | --- |
+| `method` | `GET`、`POST`、`PUT`、`PATCH`、`DELETE` | 请求方法，默认 `GET` |
+| `headers` | 对象或 `Headers` | 请求头 |
+| `body` | 字符串、`FormData`、`URLSearchParams`、`Blob`、`ArrayBuffer`、流 | 请求体，`GET` 和 `HEAD` 不能有 |
+| `credentials` | `same-origin`（默认）、`include`、`omit` | 要不要带 Cookie |
+| `mode` | `cors`（默认）、`same-origin`、`no-cors` | 跨域的方式，`no-cors` 拿到的响应读不了内容 |
+| `cache` | `default`、`no-store`、`no-cache`、`reload`、`force-cache` | 和浏览器的 HTTP 缓存怎么交互 |
+| `redirect` | `follow`（默认）、`error`、`manual` | 遇到重定向怎么办 |
+| `referrerPolicy` | `strict-origin-when-cross-origin` 等 | 发送多少来源信息 |
+| `keepalive` | `true` | 页面关闭后请求继续发送 |
+| `priority` | `high`、`low`、`auto` | 告诉浏览器这个请求的优先级 |
+| `signal` | `AbortSignal` | 用来取消请求 |
+
+- `body` 是 `URLSearchParams` 时，浏览器自动设置 `application/x-www-form-urlencoded`；是 `FormData` 时自动设置 `multipart/form-data`；是普通字符串时默认是 `text/plain`，发 JSON 才要手动写 `Content-Type`
+- `cache: "no-store"` 完全不用缓存，`no-cache` 每次都向服务器验证，缓存的规则见 [HTTP 缓存](/docs/network/http-cache)
+- 首屏不急着用的请求（统计、推荐）可以设 `priority: "low"`，把带宽让给关键请求
+
+## Request、Response 和 Headers
+
+`fetch` 的参数和返回值，背后是三个可以单独创建的对象：
+
+```js
+const headers = new Headers({ "Content-Type": "application/json" })
+headers.get("content-type") // 头部的名字不区分大小写
+
+const request = new Request("/api/users", { method: "POST", headers, body: "{}" })
+await fetch(request)
+
+// 直接构造一个响应，写测试、做 mock、Service Worker 里返回缓存时都会用到
+const fake = new Response(JSON.stringify({ id: 1 }), {
+  status: 200,
+  headers: { "Content-Type": "application/json" },
+})
+await fake.json() // { id: 1 }
+```
+
+响应体只能读一次。需要读两次时（比如一份交给页面，一份存进缓存），先 `clone()`：
+
+```js
+const res = await fetch("/api/config")
+const copy = res.clone() // 必须在读取之前克隆
+const data = await res.json()
+await cache.put("/api/config", copy)
+```
+
+## 上传和下载的进度
+
+- **下载进度**：`res.body` 是一个流，可以边读边累计字节数，用 `Content-Length` 算出百分比。代码见 [Blob、File 和文件处理](/docs/javascript/blob-and-file)
+- **上传进度**：`fetch` **拿不到上传进度**，要显示进度条只能用 `XMLHttpRequest` 的 `upload.onprogress`，同样见那一篇
+- **边读边处理**：AI 逐字输出这类流式响应，用 `getReader()` 或者 `for await` 逐块读取，见 [实时通信](/docs/javascript/realtime) 和 [迭代器和生成器](/docs/javascript/iterators-and-generators)
+
+把流作为 `body` 上传（边生成边上传）也是可以的，但需要加上 `duplex: "half"`，并且只在部分浏览器和 HTTP/2 下可用。
+
+## 重试和去重
+
+### 失败重试
+
+网络抖动时自动重试几次，能明显减少报错。但要注意三件事：
+
+- **只重试可以重试的错误**：网络错误、`5xx`、`429` 可以重试；`4xx` 是请求本身有问题，重试也没用
+- **只重试幂等的请求**：`GET`、`PUT`、`DELETE` 可以；`POST` 重试可能重复下单，要配合幂等键，见 [REST、RPC 和 GraphQL](/docs/network/api-styles)
+- **间隔要越来越长，并且加上随机数**：避免服务器刚恢复时，所有客户端在同一时刻重试又把它压垮
+
+```js filename="lib/fetch-with-retry.js"
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+export async function fetchWithRetry(url, options = {}, { retries = 3, baseDelay = 500 } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch(url, options)
+      const retryable = res.status >= 500 || res.status === 429
+      if (!retryable || attempt >= retries) return res // 不需要重试，或者次数用完了，交给调用方处理
+
+      const retryAfter = Number(res.headers.get("Retry-After")) // 服务器建议等几秒
+      await sleep(retryAfter > 0 ? retryAfter * 1000 : backoff(attempt, baseDelay))
+    } catch (error) {
+      // 取消请求、超时不重试；网络错误在 fetch 里是 TypeError
+      if (error.name !== "TypeError" || attempt >= retries) throw error
+      await sleep(backoff(attempt, baseDelay))
+    }
+  }
+}
+
+// 500ms、1s、2s……再乘上 0.5 到 1 之间的随机数
+const backoff = (attempt, base) => base * 2 ** attempt * (0.5 + Math.random() / 2)
+```
+
+### 合并相同的请求
+
+页面上几个组件同时请求同一个接口（比如都要用户信息），可以让后来的直接复用第一个还没完成的请求：
+
+```js
+const inflight = new Map()
+
+export function dedupedFetchJson(url) {
+  if (!inflight.has(url)) {
+    const promise = fetch(url)
+      .then((res) => res.json())
+      .finally(() => inflight.delete(url)) // 完成后删掉，下次重新请求
+    inflight.set(url, promise)
+  }
+  return inflight.get(url)
+}
+```
+
+SWR、TanStack Query 这类数据请求库内置了去重、缓存、失败重试和窗口重新聚焦时刷新，实际项目里优先用它们。
+
+## 页面关闭时发送请求
+
+用户关闭页面时，正在进行的普通请求会被取消，统计数据就丢了。两种办法：
+
+- `fetch(url, { method: "POST", body, keepalive: true })`：页面关闭后请求继续完成，但请求体有大小限制（一共约 64KB）
+- `navigator.sendBeacon(url, data)`：专门用来发送统计数据，只能 `POST`，拿不到响应
+
+在 `visibilitychange` 事件里、页面变成 `hidden` 时发送，比在 `unload` 里更可靠，见 [BOM：window、location 和 history](/docs/javascript/bom)。
+
+## fetch、XMLHttpRequest 和 axios
+
+| 对比项 | fetch | XMLHttpRequest | axios |
+| --- | --- | --- | --- |
+| 写法 | Promise | 回调和事件 | Promise |
+| 4xx、5xx | 正常返回，要检查 `res.ok` | 正常返回 | 默认当成错误抛出 |
+| 上传进度 | 不支持 | 支持 | 支持（浏览器里基于 XHR） |
+| 流式读取响应 | 支持 | 不方便 | 浏览器里有限 |
+| 拦截器 | 自己封装 | 自己封装 | 内置 |
+| 超时 | `AbortSignal.timeout` | `timeout` 属性 | `timeout` 选项 |
+| 体积 | 内置 | 内置 | 需要额外引入 |
+
+新项目直接用 `fetch` 加一层自己的封装就够了；需要上传进度时用 XHR，或者用 axios 这类库。
+
 ## 常见问题
 
 ### 跨域报错
@@ -165,6 +298,10 @@ async function search(keyword) {
 
 服务端组件里可以直接 `await fetch()` 获取数据，不需要放在 `useEffect` 里。Next.js 对服务端的 `fetch` 有自己的缓存规则，具体看 Next.js 的文档。
 
+### 为什么请求发了两次
+
+常见的原因有两个：跨域的非简单请求，浏览器会先发一个 `OPTIONS` 预检请求，见 [跨域和 CORS](/docs/network/cors)；React 开发模式的严格模式会故意把 effect 执行两次，在 `useEffect` 里发的请求就会出现两次，见 [useEffect](/docs/react/use-effect)。
+
 ## 小结
 
 - GET 用 `URLSearchParams` 拼参数，POST JSON 要写 `Content-Type` 并 `JSON.stringify`
@@ -172,3 +309,7 @@ async function search(keyword) {
 - 404、500 不会进 `catch`，要检查 `res.ok`
 - 响应体只能读一次
 - 取消用 `AbortController`，超时用 `AbortSignal.timeout`
+- `credentials` 控制是否带 Cookie，`cache` 控制和 HTTP 缓存的交互，`keepalive` 让请求在页面关闭后继续
+- 响应体要读两次先 `clone()`；`Response` 可以直接构造，用来写 mock
+- `fetch` 能显示下载进度，不能显示上传进度
+- 重试只针对网络错误、`5xx`、`429` 和幂等请求，间隔指数增长并加随机数；相同的请求可以合并

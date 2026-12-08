@@ -178,6 +178,8 @@ const data = await retry(() => request("/api/unstable"))
 
 ## LRU 缓存
 
+LRU 的经典实现是“哈希表 + 双向链表”，原理见 [链表](/docs/algorithms/linked-list)。
+
 容量满了就淘汰最久没用的那一项。`Map` 会保持插入顺序，利用这一点实现很简单：
 
 ```js filename="utils/lru.js"

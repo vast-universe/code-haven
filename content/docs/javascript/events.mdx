@@ -116,6 +116,202 @@ list.addEventListener("click", (event) => {
 - 只需要一个监听，内存更少
 - 后来新增的项不用重新绑定
 
+## 事件对象
+
+监听函数收到的 `event` 上，除了 `target` 还有不少有用的信息：
+
+| 属性或方法 | 作用 |
+| --- | --- |
+| `type` | 事件的名字，比如 `"click"` |
+| `target`、`currentTarget` | 触发事件的元素、绑定监听的元素 |
+| `eventPhase` | 当前在哪个阶段：1 捕获、2 目标、3 冒泡 |
+| `composedPath()` | 事件经过的所有节点，从目标一直到 `window`，能穿过 Shadow DOM |
+| `isTrusted` | 是不是用户真实操作触发的；用代码 `dispatchEvent` 触发的是 `false` |
+| `defaultPrevented` | 有没有监听函数调用过 `preventDefault` |
+| `timeStamp` | 事件发生的时间 |
+| `stopImmediatePropagation()` | 不仅不再往上传，同一个元素上排在后面的监听也不再执行 |
+
+同一个元素上的多个监听，按添加的顺序执行。其中一个监听抛出了异常，不会影响其他监听继续执行。
+
+## 键盘和输入
+
+### key 和 code
+
+| 属性 | 含义 | 按下 Shift + A | 法语键盘按 Q 的位置 |
+| --- | --- | --- | --- |
+| `key` | 这个键**输入了什么** | `"A"` | `"a"` |
+| `code` | 按的是**物理上的哪个键** | `"KeyA"` | `"KeyQ"` |
+
+- 快捷键、文字输入看 `key`，跟随用户的键盘布局
+- 游戏里的 WASD 移动看 `code`，不管键盘布局，位置是固定的
+- `keyCode`、`which` 已经废弃，不要再用
+
+### 快捷键
+
+```js
+document.addEventListener("keydown", (event) => {
+  if (event.isComposing) return // 正在用输入法打字，不当成快捷键
+
+  const mod = event.metaKey || event.ctrlKey // Mac 上是 Cmd，其他系统是 Ctrl，两个都认
+
+  if (mod && event.key.toLowerCase() === "k") {
+    event.preventDefault() // 阻止浏览器自己的快捷键
+    openSearch()
+  }
+  if (event.key === "Escape") closeSearch()
+})
+```
+
+这个文档站的搜索框，`Cmd + K` 打开就是这样实现的。
+
+### 中文输入法
+
+用拼音输入法打“你好”时，在选词之前，输入框里已经出现了 `ni'hao`，这时也会触发 `input` 事件。如果每次 `input` 都去搜索，就会拿拼音去搜。输入法的输入过程会触发一组 composition 事件：
+
+```text
+compositionstart → （每敲一个字母）compositionupdate、input → 选好字 → compositionend
+```
+
+```js
+let composing = false
+
+input.addEventListener("compositionstart", () => (composing = true))
+input.addEventListener("compositionend", () => {
+  composing = false
+  search(input.value) // 选完字了，再搜索
+})
+input.addEventListener("input", (event) => {
+  if (composing || event.isComposing) return // 还在拼音阶段，先不处理
+  search(input.value)
+})
+```
+
+同理，在输入法里按回车是“确认选词”，不是“提交”。处理回车提交时，也要先判断 `event.isComposing`。
+
+## 鼠标、触摸和指针
+
+### mouseenter 和 mouseover
+
+| 事件 | 冒泡 | 移进子元素时 |
+| --- | --- | --- |
+| `mouseover`、`mouseout` | 会 | 父元素会收到 `mouseout`，接着又收到子元素冒泡上来的 `mouseover` |
+| `mouseenter`、`mouseleave` | 不会 | 不会重复触发，只在真正进出这个元素时触发一次 |
+
+做悬停效果用 `mouseenter`、`mouseleave`；要用事件委托处理一个列表里每一项的悬停，就只能用会冒泡的 `mouseover`、`mouseout`。
+
+### 指针事件统一鼠标和触摸
+
+以前要分别处理 `mouse*` 和 `touch*` 两套事件。指针事件（`pointer*`）把鼠标、手指、触控笔统一了起来，`event.pointerType` 能区分是哪一种。写拖拽时用它最省事：
+
+```js
+handle.addEventListener("pointerdown", (event) => {
+  handle.setPointerCapture(event.pointerId) // 之后的移动事件都发给 handle，鼠标移出去也不会丢
+  const startX = event.clientX - handle.offsetLeft
+
+  const onMove = (e) => {
+    handle.style.left = `${e.clientX - startX}px`
+  }
+  const onUp = () => {
+    handle.removeEventListener("pointermove", onMove)
+    handle.removeEventListener("pointerup", onUp)
+  }
+  handle.addEventListener("pointermove", onMove)
+  handle.addEventListener("pointerup", onUp)
+})
+```
+
+在触摸屏上，浏览器默认会把手指的拖动当成滚动页面，拖拽的元素要在 CSS 里加上 `touch-action: none`，否则 `pointermove` 很快就会被取消。
+
+### 一次点击触发的事件顺序
+
+```text
+pointerdown → mousedown → （获得焦点）focus → pointerup → mouseup → click
+```
+
+想在元素获得焦点之前做点什么（比如点击下拉选项时不让输入框失去焦点），就在 `mousedown` 或 `pointerdown` 里调用 `preventDefault`。手机上的点击还会在最后补发这些鼠标事件。
+
+## 焦点
+
+- `focus` 和 `blur` **不冒泡**；`focusin` 和 `focusout` 会冒泡，用事件委托处理表单里所有输入框的焦点时，用后面这一对
+- `document.activeElement` 是当前获得焦点的元素
+- `el.focus({ preventScroll: true })` 让元素获得焦点但不滚动页面
+- 弹窗打开时把焦点移进去，关闭时还给原来的元素，键盘用户和读屏软件才能正常使用
+
+## 哪些事件不冒泡
+
+除了 `focus`、`blur`、`mouseenter`、`mouseleave`，还有：
+
+- 元素上的 `scroll`（但页面的 `scroll` 能在 `window` 上监听）
+- `load`、`error`（图片、脚本的加载事件）
+- 媒体元素的事件：`play`、`pause`、`ended` 等
+
+这些事件没法在冒泡阶段委托，但**捕获阶段**仍然会经过祖先元素，所以可以用 `capture: true` 在父元素上统一监听：
+
+```js
+// 统一处理页面上所有图片的加载失败
+document.addEventListener(
+  "error",
+  (event) => {
+    if (event.target.tagName === "IMG") event.target.src = "/placeholder.png"
+  },
+  true // 在捕获阶段监听
+)
+```
+
+## 自定义事件和事件总线
+
+### CustomEvent
+
+```js
+el.addEventListener("saved", (e) => console.log(e.detail))
+
+el.dispatchEvent(
+  new CustomEvent("saved", {
+    detail: { id: 1 }, // 附带的数据
+    bubbles: true,     // 默认不冒泡，需要让父元素也能收到就打开
+  })
+)
+```
+
+`dispatchEvent` 是**同步**的：它返回时，所有监听函数都已经执行完了。
+
+### 用 EventTarget 做事件总线
+
+不只是 DOM 元素，任何对象都可以继承 `EventTarget`，拥有 `addEventListener`、`dispatchEvent` 的能力，用来在模块之间传递消息：
+
+```js filename="lib/emitter.js"
+export class Emitter extends EventTarget {
+  emit(type, detail) {
+    this.dispatchEvent(new CustomEvent(type, { detail }))
+  }
+
+  on(type, listener) {
+    const handler = (event) => listener(event.detail)
+    this.addEventListener(type, handler)
+    return () => this.removeEventListener(type, handler) // 返回取消订阅的函数
+  }
+}
+
+export const bus = new Emitter()
+```
+
+```js
+const off = bus.on("login", (user) => console.log("欢迎", user.name))
+bus.emit("login", { name: "小明" })
+off()
+```
+
+浏览器和 Node.js 都内置了 `EventTarget`，不需要自己写发布订阅。手写一个发布订阅的思路见 [手写常用工具函数](/docs/javascript/handwritten-utils)。
+
+### 用代码触发事件
+
+```js
+button.click() // 模拟一次点击，会触发 click 监听
+input.dispatchEvent(new Event("input", { bubbles: true })) // 手动改了 value 之后，通知监听者
+```
+
+用代码触发的事件 `isTrusted` 是 `false`。有些操作浏览器要求必须由**真实的用户操作**触发，比如打开新窗口、进入全屏、复制到剪贴板、播放有声音的视频，用代码模拟的点击做不到。
+
 ## 常见问题
 
 ### 监听重复添加
@@ -126,12 +322,9 @@ list.addEventListener("click", (event) => {
 
 `touchmove`、`wheel` 的监听如果可能调用 `preventDefault`，浏览器必须等它执行完才能滚动。不需要阻止滚动时加上 `passive: true`。
 
-### 自定义事件
+### 事件委托时为什么拿不到 focus 事件
 
-```js
-el.addEventListener("saved", (e) => console.log(e.detail))
-el.dispatchEvent(new CustomEvent("saved", { detail: { id: 1 } }))
-```
+`focus` 和 `blur` 不冒泡，在父元素上监听收不到。改用会冒泡的 `focusin`、`focusout`，或者在捕获阶段监听。
 
 ## 小结
 
@@ -140,3 +333,7 @@ el.dispatchEvent(new CustomEvent("saved", { detail: { id: 1 } }))
 - `target` 是被点的元素，`currentTarget` 是绑定监听的元素
 - `preventDefault` 阻止默认行为，`stopPropagation` 阻止传播
 - 列表、动态内容用事件委托，配合 `closest` 找目标
+- 快捷键看 `key`，按物理位置看 `code`；用输入法时先判断 `isComposing`，或者等 `compositionend`
+- 鼠标和触摸统一用指针事件，拖拽用 `setPointerCapture`，触摸屏上加 `touch-action: none`
+- `focus`、`blur`、`mouseenter` 等不冒泡，委托时用 `focusin`、`focusout` 或捕获阶段
+- 任何对象都能继承 `EventTarget` 做事件总线；`dispatchEvent` 是同步的，代码触发的事件 `isTrusted` 为 `false`

@@ -107,6 +107,144 @@ ESM 的依赖在编译时就确定了，所以打包工具能做 Tree Shaking，
 
 这个项目的 `scripts/build-search-index.mjs` 用 `.mjs` 后缀，就是为了直接用 `import`。
 
+## 模块的几个特点
+
+### 只执行一次
+
+同一个模块无论被导入多少次，都只会执行一次，所有导入方拿到的是同一份导出。所以一个模块本身就是天然的单例：
+
+```js filename="lib/store.js"
+console.log("store 初始化") // 整个应用里只打印一次
+export const store = { user: null }
+```
+
+```js
+import { store } from "./lib/store.js"   // a.js
+import { store } from "./lib/store.js"   // b.js：和 a.js 拿到的是同一个对象
+```
+
+但“同一个模块”是按**解析后的地址**判断的：浏览器里 `./store.js` 和 `./store.js?v=2` 是两个不同的模块，会各执行一次，各有一份状态。打包后同一个包被打进了两份（比如两个依赖分别带了不同版本的 React），也会出现两个“单例”，导致很难排查的问题。
+
+### 导入的是只读的实时绑定
+
+导入的变量不能重新赋值，但导出方修改了它，导入方能看到最新的值：
+
+```js filename="counter.js"
+export let count = 0
+export const increase = () => count++
+```
+
+```js
+import { count, increase } from "./counter.js"
+
+increase()
+console.log(count) // 1：看到的是最新的值
+count = 10         // TypeError：导入的绑定是只读的
+```
+
+只读的只是这个绑定；导入的如果是一个对象，修改它的属性是可以的，所有导入方都会看到。CommonJS 的 `require` 拿到的则是导出那一刻的值的拷贝。细节见 [ES Module 的加载过程](/docs/javascript/module-loading)。
+
+### 导入会被提升
+
+`import` 语句无论写在文件的什么位置，都会在模块里的其他代码执行**之前**完成。所以不能“先执行一段代码，再根据结果决定导入什么”，那要用动态导入。
+
+## 导入 JSON 和其他资源
+
+### import attributes
+
+浏览器和 Node.js 都能直接导入 JSON，但要用 `with` 声明类型：
+
+```js
+import config from "./config.json" with { type: "json" }
+```
+
+声明类型是出于安全考虑：服务器返回的如果是 JS 而不是 JSON，浏览器会拒绝执行，而不是把它当脚本运行。CSS 模块也是同样的写法，`type` 改成 `"css"`，目前主要是 Chromium 内核的浏览器支持。
+
+### 打包工具里的导入
+
+在 Vite、webpack 这些打包工具里，可以导入的东西多得多：`import "./style.css"`、`import logo from "./logo.svg"`、`import Worker from "./worker.js?worker"`。这些都是**打包工具的约定**，不是 JS 的标准，换一个工具写法可能不一样，直接在浏览器里运行也不行。
+
+## import.meta
+
+`import.meta` 是一个对象，存着当前模块的信息：
+
+```js
+import.meta.url // 当前模块文件的完整地址，比如 "file:///project/src/utils.js"
+
+new URL("./data.json", import.meta.url) // 相对于当前模块定位另一个文件
+import.meta.resolve("lodash-es")       // 按模块解析规则，得到一个模块的地址
+```
+
+- Node.js 的 ES Module 里没有 `__dirname`、`__filename`，用 `import.meta.dirname`、`import.meta.filename`（较新的版本），或者从 `import.meta.url` 转换
+- Vite 在上面加了 `import.meta.env`（环境变量）、`import.meta.glob`（批量导入一个目录里的文件），这同样是打包工具的扩展
+
+更多见 [ES Module 的加载过程](/docs/javascript/module-loading)。
+
+## 动态导入的细节
+
+### 路径要让打包工具能分析
+
+`import()` 的参数可以是变量，但打包工具需要在**打包时**知道可能会加载哪些文件，才能把它们拆成单独的文件：
+
+```js
+// 打包工具能分析：会把 ./locales/ 下的所有 .js 文件都准备好
+const messages = await import(`./locales/${lang}.js`)
+
+// 打包工具分析不了：完全不知道会是什么，通常无法正常打包
+const mod = await import(somePath)
+```
+
+写成“固定的目录 + 变量 + 固定的后缀”，打包工具就能按这个模式找到所有可能的文件。
+
+### 拿到的是模块命名空间
+
+`import()` 得到的是整个模块的命名空间对象，默认导出在它的 `default` 属性上：
+
+```js
+const { default: dayjs, isDayjs } = await import("dayjs")
+```
+
+React 的 `lazy` 要求模块有默认导出，原因就在这里：它会去取 `default`。
+
+### 加载失败
+
+动态导入的文件是单独请求的，网络不好时可能失败。还有一种常见的情况：用户打开页面后，网站发布了新版本，旧的代码文件被删掉了，用户再切换页面时，旧页面要加载的文件已经不存在了。要捕获加载失败，提示用户刷新，或者自动刷新一次：
+
+```js
+try {
+  const { default: Page } = await import("./pages/report.js")
+  render(Page)
+} catch (error) {
+  // 新版本上线后旧文件不存在了，刷新页面拿到新版本的入口
+  if (!sessionStorage.getItem("reloaded")) {
+    sessionStorage.setItem("reloaded", "1")
+    location.reload()
+  } else {
+    showError("页面加载失败，请稍后再试")
+  }
+}
+```
+
+部署时保留上一个版本的文件一段时间，也能减少这种情况。
+
+## 入口文件的代价
+
+用一个 `index.js` 把一个目录里的所有导出都转发出去（常叫“桶文件”），导入时很方便：`import { Button, Modal } from "@/components"`。但它有几个代价：
+
+- 开发时导入一个组件，开发服务器要处理桶文件里转发的**所有**模块，项目大了启动和热更新都会变慢
+- 打包时能不能把没用到的删掉，取决于这些模块有没有副作用，以及 `package.json` 里的 `sideEffects` 配置，见 [ES Module 的加载过程](/docs/javascript/module-loading)
+- 很容易出现循环依赖：组件 A 从 `@/components` 导入组件 B，而 `@/components` 又导入了 A
+
+组件库对外提供一个入口是合理的；项目内部的代码，直接从具体的文件导入更好。
+
+## 和 CommonJS 互相导入
+
+很多 npm 包还是 CommonJS 写的，两者混用时：
+
+- **ES Module 导入 CommonJS**：可以。`module.exports` 整体会作为默认导出；命名导入能不能用，取决于 Node.js 能不能静态分析出导出的名字，不行的话就 `import pkg from "pkg"` 再解构
+- **CommonJS 导入 ES Module**：以前只能用 `await import()`；较新版本的 Node.js 开始支持直接 `require` 不包含顶层 `await` 的 ES Module，具体以所用版本的文档为准
+- 一个包同时提供两种格式，靠的是 `package.json` 的 `exports` 字段，分别指定 `import` 和 `require` 时加载哪个文件
+
 ## 常见问题
 
 ### 默认导出还是命名导出
@@ -116,6 +254,10 @@ ESM 的依赖在编译时就确定了，所以打包工具能做 Tree Shaking，
 ### 浏览器里直接用模块
 
 在 HTML 里写 `<script type="module" src="main.js">`。模块脚本默认延迟执行，相当于加了 `defer`，而且要通过服务器访问，直接双击打开 HTML 文件会报跨域错误。
+
+### 导入路径要不要写扩展名
+
+浏览器和 Node.js 的 ES Module 都要求写完整的路径，包括 `.js` 扩展名，`./utils` 是找不到 `./utils.js` 的。Vite、webpack 这些打包工具和 TypeScript 的某些配置允许省略，但那是工具帮你补上的。写给浏览器或 Node.js 直接运行的代码，扩展名不要省。
 
 ### 循环依赖
 
@@ -128,3 +270,9 @@ A 导入 B、B 又导入 A 时，其中一方拿到的值可能还没初始化�
 - `import()` 动态导入，按需加载
 - ESM 编译时分析、实时绑定；CommonJS 运行时加载、拷贝值
 - 新项目一律用 ESM
+- 同一个模块只执行一次，是天然的单例；地址不同就是不同的模块
+- 导入的是只读的实时绑定，`import` 会被提升
+- JSON 用 `with { type: "json" }` 导入；导入 CSS、图片是打包工具的约定
+- `import.meta.url` 是当前模块的地址，Node.js 的 ESM 里用它代替 `__dirname`
+- 动态导入的路径要让打包工具能分析，拿到的是命名空间对象，要处理加载失败
+- 项目内部少用桶文件，直接从具体的文件导入

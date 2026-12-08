@@ -60,33 +60,133 @@ Object.hasOwn(p, "sayHi") // false：在原型上
 "sayHi" in p // true：in 会查整条原型链
 ```
 
-## 继承
+## 原型链的全貌
 
-在 `class` 出现之前，继承要手动连接原型链：
+函数也是对象，所以它们自己也有原型。把常见的几个对象画在一起：
+
+```text
+p ──→ Person.prototype ──→ Object.prototype ──→ null
+                                 ↑
+Person ──→ Function.prototype ───┘
+Object ──→ Function.prototype
+Function ──→ Function.prototype   （Function 自己也是一个函数）
+```
+
+- 所有普通对象的原型链最终都到 `Object.prototype`，再往上是 `null`
+- 所有函数（包括 `Object`、`Function` 本身）的原型都是 `Function.prototype`，它的原型又是 `Object.prototype`
+
+所以会出现这样看起来很绕的结果：
+
+```js
+Object instanceof Function // true：Object 是一个函数
+Function instanceof Object // true：函数也是对象
+Object.getPrototypeOf(Function) === Function.prototype // true
+```
+
+`instanceof` 的判断就是沿着左边的原型链往上找，看能不能找到右边的 `prototype`，手写实现见 [手写基础函数](/docs/javascript/handwritten-basics)。
+
+## ES5 的几种继承
+
+在 `class` 出现之前，继承要手动连接原型链，有好几种写法。它们是一步步改进出来的，面试也经常问。下面都用这个父类：
 
 ```js
 function Animal(name) {
   this.name = name
+  this.tags = [] // 引用类型的属性，用来看出问题
 }
 Animal.prototype.eat = function () {
   return `${this.name} 在吃东西`
 }
+```
 
+### 原型链继承
+
+```js
+function Dog() {}
+Dog.prototype = new Animal("共享的名字")
+
+const a = new Dog()
+const b = new Dog()
+a.tags.push("黑色")
+b.tags // ["黑色"]：所有实例共用原型上的同一个数组
+```
+
+问题：父类的实例属性跑到了原型上，被所有子类实例**共享**；创建子类实例时也没法给父类传参数。
+
+### 构造函数继承
+
+```js
 function Dog(name) {
-  Animal.call(this, name) // 继承属性
+  Animal.call(this, name) // 在子类的 this 上执行一遍父类的构造函数
 }
-Dog.prototype = Object.create(Animal.prototype) // 继承方法
+
+const d = new Dog("旺财")
+d.tags // []：每个实例有自己的属性
+d.eat  // undefined：拿不到父类原型上的方法
+```
+
+解决了共享和传参的问题，但只继承了属性，没有继承原型上的方法。
+
+### 组合继承
+
+把上面两种合起来：
+
+```js
+function Dog(name) {
+  Animal.call(this, name) // 第一次调用父类构造函数：继承属性
+}
+Dog.prototype = new Animal() // 第二次调用父类构造函数：继承方法
 Dog.prototype.constructor = Dog
+```
+
+功能上没有问题了，但父类的构造函数被调用了**两次**，`Dog.prototype` 上还多了一份没用的 `name` 和 `tags`。
+
+### 原型式继承和寄生式继承
+
+- **原型式继承**：不要构造函数，直接以一个对象为原型创建新对象，就是 `Object.create(obj)`
+- **寄生式继承**：在原型式继承的基础上，再给新对象加上一些方法后返回
+
+```js
+function createDog(animal) {
+  const dog = Object.create(animal) // 原型式
+  dog.bark = () => "汪"            // 寄生式：增强这个对象
+  return dog
+}
+```
+
+它们本身用得不多，但给最后一种写法提供了思路：**不调用父类构造函数，也能拿到一个以父类原型为原型的对象**。
+
+### 寄生组合继承
+
+```js
+function Dog(name) {
+  Animal.call(this, name) // 只在这里调用一次父类构造函数
+}
+
+// 不再 new Animal()，而是直接以 Animal.prototype 为原型创建一个对象
+Dog.prototype = Object.create(Animal.prototype, {
+  constructor: { value: Dog, writable: true, configurable: true }, // 不可枚举，和原生的一样
+})
 Dog.prototype.bark = function () {
   return "汪"
 }
 
 const d = new Dog("旺财")
-d.eat() // "旺财 在吃东西"
-d.bark() // "汪"
+d.eat()            // "旺财 在吃东西"
+d instanceof Animal // true
+d.constructor === Dog // true
 ```
 
-能看懂就行，现在都用 `class` 来写。
+父类构造函数只调用一次，原型上也没有多余的属性，是 ES5 里最理想的写法。`class` 的 `extends` 做的就是这件事，另外还会让 `Object.getPrototypeOf(Dog) === Animal`，这样子类也能继承父类的**静态**方法。
+
+### 几种写法对比
+
+| 写法 | 继承属性 | 继承方法 | 引用属性被共享 | 父类构造函数调用次数 |
+| --- | --- | --- | --- | --- |
+| 原型链继承 | 放在原型上 | 能 | 是 | 1，但不能传参 |
+| 构造函数继承 | 能 | 不能 | 否 | 1 |
+| 组合继承 | 能 | 能 | 否 | 2 |
+| 寄生组合继承 | 能 | 能 | 否 | 1 |
 
 ## class
 
@@ -162,6 +262,72 @@ c.#step // SyntaxError：外部不能访问私有字段
 Counter.instances // 1
 ```
 
+### 静态初始化块
+
+需要用比较复杂的逻辑初始化静态字段时，用 `static` 块，它在类定义完成时执行一次，里面能访问私有字段：
+
+```js
+class Config {
+  static defaults
+
+  static {
+    const lang = navigator.language.startsWith("zh") ? "zh" : "en"
+    Config.defaults = Object.freeze({ lang, pageSize: 20 })
+  }
+}
+```
+
+### 继承内置的类
+
+`class` 可以继承 `Array`、`Error`、`Map` 这些内置的类，这是 ES5 的写法做不到的：
+
+```js
+class Stack extends Array {
+  peek() {
+    return this.at(-1)
+  }
+}
+
+const stack = Stack.from([1, 2, 3])
+stack.peek()                        // 3
+stack.map((n) => n * 2) instanceof Stack // true：数组方法返回的也是 Stack
+```
+
+最常见的用法是自定义错误类型，见 [错误处理](/docs/javascript/error-handling)。
+
+### Mixin：组合多个能力
+
+JS 只能单继承，一个类只能 `extends` 一个父类。想给类加上几种互不相关的能力，可以用返回类的函数：
+
+```js
+const Serializable = (Base) =>
+  class extends Base {
+    toJSON() {
+      return { ...this }
+    }
+  }
+
+const Comparable = (Base) =>
+  class extends Base {
+    equals(other) {
+      return JSON.stringify(this) === JSON.stringify(other)
+    }
+  }
+
+class Point {
+  constructor(x, y) {
+    this.x = x
+    this.y = y
+  }
+}
+
+class SmartPoint extends Comparable(Serializable(Point)) {}
+
+new SmartPoint(1, 2).equals(new SmartPoint(1, 2)) // true
+```
+
+每个 Mixin 都在原型链上插入一层。能力很多时原型链会很长，也不容易看出一个方法来自哪里。很多时候，把功能写成普通的函数、或者把另一个对象作为属性组合进来，比继承更简单。
+
 ### class 和构造函数的区别
 
 - `class` 必须用 `new` 调用，直接调用会报错
@@ -188,5 +354,8 @@ Counter.instances // 1
 - 读属性时自己没有就去原型上找，一直找到 `null`，这就是原型链
 - 用 `new` 创建的对象，原型指向构造函数的 `prototype`
 - `class` 是原型的语法糖，用 `extends` 继承，`super` 调用父类
+- 所有函数的原型都是 `Function.prototype`，所以 `Object instanceof Function` 和 `Function instanceof Object` 都是 `true`
+- ES5 的继承从原型链继承、构造函数继承、组合继承一路改进到寄生组合继承：只调用一次父类构造函数，用 `Object.create` 连接原型，这也是 `extends` 做的事
+- `class` 能继承 `Array`、`Error` 等内置类；需要组合多种能力时可以用 Mixin，但组合往往比继承更简单
 - 私有字段用 `#` 开头，静态成员用 `static`
 - 判断自有属性用 `Object.hasOwn`

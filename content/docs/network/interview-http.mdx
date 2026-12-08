@@ -225,3 +225,81 @@ Charles 这类工具作为中间人，要求你在设备上安装并信任它的
 防中间人攻击：使用 HTTPS 并且不忽略证书错误；用 HSTS 防止被降级成 HTTP，加入预加载列表连第一次访问都受保护；不要安装来历不明的根证书。App 可以用证书固定只信任自己内置的证书。
 
 </Question>
+
+## WebSocket
+
+<Question title="WebSocket 的握手过程是怎样的？" hot>
+
+1. 客户端发一个 HTTP/1.1 的 `GET` 请求，带上 `Upgrade: websocket`、`Connection: Upgrade`、随机的 `Sec-WebSocket-Key` 和 `Sec-WebSocket-Version: 13`
+2. 服务器同意后返回 `101 Switching Protocols`，带上 `Sec-WebSocket-Accept`：把 Key 和一个固定的字符串拼起来，做 SHA-1 再 Base64
+3. 之后这条 TCP 连接上传的就是 WebSocket 的帧，双方都可以随时发送
+
+`Sec-WebSocket-Accept` 不是为了安全，只是确认对方真的支持 WebSocket，而不是普通的 HTTP 服务器或缓存。握手失败时浏览器不会把状态码告诉页面，只能收到 `1006` 的关闭事件。详见 [WebSocket 协议](/docs/network/websocket)。
+
+</Question>
+
+<Question title="为什么客户端发给服务器的帧要加掩码？">
+
+协议规定客户端发出的每一帧都要用 4 字节的随机掩码和数据做异或，服务器发出的帧不加掩码。
+
+掩码和数据放在同一帧里，所以它不是加密。它防的是针对中间代理的缓存投毒：有些老旧的透明代理不理解 WebSocket，会把连接上的字节当作 HTTP 解析。如果网页能完全控制发出去的字节，就能伪造 HTTP 请求和响应，让代理缓存恶意内容。随机掩码让网页没法控制线路上实际出现的字节。加密要靠 `wss://`。
+
+</Question>
+
+<Question title="WebSocket 受跨域限制吗？有什么安全问题？" hot>
+
+不受同源策略和 CORS 限制，任何网站都能向你的服务器发起 WebSocket 连接，浏览器还会自动带上你网站的 Cookie。只靠 Cookie 鉴权的话，恶意网站就能以用户身份建立连接并读到数据，这叫跨站 WebSocket 劫持。
+
+防御：服务器在握手时校验 `Origin` 头；Cookie 设置 `SameSite`；连接建立后再用短期 token 验证身份；限制消息的大小和频率。
+
+</Question>
+
+<Question title="WebSocket 连接为什么过一会儿就断开？怎么处理？">
+
+中间的 Nginx（`proxy_read_timeout` 默认 60 秒）、负载均衡、NAT 设备都有空闲超时，一段时间没有数据就会断开连接。另外，服务器重启、网络切换也会断开。
+
+处理办法：
+
+- 定时发心跳，间隔比链路上最短的空闲超时还短，一般 20 到 30 秒。浏览器不能发协议层的 Ping，只能在应用层发消息
+- 断开后自动重连，间隔指数增长并加随机延迟，避免所有客户端同时重连
+- 重连后告诉服务器最后收到的消息，补回漏掉的部分
+
+代码见 [实时通信](/docs/javascript/realtime)。
+
+</Question>
+
+## 接口设计
+
+<Question title="REST、GraphQL 和 gRPC 有什么区别？分别适合什么场景？" hot>
+
+- **REST**：URL 表示资源，HTTP 方法表示操作，能直接利用 HTTP 缓存、幂等和状态码，简单通用。问题是获取过多、获取不足和请求瀑布
+- **GraphQL**：一个地址，客户端写查询声明要哪些字段和关联数据，一个请求拿到页面需要的全部数据。代价是 HTTP 缓存基本失效、状态码不再表示结果、服务端要处理 N+1 和查询复杂度
+- **gRPC**：用 `.proto` 定义接口，Protocol Buffers 二进制编码、基于 HTTP/2，支持流式调用和截止时间，性能好、类型严格。浏览器不能直接调用，要用 gRPC-Web 等方案
+
+常见的组合：服务之间用 gRPC，对外用 REST，数据关系复杂、多端需求不同时在前面加 GraphQL 或 BFF。详见 [REST、RPC 和 GraphQL](/docs/network/api-styles)。
+
+</Question>
+
+<Question title="偏移分页和游标分页有什么区别？">
+
+- **偏移分页**（`offset=40&limit=20`）：能跳到任意一页；但翻页期间有新数据插入，会出现重复或漏掉的条目；越往后数据库越慢，因为要先跳过前面的 N 条
+- **游标分页**（`cursor=……&limit=20`）：游标记录上一页最后一条的排序字段，按索引直接定位，性能稳定，不受新数据影响；但不能跳页
+
+信息流、无限滚动、聊天记录用游标分页，后台表格用偏移分页。排序字段要加上唯一的 `id` 兜底。
+
+</Question>
+
+<Question title="GraphQL 的 N+1 问题是什么？怎么解决？">
+
+查询一个列表和每一项的关联数据时，服务端先查一次列表，再为每一项各查一次关联数据，一共 1 + N 次查询。
+
+解决办法是 DataLoader：把同一轮事件循环里所有“按 ID 查询”的请求收集起来，在微任务里合并成一次批量查询（`WHERE id IN (……)`），同一个请求里相同的 ID 只查一次。loader 要每个请求新建一个，缓存不能跨用户共享。
+
+</Question>
+
+<Question title="网络超时后重试，怎么避免重复下单？">
+
+GET、PUT、DELETE 是幂等的，可以放心重试；POST 不是。给每个操作生成一个唯一的幂等键（比如 `crypto.randomUUID()`），放在 `Idempotency-Key` 请求头里，重试时用同一个键；服务端记住处理过的键，重复的请求直接返回第一次的结果。支付接口普遍这样设计。
+
+</Question>
+

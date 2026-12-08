@@ -1,0 +1,229 @@
+在带权图里，从一个点到另一个点，怎么走总代价最小？地图导航、网络路由、游戏寻路都是这个问题。不同的情况用不同的算法：边没有权重用 BFS，权重非负用 Dijkstra，有负权用 Bellman-Ford，要所有点之间的距离用 Floyd。最后再讲最小生成树：用最少的总代价把所有点连起来。
+
+## 选哪个算法
+
+| 情况 | 算法 | 复杂度 |
+| --- | --- | --- |
+| 无权图（或者权重都一样） | BFS | O(V + E) |
+| 权重非负 | Dijkstra | 用堆时 O((V + E) log V) |
+| 有负权的边 | Bellman-Ford | O(V × E) |
+| 所有点之间的最短距离 | Floyd-Warshall | O(V³) |
+| 有方向感的寻路（地图、游戏） | A* | 取决于估价函数 |
+
+V 是节点数，E 是边数。无权图的 BFS 见 [图的表示和遍历](/docs/algorithms/graph)。
+
+下面的图用邻接表表示，`graph[u]` 是一个 `[v, weight]` 的列表：
+
+```js
+function buildWeightedGraph(n, edges, directed = true) {
+  const graph = Array.from({ length: n }, () => [])
+  for (const [u, v, w] of edges) {
+    graph[u].push([v, w])
+    if (!directed) graph[v].push([u, w])
+  }
+  return graph
+}
+```
+
+## Dijkstra
+
+### 思路
+
+维护每个点到起点的“当前已知最短距离”。每次从还没确定的点里，选出距离最小的那个，它的距离就**确定**了（因为权重非负，绕别的路只会更远）；然后用它去更新邻居的距离（这一步叫松弛）。
+
+### 实现
+
+“每次取出距离最小的点”正好用小顶堆，见 [堆和优先队列](/docs/algorithms/heap)：
+
+```js
+import { MinHeap } from "./min-heap.js"
+
+function dijkstra(graph, source) {
+  const dist = new Array(graph.length).fill(Infinity)
+  const prev = new Array(graph.length).fill(-1) // 记录最短路径上的前一个点
+  dist[source] = 0
+  const heap = new MinHeap((a, b) => a[0] - b[0]) // 存 [距离, 节点]
+  heap.push([0, source])
+
+  while (heap.size > 0) {
+    const [d, u] = heap.pop()
+    if (d > dist[u]) continue // 这是一条过时的记录，已经有更短的了
+    for (const [v, w] of graph[u]) {
+      if (d + w < dist[v]) {
+        dist[v] = d + w
+        prev[v] = u
+        heap.push([dist[v], v])
+      }
+    }
+  }
+  return { dist, prev }
+}
+
+// 从 prev 倒着往回走，还原出路径
+function buildPath(prev, target) {
+  const path = []
+  for (let node = target; node !== -1; node = prev[node]) path.push(node)
+  return path.reverse()
+}
+```
+
+```js
+const graph = buildWeightedGraph(5, [
+  [0, 1, 4],
+  [0, 2, 1],
+  [2, 1, 2],
+  [1, 3, 1],
+  [2, 3, 5],
+  [3, 4, 3],
+])
+
+const { dist, prev } = dijkstra(graph, 0)
+dist // [0, 3, 1, 4, 7]
+buildPath(prev, 4) // [0, 2, 1, 3, 4]
+```
+
+同一个点可能被多次放进堆里（每次距离变短都放一次），取出时如果比已知的距离大，说明是过时的，直接跳过。这比实现“修改堆里元素的值”简单得多。
+
+### 为什么不能有负权
+
+Dijkstra 假设“距离最小的点不可能再通过别的路变得更短”。有负权时，绕一段路可能反而更短，已经确定的距离就不对了。
+
+## Bellman-Ford
+
+对所有的边反复做松弛，一共做 V - 1 轮：最短路径最多经过 V - 1 条边，每一轮至少能确定多一条边：
+
+```js
+function bellmanFord(n, edges, source) {
+  const dist = new Array(n).fill(Infinity)
+  dist[source] = 0
+  for (let round = 0; round < n - 1; round++) {
+    let changed = false
+    for (const [u, v, w] of edges) {
+      if (dist[u] + w < dist[v]) {
+        dist[v] = dist[u] + w
+        changed = true
+      }
+    }
+    if (!changed) break // 这一轮没有任何更新，提前结束
+  }
+  // 再做一轮，还能变短，说明有负权环：绕着它转一圈就更短，不存在最短路径
+  for (const [u, v, w] of edges) {
+    if (dist[u] + w < dist[v]) throw new Error("存在负权环")
+  }
+  return dist
+}
+```
+
+它比 Dijkstra 慢，但能处理负权，还能检测负权环。“最多经过 k 条边的最短路径”（比如最多中转 k 次的最便宜机票）也是用它，只做 k 轮。
+
+## Floyd-Warshall
+
+求**所有点对**之间的最短距离。依次让每个点 k 作为“中转站”，看看经过它能不能让 i 到 j 更短：
+
+```js
+function floydWarshall(n, edges) {
+  const dist = Array.from({ length: n }, (_, i) =>
+    Array.from({ length: n }, (_, j) => (i === j ? 0 : Infinity)),
+  )
+  for (const [u, v, w] of edges) dist[u][v] = Math.min(dist[u][v], w)
+
+  for (let k = 0; k < n; k++) {
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        if (dist[i][k] + dist[k][j] < dist[i][j]) dist[i][j] = dist[i][k] + dist[k][j]
+      }
+    }
+  }
+  return dist
+}
+```
+
+三重循环，O(V³)，只适合节点比较少（几百个以内）的图。它本质上是动态规划：`dist[i][j]` 表示只允许经过前 k 个点做中转时的最短距离，见 [动态规划](/docs/algorithms/dynamic-programming)。
+
+## A*
+
+Dijkstra 会向四面八方均匀地扩展，在地图上找路时浪费了很多时间去搜索和目标方向相反的区域。A* 在选择下一个点时，除了“已经走过的距离”，还加上一个“到终点的估计距离”：
+
+```text
+优先级 = 起点到这个点的实际距离 + 这个点到终点的估计距离
+```
+
+- 在网格上，估计距离常用曼哈顿距离（只能上下左右走时）或直线距离
+- 估计值不能超过真实的距离，这样 A* 找到的就一定是最短路径
+- 估计值为 0 时，A* 就退化成了 Dijkstra
+
+游戏里的角色寻路、地图上的路线规划都会用 A* 或它的变体。
+
+## 最小生成树
+
+### 问题
+
+一个带权的无向连通图，选出一部分边，把所有的点都连起来（形成一棵树），并且边的总权重最小。比如：在几个城市之间铺设光缆，怎样铺总长度最短。
+
+### Kruskal
+
+把所有边按权重从小到大排序，依次考虑每条边：如果它连接的两个点还不连通，就选它；如果已经连通了，选它会形成环，跳过。判断“是否已经连通”用并查集：
+
+```js
+import { UnionFind } from "./union-find.js"
+
+function kruskal(n, edges) {
+  const sorted = [...edges].sort((a, b) => a[2] - b[2])
+  const uf = new UnionFind(n)
+  const chosen = []
+  let total = 0
+  for (const [u, v, w] of sorted) {
+    if (uf.union(u, v)) {
+      // 原来不连通，合并成功
+      chosen.push([u, v, w])
+      total += w
+      if (chosen.length === n - 1) break // n 个点的树正好有 n-1 条边
+    }
+  }
+  return chosen.length === n - 1 ? { total, edges: chosen } : null // 图不连通
+}
+
+kruskal(4, [
+  [0, 1, 1],
+  [1, 2, 2],
+  [0, 2, 3],
+  [2, 3, 4],
+  [1, 3, 5],
+]) // { total: 7, edges: [[0,1,1], [1,2,2], [2,3,4]] }
+```
+
+复杂度主要是排序，O(E log E)。并查集的实现见 [并查集](/docs/algorithms/union-find)。
+
+### Prim
+
+从任意一个点开始，每次从“已选的点”连出去的边里，选一条最短的、通向新点的边，把新点加进来。用堆维护候选的边，思路和 Dijkstra 很像。
+
+| 对比项 | Kruskal | Prim |
+| --- | --- | --- |
+| 思路 | 按边从小到大选，用并查集判断是否成环 | 从一个点出发，逐步扩展 |
+| 适合 | 稀疏图（边少） | 稠密图（边多） |
+
+两者都是贪心算法，见 [贪心](/docs/algorithms/greedy)。
+
+## 常见问题
+
+### 网格里每个格子的代价不同怎么办
+
+把每个格子看成节点，走进一个格子的代价就是边的权重，用 Dijkstra。代价只有 0 和 1 两种时，可以用双端队列做“0-1 BFS”：代价为 0 的放到队头，为 1 的放到队尾，比 Dijkstra 更快。
+
+### 实际的地图导航用的是这些算法吗
+
+基本思想是一样的，但真实的路网有几千万个节点，还会预先计算大量的辅助信息（比如把路网分层、预先算好重要节点之间的距离），查询时才能在毫秒级给出结果。
+
+### 网络里的路由用的是这些算法吗
+
+是的。RIP 这类距离向量协议，相当于每台路由器各自执行一部分 Bellman-Ford，只和邻居交换距离；OSPF 这类链路状态协议，每台路由器都有完整的拓扑，各自用 Dijkstra 计算到所有网络的最短路径。见 [路由协议：RIP、OSPF 和 BGP](/docs/network/routing-protocols)。
+
+## 小结
+
+- 无权图用 BFS，权重非负用 Dijkstra，有负权用 Bellman-Ford，所有点对用 Floyd
+- Dijkstra 每次用堆取出距离最小的点并松弛邻居；取出过时的记录直接跳过；用 `prev` 还原路径
+- Bellman-Ford 对所有边做 V-1 轮松弛，能检测负权环
+- Floyd 是动态规划，O(V³)，只适合点少的图
+- A* 在 Dijkstra 的基础上加入到终点的估计距离，适合地图寻路
+- 最小生成树：Kruskal 按边排序加并查集，Prim 从一个点逐步扩展，都是贪心

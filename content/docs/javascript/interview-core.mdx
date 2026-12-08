@@ -92,6 +92,27 @@ function foo() {}
 
 </Question>
 
+<Question title="React 里的“闭包陷阱”是什么？怎么解决？" hot>
+
+函数组件每次渲染都重新执行，每次渲染的变量都是新的一份。effect 和回调捕获的是**它们被创建时那次渲染**的变量。比如在依赖为空的 `useEffect` 里开一个定时器，回调里读到的 `count` 永远是第一次渲染时的值：
+
+```js
+useEffect(() => {
+  const id = setInterval(() => setCount(count + 1), 1000) // count 一直是 0
+  return () => clearInterval(id)
+}, [])
+```
+
+解决办法：
+
+- 函数式更新：`setCount((c) => c + 1)`，不依赖闭包里的值
+- 把用到的值写进依赖数组，让 effect 用新的值重新创建
+- 用 `useRef` 保存最新值，回调里读 `ref.current`
+
+详见 [函数和闭包](/docs/javascript/functions-and-closures)。
+
+</Question>
+
 ## this
 
 <Question title="this 的指向是怎么确定的？" hot>
@@ -308,3 +329,33 @@ Babel 分三步：把代码解析成 AST，用插件遍历并修改 AST，再把
 详见 [代码是怎么被编译的](/docs/javascript/compilation)。
 
 </Question>
+
+<Question title="同一个模块被导入多次，会执行几次？导入的值能修改吗？">
+
+只执行一次，所有导入方拿到的是同一份导出，所以模块本身就是单例。但“同一个”是按解析后的地址判断的，地址带了不同的查询参数、或者同一个包被打包了两份，就会变成两个实例。
+
+导入的是只读的实时绑定：不能对导入的变量重新赋值，但导出方修改了它，导入方能看到最新的值；导入的对象，属性是可以修改的。CommonJS 的 `require` 拿到的则是导出那一刻的拷贝。详见 [模块](/docs/javascript/modules)。
+
+</Question>
+
+## 错误处理
+
+<Question title="前端的错误怎么捕获和上报？" hot>
+
+- 同步错误：`window` 的 `error` 事件；Promise 没处理的失败：`unhandledrejection`
+- 资源加载失败：`error` 不冒泡，在捕获阶段监听
+- React 渲染错误：错误边界，事件和异步里的错误要自己 `try` / `catch`
+- 跨域脚本只显示 `Script error.`：给 `script` 加 `crossorigin`，CDN 返回 `Access-Control-Allow-Origin`
+- 线上代码压缩过：上传 source map 到监控平台还原调用栈，不要公开部署
+- 上报：用 `sendBeacon`，去重、采样，带上版本号和页面地址；`JSON.stringify(error)` 是空对象，要手动取出 `name`、`message`、`stack`
+
+详见 [错误处理](/docs/javascript/error-handling)。
+
+</Question>
+
+<Question title="finally 里的 return 会怎样？try 里 return 时 finally 什么时候执行？">
+
+`try` 里有 `return` 时，先计算 `return` 后面的表达式，再执行 `finally`，最后才返回。`finally` 里如果也写了 `return` 或 `throw`，会覆盖前面的返回值，甚至吞掉 `try`、`catch` 里抛出的错误。所以 `finally` 只用来做清理，不要在里面 `return`。
+
+</Question>
+

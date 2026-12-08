@@ -240,6 +240,14 @@ V8 还做了分代回收：新创建的对象放在新生代，用复制的方�
 
 </Question>
 
+<Question title="前端路由切换时，怎么处理快速连续点击导致的数据错乱？">
+
+用户先点了 A，数据还没回来又点了 B，A 的数据晚到就会覆盖 B 的页面。每次导航都新建一个 `AbortController`：新导航开始时 `abort()` 上一个，正在进行的请求被取消；来不及取消的，渲染前检查 `signal.aborted`，作废就丢掉。Navigation API 的 `navigate` 事件自带这样的 `signal`。
+
+另外几个容易忽略的点：重定向要用 `replace`；滚动位置要存进 `history.state`，在内容渲染完之后恢复；导航后更新标题并移动焦点。详见 [前端路由](/docs/javascript/frontend-routing)。
+
+</Question>
+
 <Question title="图片懒加载怎么实现？">
 
 - 最简单：图片加上 `loading="lazy"`，浏览器原生支持

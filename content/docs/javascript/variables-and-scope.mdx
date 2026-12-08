@@ -116,6 +116,100 @@ let y = 1
 
 提升在引擎里到底是怎么发生的，见 [执行上下文和调用栈](/docs/javascript/execution-context)。
 
+## 全局作用域的两层
+
+在最外层声明的变量，看起来都是“全局变量”，其实放在两个不同的地方：
+
+- `var` 和函数声明：成为**全局对象**（浏览器里是 `window`）的属性
+- `let`、`const`、`class`：放在一个单独的全局作用域里，**不是** `window` 的属性
+
+```html
+<script>
+  var a = 1
+  let b = 2
+  console.log(window.a, window.b) // 1 undefined
+</script>
+<script>
+  console.log(b) // 2：同一个页面的普通脚本共享这个全局作用域
+  let b = 3      // SyntaxError：已经声明过了
+</script>
+```
+
+- 同一个页面里的多个普通 `<script>`，共享同一个全局作用域，变量名可能互相冲突
+- `type="module"` 的脚本每个都有自己的模块作用域，顶层声明的变量互不影响，也不会挂到 `window` 上
+- `var` 挂到 `window` 上，还可能覆盖浏览器自带的属性，比如在全局写 `var name = 1`，`window.name` 会被转成字符串 `"1"`
+
+两层的具体结构见 [执行上下文和调用栈](/docs/javascript/execution-context) 里的全局环境记录。
+
+## 块级作用域的细节
+
+### switch 的 case 共用一个块
+
+整个 `switch` 只有一对花括号，所有 `case` 在同一个块里，在两个 `case` 里声明同名的变量会报错：
+
+```js
+switch (action.type) {
+  case "add": {
+    const item = action.payload // 给每个 case 加上花括号，各自成为一个块
+    break
+  }
+  case "remove": {
+    const item = action.payload
+    break
+  }
+}
+```
+
+Redux 的 reducer 里经常遇到这个问题。
+
+### 遮蔽和暂时性死区一起出现
+
+内层声明了和外层同名的变量，会遮蔽外层的。容易踩的坑是：在内层的声明之前访问这个名字，拿到的不是外层的值，而是直接报错：
+
+```js
+const theme = "light"
+
+function render() {
+  console.log(theme) // ReferenceError：访问的是下面那个 theme，它还在暂时性死区里
+  const theme = "dark"
+}
+```
+
+整个块里，`theme` 指的都是内层的那个，和它写在第几行无关。
+
+### 默认参数有自己的作用域
+
+函数的参数按从左到右的顺序初始化，后面的参数可以用前面的，反过来就会碰到暂时性死区：
+
+```js
+function range(start, end = start + 10) {} // 可以
+function wrong(a = b, b = 1) {}            // 调用 wrong() 时报 ReferenceError
+```
+
+参数还有一层单独的作用域，在函数体里用 `var` 再声明一个同名变量，不会影响默认参数里看到的值。这种写法很容易让人困惑，不要这样做。
+
+### 块里的函数声明
+
+在 `if` 这类块里写函数声明，严格模式下它只在这个块里有效；非严格模式下，各个浏览器为了兼容老代码，行为非常奇怪（块外面能访问到，但值取决于块有没有执行）。需要在块里定义函数时，用 `const fn = () => {}`。
+
+## typeof 和未声明的变量
+
+访问一个从来没有声明过的变量会报错，但 `typeof` 是例外，它会返回 `"undefined"`：
+
+```js
+typeof notDeclared            // "undefined"，不报错
+typeof window !== "undefined" // 常用来判断是不是在浏览器里运行
+```
+
+但如果变量是用 `let`、`const` 声明的，只是还在暂时性死区里，`typeof` 也会报错：
+
+```js
+typeof later // ReferenceError
+let later = 1
+```
+
+判断运行环境时，现在更推荐 `typeof globalThis.window !== "undefined"`，或者直接看框架提供的标记（比如 Next.js 里区分服务端组件和客户端组件）。
+
 ## 常见问题
 
 ### 循环里的 var
@@ -152,3 +246,7 @@ console.log(count) // 1：非严格模式下变成了全局变量
 - `let`、`const` 是块级作用域，`var` 是函数作用域
 - 作用域在定义时确定，变量沿作用域链从内往外找
 - `var` 在声明前访问得到 `undefined`，`let`、`const` 会报错（暂时性死区）
+- 顶层的 `var` 和函数声明会挂到 `window` 上，`let`、`const` 不会；多个普通脚本共享全局作用域，模块各自独立
+- `switch` 的各个 `case` 共用一个块，要声明变量就加花括号
+- 内层同名的 `let`、`const` 会遮蔽外层，在它声明之前访问直接报错；默认参数从左到右初始化
+- `typeof` 未声明的变量返回 `"undefined"`，但对暂时性死区里的变量会报错
