@@ -1,0 +1,43 @@
+这一页介绍 code-haven 里各个目录和关键文件的作用。
+
+## 目录总览
+
+```text
+code-haven/
+├── app/                 路由和页面
+│   ├── layout.tsx       根布局：字体、主题、Toaster
+│   ├── page.tsx         首页
+│   └── docs/            文档站
+├── components/
+│   ├── ui/              shadcn 生成的组件
+│   └── docs/            文档站用的菜单、搜索、目录等
+├── content/docs/        文档正文（MDX）
+├── lib/                 工具函数和文档目录
+└── mdx-components.tsx   MDX 标签的统一样式
+```
+
+## app 目录
+
+### 根布局
+
+`app/layout.tsx` 负责加载字体、挂载深浅色主题和 toast 提示，所有页面都会经过它。
+
+### 文档站
+
+`app/docs/layout.tsx` 是文档的顶栏和左侧菜单，`app/docs/[slug]/page.tsx` 负责中间正文和右侧目录。
+
+## components 目录
+
+### shadcn 组件
+
+`components/ui/` 下的文件由 `npx shadcn@latest add` 生成，可以直接改。
+
+### 文档组件
+
+`components/docs/` 下是左侧菜单、移动端抽屉、搜索框、本页目录和提示框。
+
+## 配置文件
+
+- `next.config.ts`：开启 MDX，配置 Tailwind 的 Turbopack 规则
+- `components.json`：shadcn 的配置
+- `app/globals.css`：Tailwind 入口和主题颜色变量

@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# docs: 由 scripts/build-search-index.mjs 生成
+/public/search-index.json
+/lib/generated/
