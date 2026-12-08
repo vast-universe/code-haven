@@ -1,0 +1,174 @@
+`fetch` 是浏览器和 Node.js 18 以上都内置的网络请求方法，基于 Promise，用来替代老的 `XMLHttpRequest`。
+
+## GET 和 POST
+
+### GET 请求
+
+```js
+const res = await fetch("/api/users")
+const users = await res.json()
+```
+
+查询参数用 `URLSearchParams` 拼接，会自动处理中文和特殊字符的编码：
+
+```js
+const params = new URLSearchParams({ keyword: "前端", page: "1" })
+const res = await fetch(`/api/search?${params}`)
+```
+
+### POST 发送 JSON
+
+```js
+const res = await fetch("/api/users", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ name: "小明", age: 18 }),
+})
+```
+
+### 上传文件
+
+用 `FormData`，**不要**手动设置 `Content-Type`，浏览器会自动带上正确的分隔符：
+
+```js
+const formData = new FormData()
+formData.append("file", fileInput.files[0])
+formData.append("name", "头像")
+
+await fetch("/api/upload", { method: "POST", body: formData })
+```
+
+需要显示上传进度、上传大文件时，见 [Blob、File 和文件处理](/docs/javascript/blob-and-file)。
+
+## 处理响应
+
+### fetch 只在网络错误时失败
+
+这是最容易踩的坑：服务器返回 404、500 时，`fetch` **不会**进入 `catch`，只有断网、跨域被拦截这类网络错误才会。要自己检查 `res.ok`：
+
+```js
+const res = await fetch("/api/user")
+
+if (!res.ok) {
+  throw new Error(`请求失败：${res.status}`)
+}
+
+const data = await res.json()
+```
+
+`res.ok` 在状态码是 200 到 299 时为 `true`。
+
+### 读取响应体
+
+```js
+await res.json() // 解析成 JSON
+await res.text() // 纯文本
+await res.blob() // 二进制，比如图片、文件下载
+res.status // 状态码
+res.headers.get("Content-Type") // 响应头
+```
+
+响应体只能读一次，读了 `json()` 就不能再读 `text()`。
+
+### 封装一个请求函数
+
+项目里一般会统一封装一下：
+
+```js filename="lib/request.js"
+export async function request(url, { body, ...options } = {}) {
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...options.headers,
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+
+  const data = res.headers.get("Content-Type")?.includes("application/json")
+    ? await res.json()
+    : await res.text()
+
+  if (!res.ok) {
+    throw new Error(data?.message ?? `请求失败：${res.status}`)
+  }
+  return data
+}
+```
+
+```js
+const user = await request("/api/user")
+await request("/api/user", { method: "PUT", body: { name: "小红" } })
+```
+
+## 取消请求
+
+### AbortController
+
+```js
+const controller = new AbortController()
+
+fetch("/api/big-data", { signal: controller.signal })
+  .then((res) => res.json())
+  .catch((err) => {
+    if (err.name === "AbortError") console.log("请求被取消")
+  })
+
+controller.abort() // 取消
+```
+
+### 超时
+
+不用自己写定时器，直接用 `AbortSignal.timeout`：
+
+```js
+try {
+  const res = await fetch("/api/slow", { signal: AbortSignal.timeout(5000) })
+} catch (err) {
+  if (err.name === "TimeoutError") console.log("超过 5 秒")
+}
+```
+
+### 搜索框取消上一次请求
+
+用户连续输入时，旧请求的结果可能比新请求晚回来，把正确结果覆盖掉。每次发新请求前取消上一个：
+
+```js
+let controller = null
+
+async function search(keyword) {
+  controller?.abort()
+  controller = new AbortController()
+
+  try {
+    const res = await fetch(`/api/search?q=${encodeURIComponent(keyword)}`, {
+      signal: controller.signal,
+    })
+    render(await res.json())
+  } catch (err) {
+    if (err.name !== "AbortError") throw err
+  }
+}
+```
+
+## 常见问题
+
+### 跨域报错
+
+请求的域名、协议或端口和当前页面不同，就是跨域。需要服务器返回 `Access-Control-Allow-Origin` 等响应头才能访问，前端改不了。开发时可以在开发服务器上配代理。
+
+### 请求没有带上 Cookie
+
+跨域请求默认不带 Cookie，要加 `credentials: "include"`，同时服务器也要允许。同域请求默认会带。
+
+### 在 Next.js 里用 fetch
+
+服务端组件里可以直接 `await fetch()` 获取数据，不需要放在 `useEffect` 里。Next.js 对服务端的 `fetch` 有自己的缓存规则，具体看 Next.js 的文档。
+
+## 小结
+
+- GET 用 `URLSearchParams` 拼参数，POST JSON 要写 `Content-Type` 并 `JSON.stringify`
+- 上传文件用 `FormData`，不要手动设置 `Content-Type`
+- 404、500 不会进 `catch`，要检查 `res.ok`
+- 响应体只能读一次
+- 取消用 `AbortController`，超时用 `AbortSignal.timeout`

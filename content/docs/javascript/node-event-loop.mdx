@@ -1,0 +1,101 @@
+浏览器的事件循环见 [事件循环](/docs/javascript/event-loop)。Node.js 也是单线程执行 JS，但它的事件循环由 libuv 实现，分成好几个阶段，还多了 `process.nextTick` 和 `setImmediate`。
+
+## 六个阶段
+
+每一轮事件循环按顺序经过这几个阶段，每个阶段都有自己的回调队列：
+
+| 阶段 | 执行什么 |
+| --- | --- |
+| timers | 到期的 `setTimeout`、`setInterval` 回调 |
+| pending callbacks | 上一轮推迟的部分系统 I/O 回调，比如某些 TCP 错误 |
+| idle、prepare | Node 内部使用 |
+| poll | 取出新的 I/O 事件并执行回调（读文件、网络请求）；没有其他任务时会在这里等待 |
+| check | `setImmediate` 的回调 |
+| close callbacks | 关闭事件的回调，比如 `socket.on("close")` |
+
+大部分 I/O 回调在 poll 阶段执行；poll 之后紧接着就是 check，所以 `setImmediate` 常用来“等这一轮 I/O 处理完马上执行”。
+
+## nextTick 和微任务
+
+### 执行时机
+
+Node 11 起，和浏览器保持一致：**每执行完一个回调**，就清空一次这两个队列：
+
+1. 先清空 `process.nextTick` 队列
+2. 再清空 Promise 等微任务队列
+
+```js filename="order.cjs"
+setTimeout(() => console.log("timeout"), 0)
+setImmediate(() => console.log("immediate"))
+process.nextTick(() => console.log("nextTick"))
+Promise.resolve().then(() => console.log("promise"))
+console.log("sync")
+
+// sync
+// nextTick
+// promise
+// timeout 和 immediate 的顺序不确定
+```
+
+上面是 CommonJS 文件的结果。在 ES Module 里，`promise` 可能排在 `nextTick` 前面，因为模块代码本身是在微任务里执行的。
+
+### 不要递归调用 nextTick
+
+`nextTick` 队列会一直清空到没有为止。在 `nextTick` 回调里不停地注册新的 `nextTick`，事件循环就永远进不了下一个阶段，I/O 全被饿死。一般优先用 `queueMicrotask` 或 `setImmediate`。
+
+## setTimeout 和 setImmediate
+
+### 在主模块里顺序不确定
+
+`setTimeout(fn, 0)` 实际会被设成 1 毫秒。进入事件循环时，如果已经过了 1 毫秒，timers 阶段先执行 `timeout`；如果还没到，就先到 check 阶段执行 `immediate`。取决于机器当时的性能，所以顺序不确定。
+
+### 在 I/O 回调里一定是 immediate 先
+
+```js filename="io-order.cjs"
+const fs = require("node:fs")
+
+fs.readFile(__filename, () => {
+  setTimeout(() => console.log("timeout"), 0)
+  setImmediate(() => console.log("immediate"))
+})
+
+// immediate
+// timeout
+```
+
+`readFile` 的回调在 poll 阶段执行，接下来是 check 阶段，`immediate` 先执行；`timeout` 要等到下一轮的 timers 阶段。
+
+## 线程池
+
+JS 是单线程的，但 Node 本身不是：
+
+- 网络 I/O 交给操作系统的异步机制（epoll、kqueue 等），不占线程
+- 文件读写、`dns.lookup`、`crypto` 的部分方法（比如 `pbkdf2`、`scrypt`）、`zlib` 压缩，交给 libuv 的线程池执行
+
+线程池默认只有 4 个线程，可以用环境变量 `UV_THREADPOOL_SIZE` 调大。同时有大量文件读写或加密操作时，后面的任务会排队。
+
+## 不要阻塞事件循环
+
+Node 服务一个请求里做了很重的同步计算，这段时间所有其他请求都得等着：
+
+- 大的 JSON 解析、复杂正则、同步的 `fs.readFileSync`、密集计算都会阻塞
+- 计算量大的任务放进 `worker_threads`，用法和 [Web Worker](/docs/javascript/web-worker) 很像
+- 可以用 `perf_hooks.monitorEventLoopDelay()` 监控事件循环的延迟
+
+## 和浏览器的对比
+
+| 对比项 | 浏览器 | Node.js |
+| --- | --- | --- |
+| 实现 | 浏览器各自实现 | libuv |
+| 宏任务 | 按来源分成若干任务队列 | 分成 6 个阶段 |
+| 微任务时机 | 每个任务之后 | 每个回调之后，`nextTick` 先于 Promise |
+| 特有的 API | `requestAnimationFrame` | `setImmediate`、`process.nextTick` |
+| 渲染 | 微任务之后可能渲染页面 | 没有渲染 |
+
+## 小结
+
+- Node 事件循环有 6 个阶段：timers、pending callbacks、idle/prepare、poll、check、close callbacks
+- 每个回调之后先清空 `nextTick` 队列，再清空微任务
+- 主模块里 `setTimeout 0` 和 `setImmediate` 顺序不确定，I/O 回调里 `setImmediate` 一定先
+- 文件、DNS、加密、压缩用线程池，默认 4 个线程
+- 不要在主线程做重计算，交给 `worker_threads`

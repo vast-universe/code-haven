@@ -1,0 +1,142 @@
+用户的点击、输入、滚动，浏览器都会以事件的形式通知 JS。这一篇整理事件监听、事件传播和事件委托。
+
+## 添加和移除监听
+
+### addEventListener
+
+```js
+const button = document.querySelector("button")
+
+function onClick(event) {
+  console.log("点击了", event.target)
+}
+
+button.addEventListener("click", onClick)
+button.removeEventListener("click", onClick)
+```
+
+移除时传入的必须是**同一个函数**。直接写匿名函数的监听是移除不掉的。
+
+### 常用选项
+
+```js
+el.addEventListener("click", handler, {
+  once: true, // 只触发一次，之后自动移除
+  passive: true, // 承诺不调用 preventDefault，滚动更流畅
+  capture: true, // 在捕获阶段触发
+})
+```
+
+### 用 AbortController 一次移除多个
+
+```js
+const controller = new AbortController()
+const { signal } = controller
+
+window.addEventListener("resize", onResize, { signal })
+window.addEventListener("scroll", onScroll, { signal })
+
+controller.abort() // 两个监听一起移除
+```
+
+### 常用事件
+
+| 类型 | 事件 |
+| --- | --- |
+| 鼠标 | `click`、`dblclick`、`mouseenter`、`mouseleave`、`contextmenu` |
+| 键盘 | `keydown`、`keyup` |
+| 表单 | `input`、`change`、`submit`、`focus`、`blur` |
+| 页面 | `DOMContentLoaded`、`load`、`resize`、`scroll`、`visibilitychange` |
+| 指针 | `pointerdown`、`pointermove`、`pointerup`，同时支持鼠标和触摸 |
+
+## 冒泡和捕获
+
+### 三个阶段
+
+一个事件发生后，会经历三个阶段：
+
+1. **捕获**：从 `window` 一层层往下，传到目标元素
+2. **目标**：到达被点击的元素
+3. **冒泡**：从目标元素一层层往上，传回 `window`
+
+默认情况下监听函数在冒泡阶段执行，所以点击子元素，父元素上的 `click` 监听也会触发。
+
+```js
+parent.addEventListener("click", () => console.log("父元素"))
+child.addEventListener("click", () => console.log("子元素"))
+// 点击 child：先打印“子元素”，再打印“父元素”
+```
+
+### target 和 currentTarget
+
+- `event.target`：真正被点击的那个元素
+- `event.currentTarget`：当前正在执行监听函数的那个元素
+
+### 阻止冒泡和默认行为
+
+```js
+child.addEventListener("click", (event) => {
+  event.stopPropagation() // 不再往上传，父元素收不到
+})
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault() // 阻止默认行为：表单不会刷新页面
+})
+
+link.addEventListener("click", (event) => {
+  event.preventDefault() // 链接不跳转
+})
+```
+
+`stopPropagation` 会让外层所有监听都收不到事件（包括别人写的统计、弹窗关闭逻辑），尽量少用。
+
+## 事件委托
+
+### 为什么要用
+
+列表有很多项，或者项是动态添加的，给每一项都绑定监听又多又麻烦。利用冒泡，只在父元素上绑一个监听，再判断点的是哪一项：
+
+```js
+const list = document.querySelector(".todo-list")
+
+list.addEventListener("click", (event) => {
+  const item = event.target.closest("li")
+  if (!item || !list.contains(item)) return
+
+  console.log("点击了第", item.dataset.id, "项")
+})
+```
+
+### 为什么要用 closest
+
+`li` 里面可能还有 `span`、图标等子元素，点到它们时 `event.target` 不是 `li` 本身。用 `closest` 往上找最近的 `li` 就不会错。
+
+好处：
+
+- 只需要一个监听，内存更少
+- 后来新增的项不用重新绑定
+
+## 常见问题
+
+### 监听重复添加
+
+在会被多次执行的代码里调用 `addEventListener`，同一个事件会触发多次。确保只添加一次，或者在添加前先移除；在 React 里要在 `useEffect` 的清理函数中移除。
+
+### 页面滚动卡顿
+
+`touchmove`、`wheel` 的监听如果可能调用 `preventDefault`，浏览器必须等它执行完才能滚动。不需要阻止滚动时加上 `passive: true`。
+
+### 自定义事件
+
+```js
+el.addEventListener("saved", (e) => console.log(e.detail))
+el.dispatchEvent(new CustomEvent("saved", { detail: { id: 1 } }))
+```
+
+## 小结
+
+- 用 `addEventListener` 监听，移除时要传同一个函数，或者用 `AbortController`
+- 事件默认冒泡：先目标元素，再一层层往上
+- `target` 是被点的元素，`currentTarget` 是绑定监听的元素
+- `preventDefault` 阻止默认行为，`stopPropagation` 阻止传播
+- 列表、动态内容用事件委托，配合 `closest` 找目标

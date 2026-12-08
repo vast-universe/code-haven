@@ -1,0 +1,117 @@
+`useEffect` 用来在组件渲染之后做一些“副作用”：请求数据、订阅事件、操作 DOM、开定时器等。
+
+## 基本用法
+
+第一个参数是要执行的函数，第二个参数是依赖数组：
+
+```tsx filename="components/title-updater.tsx"
+"use client"
+
+import { useEffect, useState } from "react"
+
+export function TitleUpdater() {
+  const [count, setCount] = useState(0)
+
+  useEffect(() => {
+    document.title = `点击了 ${count} 次`
+  }, [count])
+
+  return <button onClick={() => setCount(count + 1)}>点我</button>
+}
+```
+
+在 Next.js 的 App Router 里，用到 `useEffect` 的组件要在文件顶部写上 `"use client"`。
+
+## 依赖数组
+
+依赖数组决定 effect 什么时候重新执行：
+
+| 写法 | 什么时候执行 |
+| --- | --- |
+| 不传第二个参数 | 每次渲染后都执行 |
+| 传空数组 `[]` | 只在组件挂载后执行一次 |
+| 传 `[a, b]` | 挂载后执行一次，之后 a 或 b 变化时再执行 |
+
+### 不传依赖
+
+```tsx
+useEffect(() => {
+  console.log("每次渲染后都会打印")
+})
+```
+
+### 空数组
+
+```tsx
+useEffect(() => {
+  console.log("只在挂载后打印一次")
+}, [])
+```
+
+### 传入依赖
+
+```tsx
+useEffect(() => {
+  console.log("userId 变了：", userId)
+}, [userId])
+```
+
+## 清理函数
+
+effect 返回一个函数时，React 会在下次执行 effect 之前，以及组件卸载时调用它。定时器、事件监听、订阅都要在这里清理掉，否则会内存泄漏：
+
+```tsx filename="components/clock.tsx"
+"use client"
+
+import { useEffect, useState } from "react"
+
+export function Clock() {
+  const [now, setNow] = useState(() => new Date())
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+
+  return <p>{now.toLocaleTimeString("zh-CN")}</p>
+}
+```
+
+<Callout title="开发环境会执行两次">
+  开启 Strict Mode 时，React 在开发环境会故意“挂载 → 卸载 → 再挂载”一次，用来检查清理函数有没有写对。生产环境只会执行一次。
+</Callout>
+
+## 常见问题
+
+### 依赖漏写
+
+effect 里用到的 props、state 都应该写进依赖数组，否则拿到的可能是旧值。项目里的 ESLint 规则 `react-hooks/exhaustive-deps` 会提示漏写的依赖。
+
+### 在 effect 里请求数据
+
+请求还没回来时依赖又变了，旧请求的结果可能会覆盖新的。可以用一个标记忽略过期的结果：
+
+```tsx
+useEffect(() => {
+  let ignore = false
+
+  fetch(`/api/users/${userId}`)
+    .then((res) => res.json())
+    .then((data) => {
+      if (!ignore) setUser(data)
+    })
+
+  return () => {
+    ignore = true
+  }
+}, [userId])
+```
+
+在 Next.js 里，能在服务端组件里直接获取的数据，优先在服务端获取，不用 `useEffect`。
+
+## 小结
+
+- [x] 副作用放进 `useEffect`，不要直接写在组件函数体里
+- [x] 依赖数组写全
+- [x] 定时器、监听、订阅记得在清理函数里取消
+- [ ] 能在服务端拿的数据，就不要在客户端用 effect 请求

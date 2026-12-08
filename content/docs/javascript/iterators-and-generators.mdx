@@ -1,0 +1,161 @@
+`for...of`、展开运算符、数组解构能用在数组、字符串、Map、Set 上，是因为它们都是**可迭代对象**。生成器是写迭代器最方便的方式。
+
+## 可迭代对象
+
+### 可迭代协议
+
+一个对象只要有 `Symbol.iterator` 方法，并且这个方法返回一个迭代器，它就是可迭代的。迭代器是一个有 `next()` 方法的对象，每次调用 `next()` 返回 `{ value, done }`：
+
+```js
+const list = ["a", "b"]
+const it = list[Symbol.iterator]()
+
+it.next() // { value: "a", done: false }
+it.next() // { value: "b", done: false }
+it.next() // { value: undefined, done: true }
+```
+
+`for...of` 做的事情就是不停调用 `next()`，直到 `done` 为 `true`。
+
+### 哪些对象能用 for...of
+
+能用：数组、字符串、`Map`、`Set`、`arguments`、`NodeList`、生成器返回的对象。
+
+普通对象**不能**直接用：
+
+```js
+const user = { name: "小明", age: 18 }
+
+for (const item of user) {} // TypeError: user is not iterable
+
+for (const [key, value] of Object.entries(user)) {
+  console.log(key, value) // 转成数组再遍历
+}
+```
+
+### 自定义可迭代对象
+
+```js
+const range = {
+  from: 1,
+  to: 3,
+  [Symbol.iterator]() {
+    let current = this.from
+    const last = this.to
+    return {
+      next() {
+        return current <= last
+          ? { value: current++, done: false }
+          : { value: undefined, done: true }
+      },
+    }
+  },
+}
+
+;[...range] // [1, 2, 3]
+for (const n of range) console.log(n)
+```
+
+## 生成器
+
+### 基本写法
+
+用 `function*` 定义，函数里用 `yield` 产出值。调用生成器函数不会立刻执行，而是返回一个迭代器；每次调用 `next()`，执行到下一个 `yield` 就停下：
+
+```js
+function* steps() {
+  console.log("开始")
+  yield 1
+  yield 2
+  return 3
+}
+
+const it = steps() // 这时还没有打印“开始”
+it.next() // 打印“开始”，返回 { value: 1, done: false }
+it.next() // { value: 2, done: false }
+it.next() // { value: 3, done: true }
+```
+
+`for...of` 和展开会忽略 `return` 的值，只拿 `yield` 出来的。
+
+### 用生成器实现 range
+
+前面那个手写的 `range` 用生成器就简单多了：
+
+```js
+function* range(from, to, step = 1) {
+  for (let i = from; i <= to; i += step) {
+    yield i
+  }
+}
+
+;[...range(1, 5)] // [1, 2, 3, 4, 5]
+;[...range(0, 10, 5)] // [0, 5, 10]
+```
+
+### 无限序列
+
+生成器是惰性的，用到才计算，所以可以表示无限序列：
+
+```js
+function* idGenerator() {
+  let id = 1
+  while (true) {
+    yield id++
+  }
+}
+
+const nextId = idGenerator()
+nextId.next().value // 1
+nextId.next().value // 2
+```
+
+### 迭代器辅助方法
+
+ES2025 起，迭代器上可以直接链式调用 `map`、`filter`、`take`、`drop`、`toArray` 等方法，不用先转成数组：
+
+```js
+idGenerator()
+  .filter((id) => id % 2 === 0)
+  .map((id) => `user-${id}`)
+  .take(3)
+  .toArray() // ["user-2", "user-4", "user-6"]
+```
+
+## 异步迭代
+
+数据是一批批异步到达时（分页接口、读取流），用 `async function*` 和 `for await...of`：
+
+```js
+async function* fetchPages(url) {
+  let page = 1
+  while (true) {
+    const res = await fetch(`${url}?page=${page}`)
+    const data = await res.json()
+    if (data.items.length === 0) return
+    yield data.items
+    page++
+  }
+}
+
+for await (const items of fetchPages("/api/posts")) {
+  console.log("拿到一页：", items)
+}
+```
+
+## 常见问题
+
+### 迭代器只能用一次
+
+迭代器走到 `done: true` 之后就结束了，再遍历什么也拿不到。需要多次遍历时，每次重新调用生成器函数，或者先转成数组。
+
+### 实际开发中用得多吗
+
+直接写生成器的场景不多，但理解可迭代协议很有用：它解释了为什么 `Map`、`Set`、字符串都能展开，为什么普通对象要先 `Object.entries`。
+
+## 小结
+
+- 有 `Symbol.iterator` 方法的对象是可迭代的，能用 `for...of`、展开、解构
+- 普通对象不可迭代，用 `Object.entries` 转一下
+- 生成器用 `function*` 和 `yield`，惰性执行，适合表示序列
+- 异步的序列用 `async function*` 和 `for await...of`

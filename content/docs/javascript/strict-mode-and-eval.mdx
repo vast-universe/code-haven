@@ -1,0 +1,184 @@
+严格模式是 ES5 引入的一种“更严格”的 JS：把很多原本静默失败的操作变成直接报错，禁用一些有问题的语法。`eval` 和 `with` 是严格模式重点限制的对象，它们会破坏作用域的确定性。
+
+## 开启严格模式
+
+### 怎么开启
+
+```js
+"use strict" // 写在文件第一行：整个文件都是严格模式
+
+function fn() {
+  "use strict" // 写在函数第一行：只有这个函数是严格模式
+}
+```
+
+这些地方**自动**就是严格模式，不用写：
+
+- ES Module（`type="module"` 的脚本、用 `import` / `export` 的文件）
+- `class` 的内部
+
+现在的项目基本都用模块，所以默认就在严格模式下。只有普通的 `script` 标签、Node.js 里的 CommonJS 文件需要注意。
+
+### 参数不简单时不能单独开启
+
+函数参数用了默认值、解构或剩余参数时，函数内部不能写 `"use strict"`：
+
+```js
+function fn(a = 1) {
+  "use strict" // SyntaxError
+}
+```
+
+## 严格模式改变了什么
+
+### 静默失败变成报错
+
+| 操作 | 非严格模式 | 严格模式 |
+| --- | --- | --- |
+| 给没有声明的变量赋值 | 创建一个全局变量 | `ReferenceError` |
+| 给只读属性赋值 | 什么也不发生 | `TypeError` |
+| 给只有 getter 的属性赋值 | 什么也不发生 | `TypeError` |
+| 给冻结或不可扩展的对象加属性 | 什么也不发生 | `TypeError` |
+| 删除不可配置的属性 | 返回 `false` | `TypeError` |
+| 给 `NaN`、`undefined` 赋值 | 什么也不发生 | `TypeError` |
+
+```js
+"use strict"
+
+count = 1 // ReferenceError：忘了写 let
+
+const config = Object.freeze({ debug: false })
+config.debug = true // TypeError
+```
+
+### 禁用的语法
+
+| 写法 | 严格模式下 |
+| --- | --- |
+| `with` 语句 | `SyntaxError` |
+| 函数参数重名 `function f(a, a)` | `SyntaxError` |
+| 以 0 开头的八进制 `010` | `SyntaxError`，要写成 `0o10` |
+| `delete` 一个变量 | `SyntaxError` |
+| 用 `eval`、`arguments` 做变量名 | `SyntaxError` |
+| 访问 `arguments.callee` | `TypeError` |
+
+### this 不再自动指向全局对象
+
+```js
+"use strict"
+
+function show() {
+  return this
+}
+
+show() // undefined；非严格模式下是 window
+show.call(1) // 1；非严格模式下会被包装成 Number 对象
+```
+
+普通调用时 `this` 是 `undefined`，忘了用 `new` 调用构造函数会直接报错，而不是悄悄地给全局对象加属性。规则见 [this 指向](/docs/javascript/this)。
+
+### arguments 和参数不再联动
+
+```js
+function sloppy(a) {
+  a = 2
+  return arguments[0]
+}
+sloppy(1) // 2：非严格模式下修改参数，arguments 也跟着变
+
+function strict(a) {
+  "use strict"
+  a = 2
+  return arguments[0]
+}
+strict(1) // 1
+```
+
+### eval 有自己的作用域
+
+非严格模式下，`eval` 里用 `var` 声明的变量会泄露到外面；严格模式下不会。
+
+### 保留字
+
+严格模式下这些词不能用作变量名，为以后的语法预留：`implements`、`interface`、`let`、`package`、`private`、`protected`、`public`、`static`、`yield`。
+
+## eval
+
+### 直接调用和间接调用
+
+`eval` 把字符串当成代码执行，有两种调用方式，作用域完全不同：
+
+```js
+const x = "全局"
+
+function test() {
+  const x = "局部"
+  console.log(eval("x")) // "局部"：直接调用，在当前作用域里执行
+  console.log((0, eval)("x")) // "全局"：间接调用，在全局作用域里执行
+}
+
+test()
+```
+
+只有写成 `eval(...)` 的形式才是直接调用；先把 `eval` 赋给别的变量再调用，或者用逗号运算符包一下，都是间接调用。上面的例子要在普通脚本里运行，在模块里顶层的 `const` 不是全局变量。
+
+### 为什么不要用 eval
+
+- **安全**：执行的字符串里只要混进了用户能控制的内容，攻击者就能执行任意代码
+- **性能**：引擎在编译时无法确定 `eval` 会访问哪些变量，只能保留整个作用域链，放弃很多优化，见 [V8 引擎是怎么执行 JS 的](/docs/javascript/v8-engine)
+- **调试**：动态生成的代码没有对应的源文件，报错时很难定位
+- **被禁用**：设置了内容安全策略（CSP）的网站，没有 `unsafe-eval` 时 `eval` 会直接报错
+
+### new Function
+
+```js
+const add = new Function("a", "b", "return a + b")
+add(1, 2) // 3
+```
+
+和 `eval` 的区别是：它创建的函数**只能访问全局作用域**，看不到所在位置的局部变量。所以比直接调用 `eval` 安全一点、也不影响外层的优化，但同样会被 CSP 拦截，同样不能执行不可信的字符串。
+
+`setTimeout("code()", 100)` 传字符串的写法也等于 `eval`，要传函数。
+
+### 常见的替代写法
+
+| 想做的事 | 替代写法 |
+| --- | --- |
+| 按变量名取属性 | `obj[key]` |
+| 解析 JSON 字符串 | `JSON.parse` |
+| 根据名字调用函数 | 把函数放进对象里查表：`handlers[name]()` |
+| 计算用户输入的表达式 | 用专门的表达式解析库，或者自己写一个只支持四则运算的解析器 |
+| 加载代码 | 动态 `import()` |
+
+## with
+
+`with` 把一个对象临时加到作用域链的最前面：
+
+```js
+const config = { size: 10 }
+
+with (config) {
+  console.log(size) // 10：从 config 上找到的
+  color = "red" // config 上没有 color，就去外层找，最后可能变成全局变量
+}
+```
+
+问题在于：`with` 里的一个变量到底是对象的属性，还是外层的变量，要到运行时才知道。读代码的人看不出来，引擎也没法优化。严格模式下直接禁止使用。
+
+## 常见问题
+
+### 第三方脚本在严格模式下报错
+
+很老的库可能依赖非严格模式的行为，比如普通调用时 `this` 是 `window`。用打包工具把它作为模块引入时就会出错，可以在 HTML 里用普通的 `script` 标签单独加载。
+
+### Vue 模板为什么不用 eval
+
+Vue、Angular 这类框架会把模板编译成渲染函数。在浏览器里实时编译需要 `new Function`，这就是为什么只带运行时的版本更小，也能在禁用了 `unsafe-eval` 的页面上运行：模板在构建时就提前编译好了。
+
+## 小结
+
+- 模块和 `class` 默认是严格模式；参数不简单的函数不能单独开启
+- 严格模式把静默失败变成报错，禁用 `with`、参数重名、旧的八进制写法
+- 普通调用时 `this` 是 `undefined`，`arguments` 不再和参数联动
+- 直接调用 `eval` 能访问当前作用域，间接调用在全局作用域执行
+- `eval`、`new Function`、`with` 都有安全和性能问题，用查表、`JSON.parse`、动态 `import` 代替

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 
+import { SiteHeader } from "@/components/site-header";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 
@@ -22,7 +23,7 @@ export const metadata: Metadata = {
     default: "code-haven",
     template: "%s | code-haven",
   },
-  description: "code-haven：基于 Next.js 与 shadcn/ui 搭建的项目",
+  description: "code-haven：按方向整理的个人技术笔记",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -39,6 +40,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           enableSystem
           disableTransitionOnChange
         >
+          <SiteHeader />
           {children}
           <Toaster />
         </ThemeProvider>

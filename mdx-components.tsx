@@ -5,6 +5,7 @@ import { cn } from "cn";
 
 import { Callout } from "@/components/docs/callout";
 import { CodeBlock } from "@/components/docs/code-block";
+import { Question } from "@/components/docs/question";
 import { slugify } from "@/lib/slugify";
 
 // App Router 使用 @next/mdx 时必须有这个文件。
@@ -254,6 +255,7 @@ const components: MDXComponents = {
   td: Td,
   // 全局可用的自定义组件：MDX 里直接写 <Callout>，无需 import
   Callout,
+  Question,
 };
 
 export function useMDXComponents(): MDXComponents {

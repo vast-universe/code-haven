@@ -1,0 +1,159 @@
+JSON 是前后端交换数据最常用的格式。`JSON.stringify` 和 `JSON.parse` 看起来简单，但有不少值会被悄悄改掉或丢掉。
+
+## 基本用法
+
+```js
+const user = { name: "小明", age: 18, tags: ["前端"] }
+
+const text = JSON.stringify(user) // '{"name":"小明","age":18,"tags":["前端"]}'
+const parsed = JSON.parse(text) // 变回对象
+```
+
+JSON 的语法比 JS 对象字面量严格：
+
+- 键必须用双引号
+- 字符串只能用双引号
+- 不能有末尾逗号，不能有注释
+- 不支持 `undefined`、函数、`NaN`
+
+## stringify 的规则
+
+### 会被转换或丢掉的值
+
+| 值 | 作为对象属性 | 作为数组元素 |
+| --- | --- | --- |
+| `undefined`、函数、Symbol | 整个属性被丢掉 | 变成 `null` |
+| `NaN`、`Infinity` | 变成 `null` | 变成 `null` |
+| `Date` | 变成 ISO 字符串 | 变成 ISO 字符串 |
+| `Map`、`Set` | 变成空对象 | 变成空对象 |
+| `BigInt` | 抛出 `TypeError` | 抛出 `TypeError` |
+| 循环引用 | 抛出 `TypeError` | 抛出 `TypeError` |
+
+另外，只有自有的可枚举属性会被序列化，Symbol 键会被忽略，见 [属性描述符和对象冻结](/docs/javascript/property-descriptors)。
+
+```js
+JSON.stringify({ a: undefined, b: () => 1, c: NaN, d: new Date(0) })
+// '{"c":null,"d":"1970-01-01T00:00:00.000Z"}'
+
+JSON.stringify([undefined, () => 1]) // '[null,null]'
+JSON.stringify(undefined) // undefined：不是字符串
+```
+
+### 第二个参数：过滤和转换
+
+传数组，只保留这些属性：
+
+```js
+JSON.stringify(user, ["name"]) // '{"name":"小明"}'
+```
+
+传函数，每个属性都会经过它，返回值就是要输出的值，返回 `undefined` 就丢掉：
+
+```js
+const data = { id: 10n, password: "123", name: "小明" }
+
+JSON.stringify(data, (key, value) => {
+  if (key === "password") return undefined
+  if (typeof value === "bigint") return value.toString()
+  return value
+})
+// '{"id":"10","name":"小明"}'
+```
+
+### 第三个参数：缩进
+
+```js
+JSON.stringify(user, null, 2) // 用两个空格缩进，方便阅读
+```
+
+### toJSON
+
+对象有 `toJSON` 方法时，`stringify` 会用它的返回值。`Date` 能变成字符串，就是因为它自带 `toJSON`：
+
+```js
+class Money {
+  constructor(amount) {
+    this.amount = amount
+  }
+  toJSON() {
+    return `¥${this.amount.toFixed(2)}`
+  }
+}
+
+JSON.stringify({ price: new Money(9.9) }) // '{"price":"¥9.90"}'
+```
+
+## parse 的第二个参数
+
+`JSON.parse` 也能传一个函数，在解析出每个值后做转换。比如把日期字符串变回 `Date`：
+
+```js
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}T/
+
+const result = JSON.parse('{"createdAt":"2026-12-08T06:30:00.000Z"}', (key, value) =>
+  typeof value === "string" && ISO_DATE.test(value) ? new Date(value) : value,
+)
+
+result.createdAt instanceof Date // true
+```
+
+## 常见问题
+
+### 解析失败
+
+不是合法的 JSON，`JSON.parse` 会抛 `SyntaxError`。解析来源不可靠的内容（`localStorage`、URL 参数）时要包一层：
+
+```js
+function safeParse(text, fallback = null) {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return fallback
+  }
+}
+```
+
+接口返回的不是 JSON（比如服务器报错返回了一个 HTML 页面）时，`res.json()` 也会抛错，见 [网络请求](/docs/javascript/fetch)。
+
+### 大整数丢失精度
+
+```js
+JSON.parse('{"id":9007199254740993}').id // 9007199254740992
+```
+
+数字超过 `Number.MAX_SAFE_INTEGER` 就会丢精度，这一步发生在解析时，后面再怎么处理都晚了。超长的 ID 要让后端以字符串返回。
+
+### 循环引用
+
+```js
+const a = {}
+a.self = a
+JSON.stringify(a) // TypeError: Converting circular structure to JSON
+```
+
+只是想打印出来看看时，可以用一个 `WeakSet` 跳过已经出现过的对象：
+
+```js
+function stringifySafe(value) {
+  const seen = new WeakSet()
+  return JSON.stringify(value, (key, v) => {
+    if (v !== null && typeof v === "object") {
+      if (seen.has(v)) return "[循环引用]"
+      seen.add(v)
+    }
+    return v
+  })
+}
+```
+
+### 用 JSON 做深拷贝
+
+会丢掉函数、`undefined`，`Date` 变成字符串，不推荐。用 `structuredClone`，见 [手写 call、bind、new 和深拷贝](/docs/javascript/handwritten-basics)。
+
+## 小结
+
+- JSON 的键和字符串必须用双引号，不能有注释和末尾逗号
+- `stringify` 会丢掉 `undefined`、函数、Symbol 属性，`NaN` 变 `null`，`Date` 变字符串
+- `BigInt` 和循环引用会让 `stringify` 报错
+- 第二个参数做过滤和转换，第三个参数控制缩进，`toJSON` 自定义输出
+- 解析不可靠的内容要 `try` / `catch`；超长的整数 ID 用字符串传

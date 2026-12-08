@@ -1,0 +1,134 @@
+JS 是单线程的，同一时间只能做一件事。异步代码（定时器、网络请求、Promise）之所以能“同时”进行，靠的是事件循环。理解它，就能说清楚一段代码的输出顺序。
+
+## 调用栈
+
+同步代码按顺序执行，函数调用时压入调用栈，执行完弹出：
+
+```js
+function a() {
+  b()
+  console.log("a")
+}
+
+function b() {
+  console.log("b")
+}
+
+a()
+// 调用栈：a → a、b → a → 空
+// 输出：b a
+```
+
+调用栈被占着的时候，页面不能响应点击，也不能重新渲染。所以耗时的同步代码会让页面卡住。
+
+## 宏任务和微任务
+
+异步操作完成后，回调不会马上执行，而是放进队列里排队，等调用栈空了再执行。队列分两种：
+
+| 类型 | 常见来源 |
+| --- | --- |
+| 宏任务（任务） | 整段 script、`setTimeout`、`setInterval`、用户点击等事件、网络请求的回调 |
+| 微任务 | `Promise.then`、`catch`、`finally`，`await` 之后的代码，`queueMicrotask` |
+
+### 事件循环的步骤
+
+1. 执行一个宏任务（第一次就是整段 script）
+2. 把微任务队列**全部**清空，包括清空过程中新加进来的微任务
+3. 需要的话，浏览器重新渲染页面
+4. 回到第 1 步，取下一个宏任务
+
+记住一句话：**同步代码 → 所有微任务 → 一个宏任务 → 所有微任务 → 下一个宏任务……**
+
+```js
+console.log(1)
+setTimeout(() => console.log(2))
+Promise.resolve().then(() => console.log(3))
+console.log(4)
+
+// 1 4 3 2
+```
+
+`1`、`4` 是同步代码；`3` 是微任务，同步代码一结束就执行；`2` 是宏任务，要等下一轮。
+
+## 输出顺序练习
+
+### 练习一：async 和 await
+
+```js
+async function a() {
+  console.log("a1")
+  await b()
+  console.log("a2")
+}
+
+async function b() {
+  console.log("b")
+}
+
+console.log("start")
+setTimeout(() => console.log("timeout"))
+a()
+new Promise((resolve) => {
+  console.log("p1")
+  resolve()
+}).then(() => console.log("p2"))
+console.log("end")
+```
+
+答案：`start a1 b p1 end a2 p2 timeout`
+
+- `async` 函数在第一个 `await` 之前都是同步执行的，所以 `a1`、`b` 马上打印
+- `new Promise` 传入的函数也是同步执行的，所以 `p1` 马上打印
+- `await` 后面的 `a2` 相当于放进了 `then`，是微任务，比 `p2` 先排队
+- `timeout` 是宏任务，最后执行
+
+### 练习二：任务里套任务
+
+```js
+setTimeout(() => {
+  console.log("t1")
+  Promise.resolve().then(() => console.log("t1 里的微任务"))
+})
+
+setTimeout(() => console.log("t2"))
+
+Promise.resolve().then(() => {
+  console.log("p1")
+  setTimeout(() => console.log("t3"))
+})
+```
+
+答案：`p1 t1 t1 里的微任务 t2 t3`
+
+- 同步代码跑完，先清空微任务：打印 `p1`，同时安排了 `t3`，它排在 `t1`、`t2` 后面
+- 执行宏任务 `t1`，执行完马上清空微任务，所以“t1 里的微任务”在 `t2` 前面
+- 再依次执行 `t2`、`t3`
+
+## 常见问题
+
+### setTimeout 0 不是立刻执行
+
+`setTimeout(fn, 0)` 只是说“尽快”，它要等当前同步代码和所有微任务执行完，浏览器还可能设置最小延迟。定时器的时间是“最早多久之后”，不是“准时”。
+
+### 长任务让页面卡住
+
+一段同步代码执行太久，页面就没法响应。处理大量数据时，可以拆成小块分批执行，或者交给 [Web Worker](/docs/javascript/web-worker) 在另一个线程里算。
+
+### 微任务太多也会卡
+
+微任务会一直清空到队列为空才轮到渲染。如果在微任务里不停地创建新的微任务，页面同样会卡死。
+
+### requestAnimationFrame 在什么时候执行
+
+`requestAnimationFrame` 的回调在浏览器下一次渲染之前执行，适合做动画，不属于上面两种队列。详见 [requestAnimationFrame 和空闲调度](/docs/javascript/raf-and-idle)。
+
+## 更深入
+
+规范里一轮事件循环的完整步骤、微任务检查点的时机、渲染在什么时候发生，以及 Promise 为什么会多出几轮微任务，见 [事件循环的规范细节](/docs/javascript/event-loop-spec)。
+
+## 小结
+
+- JS 单线程，靠事件循环处理异步
+- 顺序：同步代码 → 清空微任务 → 一个宏任务 → 清空微任务 → ……
+- `Promise.then`、`await` 之后的代码是微任务；`setTimeout`、事件回调是宏任务
+- `new Promise` 的函数体和 `async` 函数里第一个 `await` 之前的代码都是同步的

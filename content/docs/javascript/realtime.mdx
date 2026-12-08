@@ -1,0 +1,359 @@
+普通的请求是“客户端问一次，服务器答一次”。聊天、通知、实时数据、AI 逐字输出，需要服务器主动把数据推给客户端。常见的方案有四种：短轮询、长轮询、SSE 和 WebSocket。
+
+## 轮询
+
+### 短轮询
+
+每隔一段时间问一次服务器有没有新数据：
+
+```js
+function startPolling(fetchData, interval = 5000) {
+  let timer = null
+  let stopped = false
+
+  async function tick() {
+    try {
+      await fetchData()
+    } finally {
+      if (!stopped) timer = setTimeout(tick, interval) // 上一次完成后再计时，避免请求堆积
+    }
+  }
+
+  tick()
+  return () => {
+    stopped = true
+    clearTimeout(timer)
+  }
+}
+```
+
+实现最简单，任何服务器都支持。缺点是大部分请求都没有新数据，浪费资源；间隔设长了不够实时，设短了服务器压力大。页面切到后台时可以暂停，见 [BOM](/docs/javascript/bom) 里的 `visibilitychange`。
+
+### 长轮询
+
+客户端发出请求后，服务器**先不返回**，等有了新数据，或者等到超时（比如 30 秒）才返回。客户端收到响应后立刻发下一个请求：
+
+```js
+async function longPoll(url, onMessage) {
+  let cursor = ""
+  while (true) {
+    try {
+      const res = await fetch(`${url}?cursor=${cursor}`, { signal: AbortSignal.timeout(35000) })
+      if (res.status === 204) continue // 超时了，没有新数据，直接发下一个
+      const data = await res.json()
+      cursor = data.cursor
+      data.messages.forEach(onMessage)
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 3000)) // 出错了等一会儿再重试
+    }
+  }
+}
+```
+
+比短轮询实时，但服务器要一直挂着大量连接。
+
+## SSE
+
+SSE（Server-Sent Events）是基于普通 HTTP 的**服务器单向推送**：客户端建立一个连接，服务器通过这个连接持续地发送文本消息。
+
+### 客户端
+
+```js
+const source = new EventSource("/api/events")
+
+source.addEventListener("message", (event) => {
+  console.log("默认事件：", event.data)
+})
+
+source.addEventListener("tick", (event) => {
+  console.log("自定义事件：", JSON.parse(event.data))
+})
+
+source.addEventListener("error", () => {
+  // 连接断开时，浏览器会自动重连，不用自己处理
+})
+
+source.close() // 不再需要时关闭
+```
+
+### 消息格式
+
+服务器返回的 `Content-Type` 必须是 `text/event-stream`，每条消息由若干行组成，以一个空行结束：
+
+```text
+id: 42
+event: tick
+data: {"time": 1796709667000}
+
+: 冒号开头的是注释，常用来定时发送，保持连接不被代理断开
+
+data: 第一行
+data: 第二行
+
+```
+
+| 字段 | 作用 |
+| --- | --- |
+| `data` | 消息内容，多行 `data` 会用换行连接起来 |
+| `event` | 事件名，客户端用 `addEventListener` 监听；不写就是 `message` |
+| `id` | 消息编号；断线重连时，浏览器会在请求头 `Last-Event-ID` 里带上最后收到的编号 |
+| `retry` | 断线后多少毫秒重连 |
+
+### 服务端：Next.js 的路由处理器
+
+```ts filename="app/api/events/route.ts"
+export async function GET(request: Request) {
+  const encoder = new TextEncoder()
+
+  const stream = new ReadableStream({
+    start(controller) {
+      let id = 0
+      const timer = setInterval(() => {
+        id += 1
+        const payload = JSON.stringify({ time: Date.now() })
+        controller.enqueue(encoder.encode(`id: ${id}\nevent: tick\ndata: ${payload}\n\n`))
+      }, 1000)
+
+      // 客户端断开连接时停止推送
+      request.signal.addEventListener("abort", () => {
+        clearInterval(timer)
+        controller.close()
+      })
+    },
+  })
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+    },
+  })
+}
+```
+
+### SSE 的限制
+
+- 只能服务器往客户端推，客户端要发数据还是用普通请求
+- 只能传文本，二进制要先编码
+- `EventSource` 只能发 GET 请求，不能自定义请求头，鉴权只能靠 Cookie 或者把 token 放在地址里
+- 在 HTTP/1.1 下，浏览器对同一个域名最多同时保持 6 个连接，开多个标签页时可能不够用；HTTP/2 下没有这个问题
+- 中间的代理（比如 Nginx）可能会缓冲响应，导致消息攒着不发，要关闭代理缓冲
+
+## 用 fetch 读取流式响应
+
+AI 对话这类场景要发 POST 请求、带上请求体和鉴权头，`EventSource` 做不到。这时直接用 `fetch` 读取响应流，再自己按 SSE 的格式解析：
+
+```js filename="lib/stream-chat.js"
+export async function streamChat(messages, onDelta, signal) {
+  const res = await fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ messages }),
+    signal,
+  })
+  if (!res.ok || !res.body) throw new Error(`请求失败：${res.status}`)
+
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ""
+
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += value
+
+    const events = buffer.split("\n\n")
+    buffer = events.pop() ?? "" // 最后一段可能还没传完，留到下一次拼接
+
+    for (const event of events) {
+      const data = event
+        .split("\n")
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5).trim())
+        .join("\n")
+      if (!data || data === "[DONE]") continue
+      onDelta(JSON.parse(data))
+    }
+  }
+}
+```
+
+```js
+const controller = new AbortController()
+stopButton.onclick = () => controller.abort() // 用户点“停止生成”
+
+await streamChat(messages, (delta) => {
+  output.textContent += delta.content
+}, controller.signal)
+```
+
+关键点：网络传输时一条消息可能被拆成好几段到达，所以要先放进缓冲区，凑齐了完整的一条（以空行结尾）再解析。
+
+## WebSocket
+
+WebSocket 是一个**全双工**的长连接：建立之后，客户端和服务器都可以随时给对方发消息，没有请求和响应的区分。
+
+### 建立连接的过程
+
+WebSocket 先发一个普通的 HTTP 请求，要求“升级”协议：
+
+```http
+GET /chat HTTP/1.1
+Host: example.com
+Upgrade: websocket
+Connection: Upgrade
+Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
+Sec-WebSocket-Version: 13
+```
+
+服务器同意后返回 `101 Switching Protocols`，之后这个 TCP 连接就不再走 HTTP，而是按 WebSocket 的帧格式收发数据。地址用 `ws://`，加密的用 `wss://`，线上一律用 `wss://`。
+
+### 客户端 API
+
+```js
+const ws = new WebSocket("wss://example.com/chat")
+
+ws.addEventListener("open", () => ws.send(JSON.stringify({ type: "join", room: "前端" })))
+ws.addEventListener("message", (event) => console.log(JSON.parse(event.data)))
+ws.addEventListener("close", (event) => console.log("连接关闭：", event.code, event.reason))
+ws.addEventListener("error", () => console.log("出错了"))
+
+ws.close(1000, "正常关闭")
+```
+
+| `readyState` | 含义 |
+| --- | --- |
+| 0 `CONNECTING` | 正在连接 |
+| 1 `OPEN` | 已连接，可以发消息 |
+| 2 `CLOSING` | 正在关闭 |
+| 3 `CLOSED` | 已关闭 |
+
+- `send` 可以发字符串，也可以发 `ArrayBuffer`、`Blob` 等二进制数据，见 [二进制数据](/docs/javascript/binary-data)
+- 接收二进制时，`ws.binaryType = "arraybuffer"` 让收到的数据是 `ArrayBuffer`，默认是 `Blob`
+- `ws.bufferedAmount` 表示还有多少字节没发出去，发送大量数据时可以根据它控制速度
+
+### 心跳和断线重连
+
+实际项目里要自己处理两件事：
+
+- **心跳**：长时间没有数据时，网关、代理可能会悄悄断开连接。定时发一个很小的消息，保持连接活跃，也能发现连接已经失效
+- **重连**：网络波动、服务器重启都会断开，要自动重连，间隔逐渐变长，避免大量客户端同时重连把服务器压垮
+
+```js filename="lib/socket.js"
+export function createSocket(url, { onMessage } = {}) {
+  let ws = null
+  let retries = 0
+  let heartbeatTimer = null
+  let closedByUser = false
+  const queue = [] // 连接还没建立时要发的消息，先存起来
+
+  function connect() {
+    ws = new WebSocket(url)
+
+    ws.addEventListener("open", () => {
+      retries = 0
+      while (queue.length > 0) ws.send(queue.shift())
+      heartbeatTimer = setInterval(() => ws.send(JSON.stringify({ type: "ping" })), 25000)
+    })
+
+    ws.addEventListener("message", (event) => {
+      const data = JSON.parse(event.data)
+      if (data.type === "pong") return
+      onMessage?.(data)
+    })
+
+    ws.addEventListener("close", () => {
+      clearInterval(heartbeatTimer)
+      if (closedByUser) return
+      const delay = Math.min(1000 * 2 ** retries, 30000) // 1 秒、2 秒、4 秒……最多 30 秒
+      retries += 1
+      setTimeout(connect, delay)
+    })
+  }
+
+  connect()
+
+  return {
+    send(data) {
+      const text = JSON.stringify(data)
+      if (ws.readyState === WebSocket.OPEN) ws.send(text)
+      else queue.push(text)
+    },
+    close() {
+      closedByUser = true
+      ws.close(1000, "正常关闭")
+    },
+  }
+}
+```
+
+重连成功后，通常还要告诉服务器“我最后收到的是哪一条”，把断线期间漏掉的消息补回来。
+
+### 服务端
+
+Node.js 里常用 `ws` 这个库：
+
+```js filename="server.mjs"
+import { WebSocketServer } from "ws"
+
+const wss = new WebSocketServer({ port: 8080 })
+
+wss.on("connection", (socket) => {
+  socket.on("message", (raw) => {
+    const data = JSON.parse(raw)
+    if (data.type === "ping") {
+      socket.send(JSON.stringify({ type: "pong" }))
+      return
+    }
+    // 广播给所有在线的客户端
+    for (const client of wss.clients) {
+      if (client.readyState === 1) client.send(JSON.stringify(data))
+    }
+  })
+})
+```
+
+很多 Serverless 平台不支持长时间保持的 WebSocket 连接，Next.js 的路由处理器一般也不用来做 WebSocket 服务。常见的做法是单独部署一个 WebSocket 服务，或者使用专门的实时通信云服务。
+
+### 鉴权
+
+浏览器的 `WebSocket` 不能自定义请求头，常见的鉴权方式：
+
+- 同域时依赖 Cookie，握手请求会自动带上
+- 先通过普通接口换一个短期有效的票据，放在连接地址里
+- 连接建立后，第一条消息发送 token，验证不通过服务器就断开
+
+## 怎么选
+
+| 对比项 | 短轮询 | 长轮询 | SSE | WebSocket |
+| --- | --- | --- | --- | --- |
+| 方向 | 客户端拉取 | 客户端拉取 | 服务器单向推送 | 双向 |
+| 实时性 | 差 | 较好 | 好 | 好 |
+| 协议 | HTTP | HTTP | HTTP | 独立协议 |
+| 断线重连 | 不需要 | 自己处理 | 浏览器自动 | 自己处理 |
+| 二进制 | 支持 | 支持 | 不支持 | 支持 |
+| 实现难度 | 最低 | 中 | 低 | 较高 |
+
+- 数据更新不频繁，几秒的延迟可以接受：短轮询
+- 只需要服务器推送（通知、进度、行情、AI 逐字输出）：SSE 或 fetch 读流
+- 需要频繁双向交互（聊天、协同编辑、多人游戏）：WebSocket
+
+更新一代的 WebTransport 基于 HTTP/3，支持多路的流和不可靠传输，适合音视频、游戏，目前支持还不够广。
+
+## 常见问题
+
+### 开发环境下 SSE 一直没有数据
+
+检查是不是开启了压缩或者代理缓冲，导致消息被攒起来一起发。响应头加上 `Cache-Control: no-transform`，Nginx 里关闭 `proxy_buffering`。
+
+### 页面关了连接还在
+
+在 React 里，`EventSource`、`WebSocket` 要在 `useEffect` 的清理函数里关闭，否则切换页面后连接会一直保持，还会重复创建。
+
+## 小结
+
+- 短轮询最简单但浪费；长轮询让服务器有数据才返回
+- SSE 基于 HTTP，服务器单向推送文本，浏览器自动重连，用 `id` 和 `Last-Event-ID` 补发
+- 需要 POST、自定义请求头时，用 `fetch` 读响应流，按空行切分消息
+- WebSocket 是全双工长连接，要自己做心跳、断线重连和发送队列
+- 只需要推送选 SSE，需要双向交互选 WebSocket

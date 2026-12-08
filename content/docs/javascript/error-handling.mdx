@@ -1,0 +1,170 @@
+代码出错是常态，关键是出错时能被发现、能给用户合适的提示、不会让整个页面挂掉。
+
+## 错误类型
+
+| 类型 | 什么时候出现 | 例子 |
+| --- | --- | --- |
+| `SyntaxError` | 语法错误，代码解析失败 | `JSON.parse("{bad")` |
+| `ReferenceError` | 访问不存在的变量 | 拼错变量名、暂时性死区 |
+| `TypeError` | 值的类型不对 | 读 `undefined` 的属性、调用不是函数的值 |
+| `RangeError` | 数值超出范围 | 栈溢出、`new Array(-1)` |
+| `URIError` | URI 编解码出错 | `decodeURIComponent("%")` |
+| `AggregateError` | 多个错误合在一起 | `Promise.any` 全部失败 |
+
+它们都继承自 `Error`，常用的属性有 `name`、`message` 和 `stack`。
+
+## try、catch 和 finally
+
+```js
+try {
+  const data = JSON.parse(text)
+  render(data)
+} catch (err) {
+  console.error("解析失败：", err.message)
+} finally {
+  hideLoading() // 不管成功失败都会执行
+}
+```
+
+### finally 里的 return 会覆盖结果
+
+```js
+function test() {
+  try {
+    return "try"
+  } finally {
+    return "finally"
+  }
+}
+
+test() // "finally"
+```
+
+`finally` 里写 `return` 或 `throw`，会覆盖 `try`、`catch` 的返回值，甚至把错误吞掉。`finally` 只用来做清理，不要在里面 `return`。
+
+### catch 可以不写参数
+
+ES2019 起，用不到错误对象时可以省略参数，直接写 `catch` 加代码块。
+
+## 抛出和自定义错误
+
+### 抛出 Error 对象
+
+```js
+function divide(a, b) {
+  if (b === 0) throw new RangeError("除数不能为 0")
+  return a / b
+}
+```
+
+始终抛出 `Error` 对象，不要 `throw "出错了"`：字符串没有 `stack`，排查时不知道是在哪里抛的。
+
+### 自定义错误类
+
+```js filename="lib/errors.js"
+export class HttpError extends Error {
+  constructor(status, message) {
+    super(message)
+    this.name = "HttpError"
+    this.status = status
+  }
+}
+
+export class ValidationError extends Error {
+  constructor(field, message) {
+    super(message)
+    this.name = "ValidationError"
+    this.field = field
+  }
+}
+```
+
+```js
+try {
+  await submit(form)
+} catch (err) {
+  if (err instanceof ValidationError) {
+    showFieldError(err.field, err.message)
+  } else if (err instanceof HttpError && err.status === 401) {
+    redirectToLogin()
+  } else {
+    throw err // 不认识的错误，继续往上抛
+  }
+}
+```
+
+### 用 cause 保留原始错误
+
+把底层错误包装成更有意义的错误时，用 ES2022 的 `cause` 把原始错误带上，排查时两层信息都在：
+
+```js
+try {
+  await db.save(order)
+} catch (err) {
+  throw new Error("保存订单失败", { cause: err })
+}
+```
+
+## 异步代码的错误
+
+### 外层 try 捕获不到回调里的错误
+
+```js
+try {
+  setTimeout(() => {
+    throw new Error("定时器里出错")
+  }, 0)
+} catch (err) {
+  console.log("捕获不到") // 不会执行
+}
+```
+
+回调执行时，`try` 所在的代码早就执行完了，错误处理要写在回调内部。
+
+### Promise 和 async 函数
+
+`async` 函数里用 `try` / `catch`，Promise 链用 `.catch()`，详见 [async / await](/docs/javascript/async-await) 和 [Promise](/docs/javascript/promise)。
+
+## 全局兜底
+
+没有被捕获的错误，可以在全局统一收集，上报到监控系统：
+
+```js
+window.addEventListener("error", (event) => {
+  report({ message: event.message, stack: event.error?.stack })
+})
+
+window.addEventListener("unhandledrejection", (event) => {
+  report({ message: String(event.reason) })
+})
+```
+
+Node.js 里对应的是 `process.on("uncaughtException")` 和 `process.on("unhandledRejection")`。
+
+全局兜底只用来记录，不能代替正常的错误处理。React 里渲染出错要用错误边界显示备用界面，Next.js 里对应的是 `error.tsx` 文件。
+
+## 常见问题
+
+### 吞掉错误
+
+```js
+try {
+  doSomething()
+} catch {
+  // 什么也不做
+}
+```
+
+这样出了问题完全没有线索。至少要打印出来；确认可以忽略的，写上注释说明原因。
+
+### 不是所有错误都要 catch
+
+只在知道怎么处理的地方捕获：能重试、能给用户提示、能用默认值兜底。处理不了的就让它往上抛，交给上层或全局兜底。
+
+## 小结
+
+- 常见的内置错误：`SyntaxError`、`ReferenceError`、`TypeError`、`RangeError`
+- `finally` 只做清理，不要在里面 `return`
+- 始终抛出 `Error` 对象；用自定义错误类区分种类，用 `cause` 保留原始错误
+- 异步回调里的错误，外层 `try` 捕获不到
+- 全局用 `error` 和 `unhandledrejection` 兜底上报

@@ -1,0 +1,195 @@
+字符串是最常处理的数据之一。这一篇按用途整理常用方法，以及长度、Unicode 这些容易踩坑的地方。
+
+## 长度和 Unicode
+
+### length 数的不是“字”
+
+JS 的字符串是 UTF-16 编码，`length` 数的是 UTF-16 码元的个数。中文一个字是 1，但 emoji 往往是 2 甚至更多：
+
+```js
+const emoji = "👍"
+const family = "👨‍👩‍👧"
+
+"abc".length // 3
+"中文".length // 2
+emoji.length // 2
+Array.from(emoji).length // 1：按码点拆分
+Array.from(family).length // 5：几个 emoji 用连接符拼在一起
+```
+
+### 按“看到的字符”计数
+
+用户眼里的一个字符叫字素（grapheme）。要准确计数，比如限制昵称长度，用 `Intl.Segmenter`：
+
+```js
+const segmenter = new Intl.Segmenter("zh", { granularity: "grapheme" })
+Array.from(segmenter.segment(family)).length // 1
+```
+
+### 截断时不要切坏 emoji
+
+`slice` 按码元截取，可能把一个 emoji 切成两半，显示成乱码。截断包含 emoji 的文本时，先用 `Array.from` 或 `Intl.Segmenter` 拆开再截。
+
+## 查找
+
+```js
+const url = "https://example.com/docs?page=1"
+
+url.includes("docs") // true
+url.startsWith("https") // true
+url.endsWith(".png") // false
+url.indexOf("/") // 6，找不到返回 -1
+url.lastIndexOf("/") // 19
+url.at(-1) // "1"：取最后一个字符
+```
+
+只判断有没有，用 `includes`、`startsWith`、`endsWith`，比 `indexOf` 更好读。
+
+## 截取
+
+| 方法 | 参数 | 负数 | 备注 |
+| --- | --- | --- | --- |
+| `slice(start, end)` | 开始和结束位置，不含结束 | 支持，从末尾倒数 | 推荐使用 |
+| `substring(start, end)` | 同上 | 当成 0 | 开始大于结束时会自动交换 |
+| `substr(start, length)` | 开始位置和长度 | 支持 | 已废弃，不要用 |
+
+```js
+const text = "Hello World"
+
+text.slice(0, 5) // "Hello"
+text.slice(-5) // "World"
+text.slice(6) // "World"
+```
+
+## 修改
+
+字符串是不可变的，下面这些方法都返回新字符串，原字符串不变。
+
+### 大小写和空白
+
+```js
+"  hi  ".trim() // "hi"
+"  hi  ".trimStart() // "hi  "
+"Hello".toUpperCase() // "HELLO"
+"Hello".toLowerCase() // "hello"
+```
+
+### 补齐和重复
+
+```js
+"5".padStart(2, "0") // "05"：补齐两位，常用于日期时间
+"abc".padEnd(6, ".") // "abc..."
+"-".repeat(10) // "----------"
+```
+
+### 替换
+
+```js
+"a-b-c".replace("-", "_") // "a_b-c"：传字符串时只替换第一个
+"a-b-c".replaceAll("-", "_") // "a_b_c"
+"a-b-c".replace(/-/g, "_") // "a_b_c"：正则加 g 也能全部替换
+```
+
+替换更复杂的规则，见 [正则表达式](/docs/javascript/regex)。
+
+### 拆分和拼接
+
+```js
+"2026-12-08".split("-") // ["2026", "12", "08"]
+"abc".split("") // ["a", "b", "c"]：含 emoji 时用 Array.from
+["a", "b"].join("、") // "a、b"
+```
+
+## 模板字符串
+
+### 插值和换行
+
+```js
+const name = "小明"
+const count = 3
+
+const message = `${name}，你有 ${count} 条新消息`
+const html = `
+  <li>
+    ${name}
+  </li>
+`
+```
+
+### 标签模板
+
+模板字符串前面加一个函数名，函数会拿到拆开的字符串片段和插入的值，可以自己决定怎么拼：
+
+```js
+function safe(strings, ...values) {
+  const escape = (v) =>
+    String(v).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+  return strings.reduce((result, str, i) => result + str + (i < values.length ? escape(values[i]) : ""), "")
+}
+
+const input = "<script>alert(1)</script>"
+safe`<p>${input}</p>` // "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>"
+```
+
+styled-components 这类库就是用标签模板实现的。
+
+### String.raw
+
+不处理反斜杠转义，适合写 Windows 路径或正则：
+
+```js
+String.raw`C:\new\table` // "C:\new\table"：\n 和 \t 不会被转义
+```
+
+## 比较和排序
+
+```js
+"a" < "b" // true：按字符编码比较
+
+const names = ["张三", "李四", "王五"]
+names.sort((a, b) => a.localeCompare(b, "zh-CN")) // 按拼音排序
+
+const collator = new Intl.Collator("zh-CN")
+names.sort(collator.compare) // 排序大量数据时，复用 Collator 更快
+```
+
+### 看起来一样却不相等
+
+同一个字符可能有不同的编码方式，比如 `é` 可以是一个字符，也可以是 `e` 加一个重音符号：
+
+```js
+const a = "\u00e9"
+const b = "e\u0301"
+
+a === b // false
+a.normalize() === b.normalize() // true
+```
+
+比较用户输入的文本前，可以先 `normalize()`。
+
+## 常见问题
+
+### 不能按下标修改
+
+```js
+const s = "hello"
+s[0] = "H" // 无效，非严格模式下也不报错
+const fixed = "H" + s.slice(1) // "Hello"
+```
+
+### 字符串和数字互转
+
+转换规则见 [数据类型](/docs/javascript/data-types)。从输入框拿到的值都是字符串，计算前记得转成数字。
+
+### 编码 URL 报错
+
+字符串里有落单的代理字符（比如把 emoji 切成了两半），`encodeURIComponent` 会抛 `URIError`。ES2024 提供了 `isWellFormed()` 检查和 `toWellFormed()` 修复。
+
+## 小结
+
+- `length` 数的是 UTF-16 码元，emoji 可能算 2 个以上；按字符计数用 `Intl.Segmenter`
+- 判断包含用 `includes`、`startsWith`、`endsWith`
+- 截取用 `slice`，不用 `substr`
+- 字符串不可变，所有方法都返回新字符串
+- 全部替换用 `replaceAll` 或带 `g` 的正则
+- 中文排序用 `localeCompare` 或 `Intl.Collator`

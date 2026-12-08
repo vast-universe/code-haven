@@ -1,0 +1,377 @@
+运算符和流程控制是最基础的语法，但细节很多：逻辑运算符返回的不一定是布尔值，`switch` 用的是严格相等，不写分号时两行代码可能被连成一行。
+
+## 算术运算符
+
+### 取余和指数
+
+```js
+7 % 3 // 1
+-7 % 3 // -1：结果的符号跟被除数一致
+7 % -3 // 1
+5.5 % 2 // 1.5：小数也能取余
+
+2 ** 10 // 1024
+2 ** 3 ** 2 // 512：从右往左算，等于 2 ** 9
+;(-2) ** 2 // 4
+-2 ** 2 // SyntaxError：一元负号和 ** 不能直接写在一起，必须加括号说明意图
+```
+
+`%` 是取余，不是数学上的取模。想要一个永远非负的结果，比如轮播图循环切换下标：
+
+```js
+const mod = (n, m) => ((n % m) + m) % m
+
+mod(-1, 5) // 4：从第 0 张往前翻，回到最后一张
+mod(5, 5) // 0
+```
+
+### 自增和自减
+
+```js
+let i = 1
+const a = i++ // a 是 1，i 变成 2：后置，先返回旧值再加
+const b = ++i // b 是 3，i 变成 3：前置，先加再返回
+```
+
+在表达式里混用前置和后置很容易看错，建议单独写一行 `i += 1`。
+
+### 一元加号
+
+一元加号把值转成数字，规则和 `Number()` 一样：
+
+```js
+;+"42" // 42
+;+"" // 0
+;+[] // 0
+;+new Date() // 时间戳
+```
+
+## 比较运算符
+
+`===`、`==`、大小比较的规则见 [数据类型](/docs/javascript/data-types) 和 [类型转换的底层规则](/docs/javascript/type-conversion-internals)。这里只补一个经常被问到的现象：
+
+```js
+1 < 2 < 3 // true：先算 1 < 2 得到 true，true < 3 就是 1 < 3
+3 > 2 > 1 // false：先算 3 > 2 得到 true，true > 1 就是 1 > 1
+```
+
+判断范围要写成 `min < x && x < max`。
+
+## 逻辑运算符
+
+### 返回的是操作数本身
+
+`&&` 和 `||` 返回的不是布尔值，而是其中一个操作数：
+
+- `a || b`：`a` 是真值就返回 `a`，否则返回 `b`
+- `a && b`：`a` 是假值就返回 `a`，否则返回 `b`
+
+```js
+"" || "默认值" // "默认值"
+"小明" || "默认值" // "小明"
+0 || 10 // 10
+"a" && "b" // "b"
+null && null.name // null：右边不会执行，所以不会报错
+```
+
+### 短路
+
+左边已经能决定结果时，右边根本不会执行：
+
+```js
+isLoggedIn && showDashboard() // 登录了才调用
+user.name || fetchName() // 有名字就不去请求
+```
+
+### React 里的一个坑
+
+```jsx
+{count && <Badge count={count} />} // count 是 0 时，页面上会显示一个 0
+{count > 0 && <Badge count={count} />} // 先转成布尔值
+```
+
+`count && ...` 在 `count` 为 `0` 时返回 `0`，React 会把数字 `0` 渲染出来。
+
+### 转成布尔值
+
+```js
+!!"hello" // true
+!!0 // false
+Boolean(0) // false：和 !! 一样，更好读
+```
+
+只在 `null`、`undefined` 时取默认值用 `??`，见 [可选链和空值合并](/docs/javascript/optional-chaining)。
+
+## 其他运算符
+
+### 三元运算符
+
+```js
+const label = score >= 60 ? "及格" : "不及格"
+```
+
+条件超过两层就别嵌套三元了，改成 `if` 或者查表，读起来清楚得多。
+
+### 逗号运算符
+
+从左往右依次计算，返回最后一个的值：
+
+```js
+const x = (1, 2, 3) // 3
+
+for (let i = 0, j = 10; i < j; i++, j--) {
+  // i 从前往后，j 从后往前
+}
+```
+
+平时只在 `for` 循环里见到。
+
+### typeof 和 void
+
+```js
+typeof undeclaredVariable // "undefined"：访问没声明的变量，用 typeof 不会报错
+typeof value === "string"
+
+void 0 // undefined
+```
+
+`void` 会计算后面的表达式，然后总是返回 `undefined`。在箭头函数里可以用来丢掉返回值：`onClick={() => void save()}`，表示不关心 `save` 返回的 Promise。
+
+`typeof` 遇到暂时性死区里的变量仍然会报错，见 [变量和作用域](/docs/javascript/variables-and-scope)。
+
+### delete
+
+```js
+const user = { name: "小明", age: 18 }
+delete user.age // true，属性被删掉了
+delete user.notExist // true：删不存在的属性也返回 true
+
+const list = [1, 2, 3]
+delete list[1] // list 变成 [1, 空, 3]，长度还是 3
+list.splice(1, 1) // 删除数组元素要用 splice
+```
+
+`delete` 不能删除变量，也删不掉 `configurable` 为 `false` 的属性，严格模式下会报错。删除属性还可能让 V8 的对象变慢，见 [V8 引擎是怎么执行 JS 的](/docs/javascript/v8-engine)。
+
+### in 和 instanceof
+
+```js
+"name" in user // true：会沿着原型链查找
+"toString" in user // true：来自 Object.prototype
+0 in [5] // true：判断数组下标是否存在
+
+class Account {
+  #balance = 0
+  static isAccount(obj) {
+    return #balance in obj // ES2022：判断对象有没有这个私有字段
+  }
+}
+```
+
+`instanceof` 的原理见 [原型和 class](/docs/javascript/prototype-and-class)。
+
+## 运算符优先级
+
+从高到低（同一行的优先级相同）：
+
+| 优先级 | 运算符 |
+| --- | --- |
+| 1 | 分组 `( )` |
+| 2 | 成员访问 `a.b`、`a[b]`，可选链 `?.`，函数调用，带参数的 `new` |
+| 3 | 后置 `++`、`--` |
+| 4 | 逻辑非 `!`、按位非 `~`、一元 `+` `-`、前置 `++` `--`、`typeof`、`void`、`delete`、`await` |
+| 5 | 指数 `**` |
+| 6 | 乘 `*`、除 `/`、取余 `%` |
+| 7 | 加 `+`、减 `-` |
+| 8 | 位移 `<<`、`>>`、`>>>` |
+| 9 | 大小比较 `<`、`>`、`<=`、`>=`，`in`、`instanceof` |
+| 10 | 相等 `==`、`!=`、`===`、`!==` |
+| 11 | 按位与、按位异或、按位或（依次降低） |
+| 12 | 逻辑与 `&&` |
+| 13 | 逻辑或、空值合并 `??` |
+| 14 | 三元、赋值 `=` `+=` 等、箭头函数、`yield` |
+| 15 | 逗号 `,` |
+
+### 容易出错的例子
+
+```js
+!"name" in user // 先算 !"name" 得到 false，变成 "false" in user
+!("name" in user) // 想表达“没有 name 属性”要加括号
+
+typeof a + "b" // typeof 优先，等于 (typeof a) + "b"
+
+1 + 2 + "3" // "33"：从左往右，先算 1 + 2
+"1" + 2 + 3 // "123"
+
+a ?? b || c // SyntaxError：必须用括号说明顺序
+```
+
+记不清的时候，直接加括号，代码也更好读。
+
+## 自动分号插入
+
+JS 允许不写分号，引擎会在“下一行没法接上”的地方自动补上。大部分时候没问题，有两类情况要注意。
+
+### return 后面换行
+
+```js
+function getUser() {
+  return
+  {
+    name: "小明"
+  }
+}
+
+getUser() // undefined
+```
+
+`return` 后面直接换行，会被补上分号，变成 `return;`。返回的对象要和 `return` 写在同一行。
+
+### 行首是括号的语句
+
+下一行以 `(`、`[`、模板字符串、`+`、`-`、`/` 开头时，不会补分号，会和上一行连在一起：
+
+```js
+const a = 1
+const b = a
+;[1, 2].forEach((n) => console.log(n))
+```
+
+如果没有开头那个分号，就会被解析成 `const b = a[1, 2].forEach(...)`。不写分号的风格要在这类行首补一个分号，Prettier 设置 `semi: false` 时会自动处理。
+
+## 条件语句
+
+### if 和提前返回
+
+条件嵌套很深时，先处理不满足的情况并直接返回，主逻辑就不用缩进那么多层：
+
+```js
+function submit(form) {
+  if (!form) return
+  if (!form.email) return showError("请填写邮箱")
+  if (!form.agree) return showError("请同意协议")
+
+  send(form)
+}
+```
+
+### switch
+
+```js
+function getStatusText(status) {
+  switch (status) {
+    case "pending":
+    case "processing": // 两个 case 共用一段代码
+      return "处理中"
+    case "done":
+      return "已完成"
+    default:
+      return "未知状态"
+  }
+}
+```
+
+要点：
+
+- 用 `===` 比较：`switch ("1")` 不会进入 `case 1`
+- 没有 `break` 或 `return` 时，会继续执行下一个 `case`（穿透）
+- 所有 `case` 共用一个作用域，在两个 `case` 里都用 `let` 声明同名变量会报错，需要时用花括号把 `case` 的内容包起来
+
+判断范围时可以写成 `switch (true)`：
+
+```js
+function getLevel(score) {
+  switch (true) {
+    case score >= 90:
+      return "优秀"
+    case score >= 60:
+      return "及格"
+    default:
+      return "不及格"
+  }
+}
+```
+
+分支多、而且只是把一个值映射成另一个值时，用对象查表更简洁，见 [常用设计模式](/docs/javascript/design-patterns) 里的策略模式。
+
+## 循环语句
+
+### for、while 和 do...while
+
+```js
+for (let i = 0; i < 3; i++) {}
+
+let n = 10
+while (n > 0) {
+  n = Math.floor(n / 2)
+}
+
+let input
+do {
+  input = prompt("请输入一个数字")
+} while (Number.isNaN(Number(input))) // 至少执行一次
+```
+
+`do...while` 先执行一次再判断，适合“至少要做一次”的场景。
+
+`for...in` 和 `for...of` 的区别见 [迭代器和生成器](/docs/javascript/iterators-and-generators)。
+
+### break、continue 和标签
+
+`break` 结束整个循环，`continue` 跳过这一轮。嵌套循环里想直接跳出外层，给外层循环加一个标签：
+
+```js
+function findPosition(grid, target) {
+  let position = null
+  outer: for (let row = 0; row < grid.length; row++) {
+    for (let col = 0; col < grid[row].length; col++) {
+      if (grid[row][col] === target) {
+        position = [row, col]
+        break outer // 直接结束外层循环
+      }
+    }
+  }
+  return position
+}
+```
+
+不过更常见的写法是把循环放进函数里，找到后直接 `return`。
+
+### 数组方法里不能 break
+
+`forEach`、`map` 里写 `break` 是语法错误，写 `return` 只是结束这一次回调。需要提前结束时：
+
+- 用 `for...of`
+- 找元素用 `find`、`findIndex`
+- 判断用 `some`（返回 `true` 就停）、`every`（返回 `false` 就停）
+
+## 常见问题
+
+### 把比较写成了赋值
+
+```js
+if ((user.role = "admin")) {
+  // 永远会进来，而且把 role 改掉了
+}
+```
+
+ESLint 的 `no-cond-assign` 规则能检查出这种写法。
+
+### 用小数做循环条件
+
+```js
+for (let x = 0; x !== 1; x += 0.1) {
+  // 死循环：x 永远不会正好等于 1
+}
+```
+
+小数有精度误差，见 [数字的底层表示](/docs/javascript/number-internals)。循环条件用 `<`，或者用整数计数。
+
+## 小结
+
+- `%` 的结果符号跟被除数一致；`**` 从右往左算
+- `&&`、`||` 返回操作数本身，有短路效果；React 里注意 `count && ...` 会渲染出 0
+- `delete` 删数组元素会留下空位，用 `splice`
+- 优先级记不住就加括号；`??` 和 `||` 混用必须加括号
+- 不写分号时，行首是 `(`、`[`、模板字符串的语句前面要补分号
+- `switch` 用 `===` 比较，没有 `break` 会穿透；跳出嵌套循环可以用标签

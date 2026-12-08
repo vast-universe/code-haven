@@ -1,0 +1,154 @@
+JavaScript 有三种声明变量的方式：`var`、`let` 和 `const`。现在写代码基本只用 `let` 和 `const`，但读老代码、面试时还会遇到 `var`，三者的区别要搞清楚。
+
+## var、let 和 const
+
+| 对比项 | var | let | const |
+| --- | --- | --- | --- |
+| 作用域 | 函数作用域 | 块级作用域 | 块级作用域 |
+| 重复声明 | 可以 | 报错 | 报错 |
+| 重新赋值 | 可以 | 可以 | 报错 |
+| 声明前访问 | 得到 `undefined` | 报错 | 报错 |
+| 全局声明时挂到 `window` 上 | 会 | 不会 | 不会 |
+
+```js
+var a = 1
+var a = 2 // 不报错
+
+let b = 1
+let b = 2 // SyntaxError: Identifier 'b' has already been declared
+
+const c = 1
+c = 2 // TypeError: Assignment to constant variable.
+```
+
+### const 不等于不可变
+
+`const` 只保证变量不能重新赋值，它指向的对象内容还是能改：
+
+```js
+const user = { name: "小明" }
+user.name = "小红" // 可以
+user = {} // TypeError
+```
+
+想让对象本身也不能改，用 `Object.freeze()`，但它只冻结第一层，嵌套的对象还是能改。
+
+### 怎么选
+
+默认用 `const`；确实需要重新赋值时（计数器、累加结果）用 `let`；不再用 `var`。
+
+## 作用域
+
+作用域决定了变量在哪里能被访问。
+
+### 三种作用域
+
+```js
+const globalVar = "全局" // 全局作用域
+
+function fn() {
+  const fnVar = "函数内" // 函数作用域
+
+  if (true) {
+    const blockVar = "块内" // 块级作用域，只在这个 if 里有效
+    var notBlock = "var 不认块" // var 会跑到整个函数里
+  }
+
+  console.log(notBlock) // "var 不认块"
+  console.log(blockVar) // ReferenceError
+}
+```
+
+`if`、`for`、`while` 和单独的一对花括号都会形成块级作用域，但只对 `let`、`const`、`class` 有效。
+
+### 作用域链
+
+访问变量时，先在当前作用域找，找不到就去外层找，一直找到全局；还找不到就报 `ReferenceError`。这条查找路径就是作用域链。
+
+作用域在**写代码的时候**就确定了（词法作用域），和函数在哪里调用无关：
+
+```js
+const name = "全局"
+
+function outer() {
+  const name = "outer"
+  function inner() {
+    console.log(name)
+  }
+  return inner
+}
+
+const fn = outer()
+fn() // "outer"：看的是 inner 定义在哪，而不是在哪调用
+```
+
+## 变量提升和暂时性死区
+
+### var 和函数声明的提升
+
+JS 执行一段代码前，会先把声明“提”到作用域顶部。`var` 只提升声明、不提升赋值；函数声明会整个提升：
+
+```js
+console.log(x) // undefined
+var x = 1
+
+sayHi() // "hi"：函数声明可以在定义之前调用
+function sayHi() {
+  console.log("hi")
+}
+
+sayHello() // TypeError: sayHello is not a function
+var sayHello = function () {}
+```
+
+最后一个例子里，`sayHello` 是用 `var` 声明的变量，提升后值是 `undefined`，所以调用会报错。
+
+### let 和 const 的暂时性死区
+
+`let`、`const` 其实也会提升，但从块开始到声明那一行之间不能访问，这段区域叫暂时性死区（TDZ）：
+
+```js
+console.log(y) // ReferenceError: Cannot access 'y' before initialization
+let y = 1
+```
+
+这反而是好事：在声明前使用变量基本都是 bug，直接报错比悄悄得到 `undefined` 更容易发现。
+
+提升在引擎里到底是怎么发生的，见 [执行上下文和调用栈](/docs/javascript/execution-context)。
+
+## 常见问题
+
+### 循环里的 var
+
+```js
+for (var i = 0; i < 3; i++) {
+  setTimeout(() => console.log(i))
+}
+// 3 3 3
+
+for (let i = 0; i < 3; i++) {
+  setTimeout(() => console.log(i))
+}
+// 0 1 2
+```
+
+`var` 在整个循环里只有一个 `i`，定时器执行时循环早已结束；`let` 每轮循环都会创建一个新的 `i`。
+
+### 忘了写声明关键字
+
+```js
+function fn() {
+  count = 1 // 忘了写 let
+}
+fn()
+console.log(count) // 1：非严格模式下变成了全局变量
+```
+
+严格模式下这样写会直接报错。ES Module 和 `class` 内部默认就是严格模式。
+
+## 小结
+
+- 默认用 `const`，需要重新赋值时用 `let`，不用 `var`
+- `let`、`const` 是块级作用域，`var` 是函数作用域
+- 作用域在定义时确定，变量沿作用域链从内往外找
+- `var` 在声明前访问得到 `undefined`，`let`、`const` 会报错（暂时性死区）

@@ -1,0 +1,137 @@
+DOM 是浏览器把 HTML 解析成的一棵对象树，JS 通过它来读取和修改页面。用 React、Vue 时很少直接操作 DOM，但理解它对排查问题、写原生小功能都很有帮助。
+
+## 查找元素
+
+### querySelector
+
+用 CSS 选择器查找，是最常用的方式：
+
+```js
+const title = document.querySelector("h1") // 第一个匹配的元素，没有返回 null
+const items = document.querySelectorAll(".list li") // 所有匹配的元素
+
+items.forEach((item) => console.log(item.textContent))
+```
+
+### 其他查找方式
+
+```js
+document.getElementById("app") // 按 id 查找，最快
+element.querySelector(".child") // 在某个元素内部查找
+
+element.closest(".card") // 从自己开始往上找最近的祖先
+element.matches(".active") // 判断自己是否匹配某个选择器
+
+element.parentElement // 父元素
+element.children // 子元素
+element.nextElementSibling // 下一个兄弟元素
+```
+
+`querySelectorAll` 返回的是 `NodeList`，有 `forEach`，但没有 `map`、`filter`，需要时先用 `Array.from()` 转成数组。
+
+## 修改元素
+
+### 内容
+
+```js
+el.textContent = "纯文本" // 当成文本，安全
+el.innerHTML = "<strong>加粗</strong>" // 当成 HTML 解析
+```
+
+<Callout title="小心 innerHTML">
+  把用户输入的内容放进 `innerHTML`，对方就能注入脚本（XSS 攻击）。显示文本一律用 `textContent`。
+</Callout>
+
+### 属性
+
+```js
+link.href = "/docs"
+img.setAttribute("alt", "封面")
+img.getAttribute("alt") // "封面"
+btn.removeAttribute("disabled")
+
+// 自定义数据属性 data-*
+// HTML：<div data-user-id="42">
+el.dataset.userId // "42"：短横线命名自动转成驼峰
+```
+
+### class 和样式
+
+```js
+el.classList.add("active")
+el.classList.remove("hidden")
+el.classList.toggle("open") // 有就删，没有就加
+el.classList.contains("active") // true
+
+el.style.color = "red"
+el.style.setProperty("--progress", "50%") // 设置 CSS 变量
+
+getComputedStyle(el).width // 读取最终生效的样式
+```
+
+改样式优先切换 class，把具体样式留在 CSS 里。
+
+## 创建和删除元素
+
+### 创建和插入
+
+```js
+const li = document.createElement("li")
+li.textContent = "新的一项"
+li.className = "item"
+
+list.append(li) // 加到末尾
+list.prepend(li) // 加到开头
+target.before(li) // 加到 target 前面
+target.after(li) // 加到 target 后面
+```
+
+### 删除和替换
+
+```js
+li.remove()
+oldEl.replaceWith(newEl)
+list.replaceChildren() // 清空所有子元素
+```
+
+### 批量插入
+
+一次插入很多元素时，先放进 `DocumentFragment`，最后一次性插入，减少页面重排：
+
+```js
+const fragment = document.createDocumentFragment()
+
+for (const name of names) {
+  const li = document.createElement("li")
+  li.textContent = name
+  fragment.append(li)
+}
+
+list.append(fragment)
+```
+
+## 常见问题
+
+### 获取元素得到 null
+
+脚本执行时元素还没解析出来。几种解决办法：
+
+- `script` 标签加 `defer`，或者用 `type="module"`
+- 把 `script` 放到 `body` 最后
+- 在 `DOMContentLoaded` 事件里执行
+
+### 频繁读写导致卡顿
+
+在循环里交替“读布局属性（`offsetHeight` 等）”和“改样式”，会让浏览器反复重新计算布局。先把要读的都读完，再统一修改。
+
+### 在 React 里操作 DOM
+
+React 里要拿到 DOM 元素用 `useRef`，在 `useEffect` 里操作，不要用 `document.querySelector` 去找组件里的元素，见 [useEffect](/docs/react/use-effect)。
+
+## 小结
+
+- 查找用 `querySelector`、`querySelectorAll`，往上找用 `closest`
+- 显示文本用 `textContent`，不要把用户输入放进 `innerHTML`
+- 切换样式用 `classList`，自定义数据用 `dataset`
+- 创建用 `createElement`，插入用 `append`、`before`、`after`，删除用 `remove`
+- 观察元素是否可见、尺寸和 DOM 的变化，见 [几个 Observer](/docs/javascript/observers)

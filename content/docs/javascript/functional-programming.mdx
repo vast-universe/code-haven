@@ -1,0 +1,166 @@
+函数式编程是一种写代码的思路：尽量用纯函数、不修改数据、把小函数组合成大功能。不需要全盘照搬，但它的很多想法已经是前端的日常写法，React 就深受它的影响。
+
+## 纯函数
+
+### 什么是纯函数
+
+满足两个条件：
+
+1. 同样的输入，永远得到同样的输出
+2. 没有副作用：不修改外部变量、不修改参数、不发请求、不操作 DOM
+
+```js
+// 纯函数
+const add = (a, b) => a + b
+const getTotal = (items) => items.reduce((sum, item) => sum + item.price, 0)
+
+// 不纯：修改了外部变量
+let total = 0
+const addToTotal = (n) => (total += n)
+
+// 不纯：修改了传进来的参数
+const addTag = (user, tag) => {
+  user.tags.push(tag)
+  return user
+}
+
+// 不纯：结果依赖当前时间
+const isExpired = (date) => date < Date.now()
+```
+
+### 好处
+
+- 好测试：给个输入，检查输出就行，不用准备环境
+- 好理解：看函数本身就知道它做了什么，不用担心它偷偷改了什么
+- 能缓存：同样的输入结果一样，可以直接缓存，见 [手写常用工具函数](/docs/javascript/handwritten-utils)
+
+### 副作用不可避免
+
+程序总要发请求、改页面、存数据。函数式的思路不是消灭副作用，而是把它们**集中**到少数地方，其余的逻辑都写成纯函数。React 里，组件渲染要保持纯净，副作用放进事件处理函数和 `useEffect`。
+
+## 不可变数据
+
+不直接修改原来的数据，而是创建一份新的：
+
+```js
+const user = { name: "小明", age: 18, tags: ["前端"] }
+
+const older = { ...user, age: 19 } // 改属性
+const withTag = { ...user, tags: [...user.tags, "React"] } // 加元素
+const removed = list.filter((item) => item.id !== id) // 删元素
+const updated = list.map((item) => (item.id === id ? { ...item, done: true } : item)) // 改某一项
+const sorted = list.toSorted((a, b) => a.age - b.age) // 排序不改原数组
+```
+
+好处是：数据什么时候变的、变成了什么，一目了然；比较新旧数据只要比较引用，`prev === next` 就知道有没有变化。React 判断 state 是否改变、`memo` 判断要不要重新渲染，都依赖这一点。
+
+嵌套很深的数据，手动展开很麻烦，可以用 Immer 这类库，用“修改”的写法生成新数据。
+
+不修改原数组的方法见 [数组常用方法](/docs/javascript/arrays)。
+
+## 声明式和命令式
+
+- 命令式：一步步告诉计算机**怎么做**
+- 声明式：描述**要什么**，具体步骤交给函数
+
+```js
+// 命令式
+const names = []
+for (const user of users) {
+  if (user.active) {
+    names.push(user.name)
+  }
+}
+
+// 声明式
+const activeNames = users.filter((u) => u.active).map((u) => u.name)
+```
+
+声明式的代码更短，意图更清楚。React 的 JSX 也是声明式的：描述界面应该长什么样，而不是一步步操作 DOM。
+
+## 函数组合
+
+### pipe 和 compose
+
+把多个小函数串成一个大函数：
+
+```js
+const pipe =
+  (...fns) =>
+  (value) =>
+    fns.reduce((acc, fn) => fn(acc), value) // 从左往右执行
+
+const compose =
+  (...fns) =>
+  (value) =>
+    fns.reduceRight((acc, fn) => fn(acc), value) // 从右往左执行
+```
+
+### 例子：生成文章的地址
+
+```js
+const trim = (s) => s.trim()
+const lower = (s) => s.toLowerCase()
+const removeSymbols = (s) => s.replace(/[^\p{L}\p{N}\s-]/gu, "")
+const dashify = (s) => s.replace(/\s+/g, "-")
+
+const slugify = pipe(trim, lower, removeSymbols, dashify)
+
+slugify("  Hello World! ") // "hello-world"
+```
+
+每个小函数都很简单、能单独测试，组合起来就是一个完整的功能。这个文档站给标题生成锚点 id，用的就是类似的规则。
+
+JS 有一个管道运算符的提案，可以直接写成链式的样子，但还没有进入标准。
+
+### 柯里化
+
+把多参数函数变成可以分步传参的函数，方便组合，实现见 [手写常用工具函数](/docs/javascript/handwritten-utils)。
+
+```js
+const filterBy = (key) => (value) => (list) => list.filter((item) => item[key] === value)
+
+const getAdmins = filterBy("role")("admin")
+getAdmins(users)
+```
+
+## 在前端里的体现
+
+| 思想 | 体现 |
+| --- | --- |
+| 纯函数 | React 组件渲染要纯净；同样的 props 和 state 渲染出同样的界面 |
+| 不可变数据 | React、Redux 更新 state 要返回新对象 |
+| 纯函数处理状态 | `useReducer`、Redux 的 reducer：根据旧状态和动作返回新状态 |
+| 高阶函数 | `map`、`filter`、`reduce`，React 的高阶组件 |
+| 组合 | 自定义 Hooks、组件组合 |
+
+```js
+function todoReducer(state, action) {
+  switch (action.type) {
+    case "add":
+      return [...state, { id: action.id, text: action.text, done: false }]
+    case "toggle":
+      return state.map((t) => (t.id === action.id ? { ...t, done: !t.done } : t))
+    default:
+      return state
+  }
+}
+```
+
+## 常见问题
+
+### 不要过度
+
+函数式不是越多越好。`reduce` 嵌套几层、柯里化套好几层，读起来比普通的循环还难懂。能用 `filter` 加 `map` 说清楚的，就别硬写成一个 `reduce`。
+
+### 性能
+
+`filter().map().filter()` 每一步都会遍历一次、生成一个新数组。数据量很大（几十万条）而且确实成了瓶颈时，合并成一次循环；平时可读性更重要。
+
+## 小结
+
+- 纯函数：同样输入同样输出，没有副作用；把副作用集中到少数地方
+- 不可变数据：不改原数据，创建新的；React 依赖它判断是否变化
+- 声明式写法描述“要什么”，比命令式更清楚
+- 用 `pipe` 把小函数组合成大功能
+- 适度使用，可读性优先

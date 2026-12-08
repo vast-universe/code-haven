@@ -1,0 +1,87 @@
+欢迎来到 **code-haven** 的文档。这里按方向和技术整理学习笔记，每一页都是一个 `.mdx` 文件，MDX 就是可以直接写 React 组件的 Markdown。
+
+## 文档怎么组织
+
+一共四层：
+
+| 层级 | 例子 | 体现在哪 |
+| --- | --- | --- |
+| 方向 | 前端、语言基础、后端、DevOps / 工具、AI | 文档首页分块、技术切换菜单分组 |
+| 技术 | React、Vue、JavaScript、Git | 地址第一层 `/docs/react`，`content/docs` 下的目录 |
+| 分组 | 基础、Hooks、进阶 | 左侧菜单的折叠分组 |
+| 文档 | useEffect 的用法 | 地址第二层 `/docs/react/use-effect`，一个 `.mdx` 文件 |
+
+方向只用来分组展示，不出现在地址里。以后把某个技术挪到别的方向，链接也不会变。
+
+分组还可以设置层级 `level`：`basic`（基础）、`advanced`（进阶）、`interview`（面试）。左侧菜单和技术首页会按层级分成几段，文档页标题上方也会显示对应的标签。不写就不分段。
+
+## 页面布局
+
+- **文档首页** `/docs`：按方向列出所有技术，下面是最近更新的文档
+- **技术首页** `/docs/react`：这个技术下的所有文档，按分组排列
+- **文档页** `/docs/react/use-effect`：左侧菜单（顶部可以切换技术）、中间正文、右侧本页目录
+
+小屏幕下，左侧菜单收进左上角的菜单按钮，右侧目录会隐藏。
+
+## 新增一篇文档
+
+以给 React 加一篇 `use-effect` 为例：
+
+1. 新建 `content/docs/react/use-effect.mdx`，写上正文（不用写一级标题）
+2. 打开 `lib/docs.ts`，找到 `slug: "react"` 那一项，在它的 `sections` 里登记：
+
+```ts filename="lib/docs.ts"
+sections: [
+  {
+    title: "Hooks",
+    level: "basic", // 可选：basic 基础、advanced 进阶、interview 面试
+    items: [
+      {
+        slug: "use-effect",
+        title: "useEffect",
+        description: "副作用、依赖数组和清理函数。",
+      },
+    ],
+  },
+],
+```
+
+3. 打开 `/docs/react/use-effect` 就能看到，左侧菜单和技术首页会自动出现
+
+<Callout title="提示">
+  文件名和 `slug` 必须一致。只建文件不登记，访问会显示 404。页面标题和描述来自 `lib/docs.ts`。
+</Callout>
+
+## 新增一个技术
+
+在 `lib/docs.ts` 的 `techs` 里加一项，再新建对应的 `content/docs/<技术>/` 目录：
+
+```ts filename="lib/docs.ts"
+{
+  slug: "redux",
+  title: "Redux",
+  description: "全局状态管理。",
+  category: "frontend",
+  badge: "Rx",
+  color: "bg-purple-600 text-white",
+  sections: [],
+},
+```
+
+- `category` 决定放在哪个方向下，可选值写在同一个文件的 `categories` 里
+- `badge` 是徽章上的文字，`color` 是徽章的 Tailwind 颜色类
+
+## 搜索文档
+
+按 `⌘K`（Windows 上是 `Ctrl K`）或 `/` 打开搜索，会搜全部技术的标题、章节和正文。多个关键词用空格分开，结果按文档分组，点击直接跳到对应章节。
+
+搜索索引由 `scripts/build-search-index.mjs` 生成：
+
+```bash filename="终端"
+npm run docs:index   # 手动生成一次
+npm run docs:watch   # 改文档时自动重新生成
+```
+
+`npm run dev` 和 `npm run build` 之前会自动生成一次。
+
+接下来看看 [MDX 写作指南](/docs/guide/writing-mdx)，了解各种写法在页面上的效果。

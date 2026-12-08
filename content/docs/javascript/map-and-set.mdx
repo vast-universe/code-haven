@@ -1,0 +1,173 @@
+`Map` 是键值对集合，`Set` 是不重复值的集合。它们都是 ES6 加入的，有些场景比普通对象和数组更合适。
+
+## Map
+
+### Map 的基本用法
+
+```js
+const map = new Map()
+
+map.set("name", "小明")
+map.set(1, "数字做键")
+map.set({ id: 1 }, "对象做键")
+
+map.get("name") // "小明"
+map.has(1) // true
+map.size // 3
+map.delete(1)
+map.clear()
+
+// 用二维数组初始化
+const roles = new Map([
+  ["admin", "管理员"],
+  ["user", "普通用户"],
+])
+```
+
+### 遍历
+
+`Map` 会记住插入顺序：
+
+```js
+for (const [key, value] of roles) {
+  console.log(key, value)
+}
+
+roles.forEach((value, key) => console.log(key, value))
+
+;[...roles.keys()] // ["admin", "user"]
+;[...roles.values()] // ["管理员", "普通用户"]
+```
+
+### 和普通对象的区别
+
+| 对比项 | Map | 普通对象 |
+| --- | --- | --- |
+| 键的类型 | 任意值，包括对象 | 只能是字符串或 Symbol |
+| 顺序 | 按插入顺序 | 整数键会被排到前面 |
+| 获取数量 | `map.size` | `Object.keys(obj).length` |
+| 频繁增删 | 性能更好 | 一般 |
+| 转 JSON | 不能直接转 | 可以 |
+| 原型上的默认键 | 没有 | 有，比如 `toString` |
+
+键是固定的结构化数据（比如接口返回的用户信息）用对象；键是动态的、要频繁增删、或者键不是字符串时用 `Map`。
+
+## Set
+
+### Set 的基本用法
+
+```js
+const set = new Set([1, 2, 2, 3])
+
+set.size // 3：重复的 2 只保留一个
+set.add(4)
+set.has(2) // true
+set.delete(1)
+
+for (const value of set) {
+  console.log(value)
+}
+```
+
+`Set` 判断重复用的是类似 `===` 的规则，但认为 `NaN` 等于 `NaN`。两个内容一样的对象仍然算不同的值。
+
+### 数组去重
+
+```js
+const list = [1, 2, 2, 3, 3]
+const unique = [...new Set(list)] // [1, 2, 3]
+
+// 按某个字段去重
+const users = [{ id: 1 }, { id: 1 }, { id: 2 }]
+const byId = [...new Map(users.map((u) => [u.id, u])).values()]
+```
+
+### 交集、并集和差集
+
+ES2025 给 `Set` 加了集合运算方法，2024 年起主流浏览器都已支持：
+
+```js
+const a = new Set([1, 2, 3])
+const b = new Set([2, 3, 4])
+
+a.union(b) // Set { 1, 2, 3, 4 }：并集
+a.intersection(b) // Set { 2, 3 }：交集
+a.difference(b) // Set { 1 }：差集
+a.symmetricDifference(b) // Set { 1, 4 }：只在一边有的
+a.isSubsetOf(new Set([1, 2, 3, 4])) // true：是否子集
+```
+
+需要兼容旧环境时，用数组方法实现：
+
+```js
+const intersection = new Set([...a].filter((x) => b.has(x)))
+```
+
+用 `set.has` 判断是否存在比数组的 `includes` 快，数据量大时可以先把数组转成 `Set`。
+
+## WeakMap 和 WeakSet
+
+### 弱引用
+
+`WeakMap` 的键、`WeakSet` 的值只能是对象，而且是**弱引用**：对象在别的地方没人用了，就会被垃圾回收，不会因为放在 `WeakMap` 里而一直占着内存。
+
+代价是：不能遍历，没有 `size`，也不能 `clear`。
+
+### 使用场景
+
+给对象附加额外数据，又不想修改对象本身：
+
+```js
+const cache = new WeakMap()
+
+function getSize(element) {
+  if (cache.has(element)) return cache.get(element)
+  const size = element.getBoundingClientRect()
+  cache.set(element, size)
+  return size
+}
+```
+
+DOM 元素被移除后，对应的缓存也会跟着被回收。
+
+用 `WeakSet` 标记处理过的对象：
+
+```js
+const handled = new WeakSet()
+
+function handle(obj) {
+  if (handled.has(obj)) return
+  handled.add(obj)
+  // ...
+}
+```
+
+## 常见问题
+
+### Map 转成 JSON
+
+`JSON.stringify(map)` 只会得到 `"{}"`。先转成普通对象或数组：
+
+```js
+const map = new Map([["a", 1]])
+
+JSON.stringify(Object.fromEntries(map)) // '{"a":1}'
+JSON.stringify([...map]) // '[["a",1]]'
+
+new Map(Object.entries({ a: 1 })) // 对象转回 Map
+```
+
+### 在 React state 里用 Map 或 Set
+
+直接 `map.set()` 修改原来的 Map，React 检测不到变化。要创建一个新的：
+
+```js
+setSelected((prev) => new Set(prev).add(id))
+```
+
+## 小结
+
+- `Map` 的键可以是任意值，保持插入顺序，用 `size` 取数量
+- `Set` 存不重复的值，`[...new Set(list)]` 是最常用的去重写法
+- ES2025 起 `Set` 自带 `union`、`intersection`、`difference` 等方法
+- `WeakMap`、`WeakSet` 是弱引用，不能遍历，适合给对象附加数据

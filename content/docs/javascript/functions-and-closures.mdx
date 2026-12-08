@@ -1,0 +1,177 @@
+函数是 JS 里最核心的东西：它既能被调用，也能像普通值一样被传来传去。闭包就是建立在这一点上的。
+
+## 函数的几种写法
+
+### 声明、表达式和箭头函数
+
+```js
+// 函数声明：会整体提升，可以在定义之前调用
+function add(a, b) {
+  return a + b
+}
+
+// 函数表达式：赋值给变量，不能在定义前调用
+const sub = function (a, b) {
+  return a - b
+}
+
+// 箭头函数：写法最短
+const mul = (a, b) => a * b
+const square = (n) => n * n
+const getUser = () => ({ name: "小明" }) // 返回对象要加括号
+```
+
+### 箭头函数和普通函数的区别
+
+| 对比项 | 普通函数 | 箭头函数 |
+| --- | --- | --- |
+| 自己的 `this` | 有，取决于怎么调用 | 没有，用外层的 |
+| `arguments` | 有 | 没有，用剩余参数代替 |
+| 能否 `new` | 能 | 不能 |
+
+`this` 的规则见 [this 指向](/docs/javascript/this)。
+
+### 默认参数
+
+```js
+function greet(name = "游客", greeting = "你好") {
+  return `${greeting}，${name}`
+}
+
+greet() // "你好，游客"
+greet("小明") // "你好，小明"
+greet(undefined, "早上好") // "早上好，游客"
+greet(null) // "你好，null"：只有 undefined 会触发默认值
+```
+
+参数不确定有几个时，用剩余参数 `...args`，见 [解构、展开和剩余参数](/docs/javascript/destructuring-and-spread)。
+
+## 闭包
+
+### 什么是闭包
+
+函数能“记住”它定义时所在作用域里的变量，即使外层函数已经执行完了，这种现象就叫闭包。
+
+```js
+function createCounter() {
+  let count = 0
+  return function () {
+    count += 1
+    return count
+  }
+}
+
+const counter = createCounter()
+counter() // 1
+counter() // 2
+
+const another = createCounter()
+another() // 1：每次调用 createCounter 都有一份独立的 count
+```
+
+`createCounter` 执行完后，`count` 本该被回收，但返回的函数还引用着它，所以它会一直保留。底层原理见 [执行上下文和调用栈](/docs/javascript/execution-context)。
+
+### 私有变量
+
+外面拿不到 `count`，只能通过暴露的方法操作它：
+
+```js
+function createWallet(initial = 0) {
+  let balance = initial
+
+  return {
+    deposit(amount) {
+      balance += amount
+    },
+    getBalance() {
+      return balance
+    },
+  }
+}
+
+const wallet = createWallet(100)
+wallet.deposit(50)
+wallet.getBalance() // 150
+wallet.balance // undefined
+```
+
+### 防抖和节流
+
+闭包最常见的实际用法。两者都是限制函数的执行频率：
+
+- **防抖**：停下来一段时间后才执行一次，适合搜索框输入
+- **节流**：一段时间内最多执行一次，适合滚动、拖拽
+
+```js filename="utils/debounce.js"
+export function debounce(fn, delay = 300) {
+  let timer = null
+  return function (...args) {
+    clearTimeout(timer)
+    timer = setTimeout(() => fn.apply(this, args), delay)
+  }
+}
+
+export function throttle(fn, interval = 300) {
+  let last = 0
+  return function (...args) {
+    const now = Date.now()
+    if (now - last >= interval) {
+      last = now
+      fn.apply(this, args)
+    }
+  }
+}
+```
+
+```js
+const onInput = debounce((e) => {
+  console.log("搜索：", e.target.value)
+}, 500)
+
+input.addEventListener("input", onInput)
+```
+
+`timer` 和 `last` 就是靠闭包在多次调用之间保留下来的。
+
+## 高阶函数
+
+接收函数作为参数、或者返回一个函数的函数，叫高阶函数。`map`、`filter`、`debounce` 都是。
+
+```js
+// 返回函数：先固定一部分参数
+const multiply = (a) => (b) => a * b
+const double = multiply(2)
+const triple = multiply(3)
+double(5) // 10
+triple(5) // 15
+
+// 接收函数：把多个函数串起来，从左往右执行
+const pipe =
+  (...fns) =>
+  (value) =>
+    fns.reduce((acc, fn) => fn(acc), value)
+
+const format = pipe(
+  (s) => s.trim(),
+  (s) => s.toLowerCase(),
+)
+format("  Hello ") // "hello"
+```
+
+## 常见问题
+
+### 闭包导致内存一直占用
+
+闭包引用的变量不会被回收。如果引用了很大的对象（比如整个列表数据），而闭包函数又一直存在（比如挂在全局事件上），这块内存就一直释放不掉。不用的事件监听要及时移除。
+
+### 循环里的闭包
+
+用 `var` 写循环时，所有闭包共享同一个变量，见 [变量和作用域](/docs/javascript/variables-and-scope) 里的例子。用 `let` 就没有这个问题。
+
+## 小结
+
+- 三种写法：函数声明、函数表达式、箭头函数
+- 箭头函数没有自己的 `this` 和 `arguments`，不能 `new`
+- 默认参数只在传 `undefined` 时生效
+- 闭包 = 函数 + 它定义时能访问的变量，常用于私有变量、防抖、节流
+- 高阶函数接收或返回函数

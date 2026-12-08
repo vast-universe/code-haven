@@ -1,0 +1,156 @@
+Promise 是一个代表“未来结果”的对象，用来替代层层嵌套的回调函数。`async` / `await` 也是建立在 Promise 之上的。
+
+## 三种状态
+
+一个 Promise 只会处于三种状态之一：
+
+- **pending**：进行中
+- **fulfilled**：成功，有一个结果值
+- **rejected**：失败，有一个失败原因
+
+状态只能从 pending 变成 fulfilled 或 rejected，而且**只变一次**，变了就不会再改。
+
+### 创建 Promise
+
+```js
+const p = new Promise((resolve, reject) => {
+  setTimeout(() => {
+    const ok = Math.random() > 0.5
+    if (ok) resolve("成功的数据")
+    else reject(new Error("失败了"))
+  }, 1000)
+})
+```
+
+传给 `new Promise` 的函数会**立刻同步执行**。实际开发中自己 `new Promise` 的机会不多，主要是把基于回调的老 API 包装一下：
+
+```js
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+await sleep(1000)
+```
+
+## 链式调用
+
+### then、catch 和 finally
+
+```js
+fetch("/api/user")
+  .then((res) => res.json())
+  .then((user) => {
+    console.log(user)
+  })
+  .catch((err) => {
+    console.error("出错了", err)
+  })
+  .finally(() => {
+    console.log("不管成功失败都会执行，适合关闭 loading")
+  })
+```
+
+### then 返回新的 Promise
+
+每个 `then` 都会返回一个新的 Promise，所以能一直链下去：
+
+- 回调返回普通值：下一个 `then` 拿到这个值
+- 回调返回 Promise：等它完成，下一个 `then` 拿到它的结果
+- 回调抛出错误：跳过后面的 `then`，进入最近的 `catch`
+
+```js
+Promise.resolve(1)
+  .then((n) => n + 1) // 2
+  .then((n) => {
+    throw new Error("出错")
+  })
+  .then(() => console.log("被跳过"))
+  .catch((err) => {
+    console.log(err.message) // "出错"
+    return "恢复了"
+  })
+  .then((v) => console.log(v)) // "恢复了"：catch 之后链还能继续
+```
+
+## 并发方法
+
+同时发起多个异步操作时，用 Promise 的静态方法：
+
+| 方法 | 什么时候完成 | 结果 |
+| --- | --- | --- |
+| `Promise.all` | 全部成功；有一个失败就立刻失败 | 所有结果组成的数组 |
+| `Promise.allSettled` | 全部结束，不管成功失败 | 每一项的状态和结果 |
+| `Promise.race` | 第一个结束的，不管成功失败 | 第一个的结果 |
+| `Promise.any` | 第一个成功的；全部失败才失败 | 第一个成功的结果 |
+
+### all 和 allSettled
+
+```js
+const [user, posts] = await Promise.all([
+  fetch("/api/user").then((r) => r.json()),
+  fetch("/api/posts").then((r) => r.json()),
+])
+
+const results = await Promise.allSettled([task1(), task2()])
+results.forEach((r) => {
+  if (r.status === "fulfilled") console.log(r.value)
+  else console.log(r.reason)
+})
+```
+
+互相依赖、缺一不可时用 `all`；希望部分失败也能拿到其他结果时用 `allSettled`。
+
+### 用 race 实现超时
+
+```js
+function withTimeout(promise, ms) {
+  const timeout = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error("超时")), ms),
+  )
+  return Promise.race([promise, timeout])
+}
+
+await withTimeout(fetch("/api/slow"), 3000)
+```
+
+对于 `fetch`，更好的做法是用 `AbortSignal.timeout`，见 [网络请求](/docs/javascript/fetch)。
+
+## 常见问题
+
+### then 里忘了 return
+
+```js
+getUser()
+  .then((user) => {
+    getPosts(user.id) // 忘了 return
+  })
+  .then((posts) => {
+    console.log(posts) // undefined
+  })
+```
+
+在 `then` 里发起新的异步操作，一定要 `return` 出去，链才能等它完成。
+
+### 没有处理的失败
+
+Promise 失败了却没有 `catch`，浏览器控制台会报 `Uncaught (in promise)`，Node.js 默认会直接退出进程。每条 Promise 链的末尾都要有错误处理。
+
+### 在外面控制 Promise 的结果
+
+需要在 `new Promise` 外面调用 `resolve` 时，可以用 ES2024 的 `Promise.withResolvers`：
+
+```js
+const { promise, resolve, reject } = Promise.withResolvers()
+
+button.addEventListener("click", () => resolve("点了"), { once: true })
+await promise
+```
+
+## 小结
+
+- 三种状态：pending、fulfilled、rejected，只变一次
+- `new Promise` 的函数体同步执行，`then` 的回调是微任务
+- 每个 `then` 返回新 Promise，回调里返回的值会传给下一个
+- 并发：全部成功用 `all`，都要结果用 `allSettled`，要最快的用 `race`，要第一个成功的用 `any`
+- 链里发起异步操作要 `return`，链尾要有 `catch`
+- 想知道内部是怎么实现的，见 [手写 Promise](/docs/javascript/handwritten-promise)

@@ -1,66 +1,756 @@
+// 文档目录：方向 → 技术 → 分组 → 文档。
+// - 方向（category）只用来在首页、技术切换菜单里分组，不出现在地址里
+// - 技术（tech）是地址的第一层：/docs/<技术>
+// - 文档对应 content/docs/<技术>/<文档>.mdx，地址是 /docs/<技术>/<文档>
+//
+// 新增文档：在 content/docs/<技术>/ 下新建 .mdx，再到下面对应技术的 sections 里登记。
+// 新增技术：在 techs 里加一项，并新建 content/docs/<技术>/ 目录。
+// 注意：这个文件也会被 scripts/build-search-index.mjs 直接用 Node 读取，不要 import 别的文件。
+
 export type DocMeta = {
-  /** 对应 content/docs/<slug>.mdx，也是访问路径 /docs/<slug> */
+  /** 文件名（不含 .mdx），也是地址最后一段 */
   slug: string;
   title: string;
   description: string;
 };
 
+/** 分组所属的层级：在左侧菜单和技术首页里分成「基础 / 进阶 / 面试」三段 */
+export type DocLevel = "basic" | "advanced" | "interview";
+
+export const levels: Record<DocLevel, { title: string; description: string }> = {
+  basic: {
+    title: "基础",
+    description: "语法、常用 API 和日常开发必会的内容，建议按顺序看。",
+  },
+  advanced: {
+    title: "进阶",
+    description: "底层原理、运行机制和更专业的浏览器能力，有了基础再看。",
+  },
+  interview: {
+    title: "面试",
+    description: "按主题整理的高频面试题，答案链接到对应的详细文章。",
+  },
+};
+
 export type DocSection = {
   title: string;
+  /** 可选；不写时菜单里不显示层级标题 */
+  level?: DocLevel;
   items: DocMeta[];
 };
 
-// 文档目录：分组和顺序就是左侧菜单、搜索结果和上一篇/下一篇的顺序。
-// 新增文档：在 content/docs/ 下新建 <slug>.mdx，再在对应分组的 items 里登记一项。
-export const docSections: DocSection[] = [
+export type CategoryId =
+  | "frontend"
+  | "language"
+  | "backend"
+  | "devops"
+  | "ai"
+  | "guide";
+
+export type Category = {
+  id: CategoryId;
+  title: string;
+  description: string;
+};
+
+export type Tech = {
+  /** 地址第一段，也是 content/docs 下的目录名 */
+  slug: string;
+  title: string;
+  description: string;
+  category: CategoryId;
+  /** 徽章上的文字，2～4 个字符 */
+  badge: string;
+  /** 徽章的 Tailwind 颜色类 */
+  color: string;
+  sections: DocSection[];
+};
+
+export type DocEntry = DocMeta & {
+  /** <技术>/<文档>，搜索索引和更新时间都用它做键 */
+  key: string;
+  href: string;
+  tech: Tech;
+  section: DocSection;
+  level?: DocLevel;
+};
+
+export const categories: Category[] = [
+  { id: "frontend", title: "前端", description: "框架、样式和页面开发" },
+  { id: "language", title: "语言基础", description: "JavaScript、TypeScript 等语言本身" },
+  { id: "backend", title: "后端", description: "服务端、数据库和接口" },
+  { id: "devops", title: "DevOps / 工具", description: "版本管理、容器和系统" },
+  { id: "ai", title: "AI", description: "提示词、Agent 和大模型应用" },
+  { id: "guide", title: "使用说明", description: "这个文档站本身怎么用" },
+];
+
+export const techs: Tech[] = [
+  // ---------- 前端 ----------
   {
-    title: "入门",
-    items: [
+    slug: "react",
+    title: "React",
+    description: "组件、Hooks、状态管理和性能优化。",
+    category: "frontend",
+    badge: "Re",
+    color: "bg-sky-500 text-white",
+    sections: [
       {
-        slug: "getting-started",
-        title: "快速开始",
-        description: "文档是怎么组织的，以及如何新增一篇文档。",
-      },
-      {
-        slug: "project-structure",
-        title: "项目结构",
-        description: "code-haven 各个目录和关键文件的作用。",
+        title: "Hooks",
+        items: [
+          {
+            slug: "use-effect",
+            title: "useEffect",
+            description: "副作用、依赖数组、清理函数和常见问题。",
+          },
+        ],
       },
     ],
   },
   {
-    title: "写作",
-    items: [
+    slug: "vue",
+    title: "Vue",
+    description: "响应式、组合式 API 和生态。",
+    category: "frontend",
+    badge: "Vue",
+    color: "bg-emerald-500 text-white",
+    sections: [],
+  },
+  {
+    slug: "nextjs",
+    title: "Next.js",
+    description: "App Router、渲染方式、缓存和部署。",
+    category: "frontend",
+    badge: "N",
+    color: "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900",
+    sections: [],
+  },
+  {
+    slug: "css",
+    title: "CSS",
+    description: "布局、Tailwind CSS 和动画。",
+    category: "frontend",
+    badge: "CSS",
+    color: "bg-indigo-500 text-white",
+    sections: [],
+  },
+  // ---------- 语言基础 ----------
+  {
+    slug: "javascript",
+    title: "JavaScript",
+    description: "语法、异步、原型和浏览器 API。",
+    category: "language",
+    badge: "JS",
+    color: "bg-yellow-400 text-neutral-900",
+    sections: [
       {
-        slug: "writing-mdx",
-        title: "MDX 写作指南",
-        description: "标题、列表、代码块、引用和组件在页面上的效果。",
+        title: "语法基础",
+        level: "basic",
+        items: [
+          {
+            slug: "variables-and-scope",
+            title: "变量和作用域",
+            description: "var、let、const 的区别，作用域和变量提升。",
+          },
+          {
+            slug: "data-types",
+            title: "数据类型",
+            description: "原始类型、引用类型、类型判断和类型转换。",
+          },
+          {
+            slug: "operators-and-control-flow",
+            title: "运算符和流程控制",
+            description: "算术、逻辑和其他运算符，优先级、自动分号插入，以及条件和循环语句。",
+          },
+          {
+            slug: "error-handling",
+            title: "错误处理",
+            description: "错误类型、try/catch/finally、自定义错误和全局兜底。",
+          },
+        ],
+      },
+      {
+        title: "内置对象",
+        level: "basic",
+        items: [
+          {
+            slug: "strings",
+            title: "字符串常用方法",
+            description: "长度和 Unicode、查找、截取、替换、模板字符串和排序。",
+          },
+          {
+            slug: "arrays",
+            title: "数组常用方法",
+            description: "遍历、查找、变换和排序数组的常用方法。",
+          },
+          {
+            slug: "object-methods",
+            title: "Object 的静态方法",
+            description: "创建、遍历、复制合并、判断属性、分组，以及原型污染。",
+          },
+          {
+            slug: "math",
+            title: "数学运算和随机数",
+            description: "取整、最大最小值、随机数和洗牌、角度换算，以及 Number 的判断和解析。",
+          },
+          {
+            slug: "regex",
+            title: "正则表达式",
+            description: "语法、分组、断言、常用方法，以及 lastIndex 和回溯的坑。",
+          },
+          {
+            slug: "date-and-intl",
+            title: "日期和 Intl 格式化",
+            description: "Date 的用法和坑，用 Intl 格式化日期、相对时间和金额。",
+          },
+          {
+            slug: "json",
+            title: "JSON",
+            description: "stringify 和 parse 的规则、参数，以及大整数、循环引用的处理。",
+          },
+        ],
+      },
+      {
+        title: "函数与对象",
+        level: "basic",
+        items: [
+          {
+            slug: "functions-and-closures",
+            title: "函数和闭包",
+            description: "函数的几种写法、闭包的原理和用法。",
+          },
+          {
+            slug: "this",
+            title: "this 指向",
+            description: "不同调用方式下 this 指向谁，以及 call、apply、bind。",
+          },
+          {
+            slug: "prototype-and-class",
+            title: "原型和 class",
+            description: "原型链、继承，以及 ES6 的 class 写法。",
+          },
+        ],
+      },
+      {
+        title: "ES6+ 新特性",
+        level: "basic",
+        items: [
+          {
+            slug: "es6-overview",
+            title: "ES6+ 总览",
+            description: "ES2015 到现在每年新增了哪些常用特性，当速查表用。",
+          },
+          {
+            slug: "destructuring-and-spread",
+            title: "解构、展开和剩余参数",
+            description: "数组和对象的解构，以及 ... 的两种用法。",
+          },
+          {
+            slug: "modules",
+            title: "模块",
+            description: "import 和 export 的写法，ES Module 和 CommonJS 的区别。",
+          },
+          {
+            slug: "map-and-set",
+            title: "Map 和 Set",
+            description: "Map、Set 以及 WeakMap、WeakSet 的用法和区别。",
+          },
+          {
+            slug: "optional-chaining",
+            title: "可选链和空值合并",
+            description: "?.、?? 和逻辑赋值运算符。",
+          },
+          {
+            slug: "symbol",
+            title: "Symbol",
+            description: "唯一值、作为属性键、全局注册和内置 Symbol。",
+          },
+          {
+            slug: "iterators-and-generators",
+            title: "迭代器和生成器",
+            description: "可迭代协议、for...of 和生成器函数。",
+          },
+        ],
+      },
+      {
+        title: "异步",
+        level: "basic",
+        items: [
+          {
+            slug: "event-loop",
+            title: "事件循环",
+            description: "调用栈、宏任务、微任务和代码的执行顺序。",
+          },
+          {
+            slug: "promise",
+            title: "Promise",
+            description: "Promise 的状态、链式调用和并发方法。",
+          },
+          {
+            slug: "async-await",
+            title: "async / await",
+            description: "用同步的写法写异步代码，以及错误处理。",
+          },
+        ],
+      },
+      {
+        title: "浏览器基础",
+        level: "basic",
+        items: [
+          {
+            slug: "dom",
+            title: "DOM 操作",
+            description: "查找、修改、创建和删除元素。",
+          },
+          {
+            slug: "events",
+            title: "事件",
+            description: "事件监听、冒泡和事件委托。",
+          },
+          {
+            slug: "bom",
+            title: "BOM：window、location 和 history",
+            description: "window、location、history、navigator，前端路由原理和页面生命周期。",
+          },
+          {
+            slug: "fetch",
+            title: "网络请求",
+            description: "用 fetch 发请求、处理响应和错误。",
+          },
+          {
+            slug: "storage",
+            title: "本地存储",
+            description: "localStorage、sessionStorage 和 Cookie。",
+          },
+        ],
+      },
+      {
+        title: "语言原理",
+        level: "advanced",
+        items: [
+          {
+            slug: "execution-context",
+            title: "执行上下文和调用栈",
+            description: "执行上下文的组成、环境记录的种类、this 绑定、块级作用域和闭包的底层。",
+          },
+          {
+            slug: "type-conversion-internals",
+            title: "类型转换的底层规则",
+            description: "ToPrimitive、加号和 == 的判断步骤。",
+          },
+          {
+            slug: "number-internals",
+            title: "数字的底层表示",
+            description: "IEEE 754、精度问题、安全整数、-0 和 NaN、舍入、位运算和 BigInt。",
+          },
+          {
+            slug: "property-descriptors",
+            title: "属性描述符和对象冻结",
+            description: "writable、enumerable、configurable，以及 freeze 和 seal。",
+          },
+          {
+            slug: "proxy-and-reflect",
+            title: "Proxy 和 Reflect",
+            description: "拦截对象操作，以及用它实现简易的响应式。",
+          },
+          {
+            slug: "strict-mode-and-eval",
+            title: "严格模式、eval 和 with",
+            description: "严格模式的全部变化，以及 eval、new Function 和 with 为什么危险。",
+          },
+        ],
+      },
+      {
+        title: "引擎与运行时",
+        level: "advanced",
+        items: [
+          {
+            slug: "v8-engine",
+            title: "V8 引擎是怎么执行 JS 的",
+            description: "预解析、字节码和反馈向量、四层编译、隐藏类、元素种类和字符串表示。",
+          },
+          {
+            slug: "memory-and-gc",
+            title: "内存管理和垃圾回收",
+            description: "可达性、三色标记、分代回收、写屏障、并发标记和堆快照分析。",
+          },
+          {
+            slug: "module-loading",
+            title: "ES Module 的加载过程",
+            description: "构建、链接、执行三个阶段，实时绑定、循环依赖和顶层 await。",
+          },
+          {
+            slug: "compilation",
+            title: "代码是怎么被编译的",
+            description: "词法分析、AST、Babel 插件、语法转换和 polyfill、source map 和压缩。",
+          },
+          {
+            slug: "node-event-loop",
+            title: "Node.js 的事件循环",
+            description: "六个阶段、nextTick、setImmediate 和线程池。",
+          },
+        ],
+      },
+      {
+        title: "浏览器进阶",
+        level: "advanced",
+        items: [
+          {
+            slug: "browser-architecture",
+            title: "浏览器的多进程架构",
+            description: "浏览器进程、渲染进程、GPU 进程，站点隔离和渲染进程里的线程。",
+          },
+          {
+            slug: "browser-rendering",
+            title: "浏览器渲染原理",
+            description: "完整的渲染流水线、分层和合成、重排重绘、关键渲染路径优化。",
+          },
+          {
+            slug: "event-loop-spec",
+            title: "事件循环的规范细节",
+            description: "任务来源、微任务检查点、渲染时机，以及 Promise 和 await 的微任务轮次。",
+          },
+          {
+            slug: "raf-and-idle",
+            title: "requestAnimationFrame 和空闲调度",
+            description: "用 rAF 做动画、requestIdleCallback，以及拆分长任务。",
+          },
+          {
+            slug: "observers",
+            title: "几个 Observer",
+            description: "IntersectionObserver、ResizeObserver、MutationObserver 的用法和场景。",
+          },
+          {
+            slug: "web-worker",
+            title: "Web Worker",
+            description: "把耗时计算放到另一个线程，通信、数据传递和几种 Worker。",
+          },
+          {
+            slug: "shared-memory",
+            title: "SharedArrayBuffer 和 Atomics",
+            description: "共享内存、跨源隔离、原子操作、锁和环形缓冲区。",
+          },
+          {
+            slug: "realtime",
+            title: "实时通信：轮询、SSE 和 WebSocket",
+            description: "轮询、SSE、流式读取和 WebSocket，以及心跳、重连和选型。",
+          },
+          {
+            slug: "indexeddb",
+            title: "IndexedDB",
+            description: "数据库、对象仓库、索引、事务和游标，以及 Promise 封装。",
+          },
+          {
+            slug: "clipboard-and-drag",
+            title: "剪贴板和拖拽",
+            description: "Clipboard API、复制粘贴事件，原生拖拽和用指针事件实现拖动。",
+          },
+          {
+            slug: "service-worker",
+            title: "Service Worker 和离线缓存",
+            description: "生命周期、缓存策略、版本更新和离线访问。",
+          },
+          {
+            slug: "web-components",
+            title: "Web Components",
+            description: "自定义元素、Shadow DOM、插槽和样式隔离。",
+          },
+          {
+            slug: "canvas",
+            title: "Canvas 绘图",
+            description: "高清屏适配、绘图 API、动画、像素处理、导出图片和点击检测。",
+          },
+        ],
+      },
+      {
+        title: "二进制和文件",
+        level: "advanced",
+        items: [
+          {
+            slug: "binary-data",
+            title: "二进制数据",
+            description: "ArrayBuffer、TypedArray、DataView、字节序、文本编码和 Base64。",
+          },
+          {
+            slug: "blob-and-file",
+            title: "Blob、File 和文件处理",
+            description: "选择文件、预览、读取、下载导出、上传进度和大文件分片上传。",
+          },
+        ],
+      },
+      {
+        title: "调试和性能",
+        level: "advanced",
+        items: [
+          {
+            slug: "devtools-and-performance",
+            title: "调试和性能分析",
+            description: "断点、Console、Network 和 Performance 面板，Performance API 和 Web Vitals。",
+          },
+        ],
+      },
+      {
+        title: "编程思想",
+        level: "advanced",
+        items: [
+          {
+            slug: "functional-programming",
+            title: "函数式编程",
+            description: "纯函数、不可变数据、声明式和函数组合。",
+          },
+          {
+            slug: "design-patterns",
+            title: "常用设计模式",
+            description: "单例、工厂、策略、观察者、代理、装饰器和适配器。",
+          },
+        ],
+      },
+      {
+        title: "手写实现",
+        level: "advanced",
+        items: [
+          {
+            slug: "handwritten-basics",
+            title: "手写 call、bind、new 和深拷贝",
+            description: "通过手写理解 this、原型链和深拷贝。",
+          },
+          {
+            slug: "handwritten-promise",
+            title: "手写 Promise",
+            description: "按 Promises/A+ 的核心规则实现一个 Promise。",
+          },
+          {
+            slug: "handwritten-utils",
+            title: "手写常用工具函数",
+            description: "柯里化、发布订阅、并发控制、失败重试和 LRU 缓存。",
+          },
+        ],
+      },
+      {
+        title: "面试题",
+        level: "interview",
+        items: [
+          {
+            slug: "interview-basics",
+            title: "类型和基础",
+            description: "数据类型、类型转换、变量声明、数组和对象。",
+          },
+          {
+            slug: "interview-core",
+            title: "作用域、闭包、this 和原型",
+            description: "核心概念和看代码说输出题。",
+          },
+          {
+            slug: "interview-async",
+            title: "异步和事件循环",
+            description: "输出顺序题、Promise 和 async/await。",
+          },
+          {
+            slug: "interview-browser",
+            title: "浏览器和性能",
+            description: "渲染、缓存、事件、存储、内存、安全和跨域。",
+          },
+          {
+            slug: "interview-handwritten",
+            title: "手写代码",
+            description: "手写题汇总，以及 allSettled、reduce、数组转树等。",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "typescript",
+    title: "TypeScript",
+    description: "类型系统、泛型和工程配置。",
+    category: "language",
+    badge: "TS",
+    color: "bg-blue-600 text-white",
+    sections: [],
+  },
+  // ---------- 后端 ----------
+  {
+    slug: "nodejs",
+    title: "Node.js",
+    description: "运行时、模块、文件和网络。",
+    category: "backend",
+    badge: "Node",
+    color: "bg-green-600 text-white",
+    sections: [],
+  },
+  {
+    slug: "database",
+    title: "数据库",
+    description: "SQL、MySQL、Redis 和数据建模。",
+    category: "backend",
+    badge: "DB",
+    color: "bg-cyan-600 text-white",
+    sections: [],
+  },
+  {
+    slug: "python",
+    title: "Python",
+    description: "语法、常用库和脚本。",
+    category: "backend",
+    badge: "Py",
+    color: "bg-yellow-300 text-blue-800",
+    sections: [],
+  },
+  // ---------- DevOps / 工具 ----------
+  {
+    slug: "git",
+    title: "Git",
+    description: "分支、合并、回退和协作流程。",
+    category: "devops",
+    badge: "Git",
+    color: "bg-orange-600 text-white",
+    sections: [],
+  },
+  {
+    slug: "docker",
+    title: "Docker",
+    description: "镜像、容器和 Compose。",
+    category: "devops",
+    badge: "Dk",
+    color: "bg-sky-600 text-white",
+    sections: [],
+  },
+  {
+    slug: "linux",
+    title: "Linux",
+    description: "常用命令、Shell 和服务器运维。",
+    category: "devops",
+    badge: "$_",
+    color: "bg-neutral-800 text-amber-300",
+    sections: [],
+  },
+  // ---------- AI ----------
+  {
+    slug: "prompt",
+    title: "提示词",
+    description: "提示词和上下文的写法。",
+    category: "ai",
+    badge: "Pr",
+    color: "bg-violet-500 text-white",
+    sections: [],
+  },
+  {
+    slug: "agent",
+    title: "Agent",
+    description: "Agent、工具调用和工作流。",
+    category: "ai",
+    badge: "Ag",
+    color: "bg-fuchsia-500 text-white",
+    sections: [],
+  },
+  // ---------- 使用说明 ----------
+  {
+    slug: "guide",
+    title: "使用说明",
+    description: "文档站怎么组织、怎么新增文档、MDX 怎么写。",
+    category: "guide",
+    badge: "?",
+    color:
+      "bg-neutral-200 text-neutral-800 dark:bg-neutral-700 dark:text-neutral-100",
+    sections: [
+      {
+        title: "入门",
+        items: [
+          {
+            slug: "getting-started",
+            title: "快速开始",
+            description: "文档是怎么组织的，以及如何新增文档和技术。",
+          },
+          {
+            slug: "project-structure",
+            title: "项目结构",
+            description: "code-haven 各个目录和关键文件的作用。",
+          },
+        ],
+      },
+      {
+        title: "写作",
+        items: [
+          {
+            slug: "writing-mdx",
+            title: "MDX 写作指南",
+            description: "标题、列表、表格、代码块和组件在页面上的效果。",
+          },
+        ],
       },
     ],
   },
 ];
 
-/** 按菜单顺序排好的全部文档 */
-export const docs: DocMeta[] = docSections.flatMap((section) => section.items);
+/** 按目录顺序排好的全部文档 */
+export const allDocs: DocEntry[] = techs.flatMap((tech) =>
+  tech.sections.flatMap((section) =>
+    section.items.map((doc) => ({
+      ...doc,
+      key: `${tech.slug}/${doc.slug}`,
+      href: `/docs/${tech.slug}/${doc.slug}`,
+      tech,
+      section,
+      level: section.level,
+    }))
+  )
+);
 
-export function getDoc(slug: string): DocMeta | undefined {
-  return docs.find((doc) => doc.slug === slug);
+export function getTech(slug: string): Tech | undefined {
+  return techs.find((tech) => tech.slug === slug);
 }
 
-export function getDocSection(slug: string): DocSection | undefined {
-  return docSections.find((section) =>
-    section.items.some((doc) => doc.slug === slug)
-  );
+export function getCategory(id: CategoryId): Category | undefined {
+  return categories.find((category) => category.id === id);
 }
 
-export function getAdjacentDocs(slug: string): {
-  prev?: DocMeta;
-  next?: DocMeta;
-} {
-  const index = docs.findIndex((doc) => doc.slug === slug);
+export function countDocs(tech: Tech): number {
+  return tech.sections.reduce((total, section) => total + section.items.length, 0);
+}
+
+export type LevelGroup = { level?: DocLevel; sections: DocSection[] };
+
+/** 把相邻的、层级相同的分组合在一起，跳过空分组 */
+export function getLevelGroups(tech: Tech): LevelGroup[] {
+  const groups: LevelGroup[] = [];
+  for (const section of tech.sections) {
+    if (section.items.length === 0) continue;
+    const last = groups.at(-1);
+    if (last && last.level === section.level) last.sections.push(section);
+    else groups.push({ level: section.level, sections: [section] });
+  }
+  return groups;
+}
+
+/** 按方向分组的技术，跳过没有技术的方向 */
+export function getTechsByCategory(): { category: Category; techs: Tech[] }[] {
+  return categories
+    .map((category) => ({
+      category,
+      techs: techs.filter((tech) => tech.category === category.id),
+    }))
+    .filter((group) => group.techs.length > 0);
+}
+
+export function getDoc(techSlug: string, slug: string): DocEntry | undefined {
+  return allDocs.find((doc) => doc.tech.slug === techSlug && doc.slug === slug);
+}
+
+/** 上一篇、下一篇只在同一个技术里找 */
+export function getAdjacentDocs(
+  techSlug: string,
+  slug: string
+): { prev?: DocEntry; next?: DocEntry } {
+  const list = allDocs.filter((doc) => doc.tech.slug === techSlug);
+  const index = list.findIndex((doc) => doc.slug === slug);
   if (index === -1) return {};
   return {
-    prev: index > 0 ? docs[index - 1] : undefined,
-    next: index < docs.length - 1 ? docs[index + 1] : undefined,
+    prev: index > 0 ? list[index - 1] : undefined,
+    next: index < list.length - 1 ? list[index + 1] : undefined,
   };
+}
+
+/** 从 /docs/<技术>/... 里取出技术的 slug */
+export function techSlugFromPath(pathname: string | null): string | undefined {
+  const parts = (pathname ?? "").split("/");
+  return parts[1] === "docs" && parts[2] ? parts[2] : undefined;
 }

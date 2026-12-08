@@ -1,0 +1,145 @@
+ES6 指的是 2015 年发布的 ECMAScript 2015。之后标准每年发布一版，按年份命名（ES2016、ES2017……），平时说的 **ES6+** 就是指 ES2015 以及之后的所有新特性。
+
+这一篇按版本列出常用特性，当速查表用，详细内容链接到对应的文章。
+
+## ES2015（ES6）
+
+改动最大的一版，现代 JS 的大部分写法都来自这里：
+
+- `let` 和 `const`：见 [变量和作用域](/docs/javascript/variables-and-scope)
+- 箭头函数、默认参数：见 [函数和闭包](/docs/javascript/functions-and-closures)
+- 解构、展开、剩余参数：见 [解构、展开和剩余参数](/docs/javascript/destructuring-and-spread)
+- `class`：见 [原型和 class](/docs/javascript/prototype-and-class)
+- 模块 `import` / `export`：见 [模块](/docs/javascript/modules)
+- `Promise`：见 [Promise](/docs/javascript/promise)
+- `Map`、`Set`、`WeakMap`、`WeakSet`：见 [Map 和 Set](/docs/javascript/map-and-set)
+- `Symbol`：见 [Symbol](/docs/javascript/symbol)
+- 迭代器、`for...of`、生成器：见 [迭代器和生成器](/docs/javascript/iterators-and-generators)
+- `Proxy` 和 `Reflect`：见 [Proxy 和 Reflect](/docs/javascript/proxy-and-reflect)
+- 模板字符串、对象字面量简写，以及 `Array.from`、`Object.assign`、`String.prototype.includes`、`startsWith`、`Number.isNaN` 等新方法
+
+模板字符串和对象简写：
+
+```js
+const name = "小明"
+const age = 18
+
+// 模板字符串：可以换行，可以插入表达式
+const text = `姓名：${name}
+年龄：${age + 1}`
+
+// 对象简写：属性名和变量名相同时可以省略
+const user = {
+  name, // 等于 name: name
+  age,
+  sayHi() {
+    // 方法简写
+    return "hi"
+  },
+  [`key_${age}`]: true, // 计算属性名
+}
+```
+
+## ES2016 到 ES2019
+
+### ES2016
+
+- `Array.prototype.includes`：`[1, 2].includes(2)`
+- 指数运算符：`2 ** 10` 等于 `1024`
+
+### ES2017
+
+- `async` / `await`：见 [async / await](/docs/javascript/async-await)
+- `Object.values`、`Object.entries`
+- `padStart`、`padEnd`：`"5".padStart(2, "0")` 得到 `"05"`
+- 函数参数列表末尾可以加逗号
+
+### ES2018
+
+- 对象的展开和剩余：`{ ...obj }`
+- `Promise.prototype.finally`
+- 异步迭代 `for await...of`
+- 正则命名捕获组：`/(?<year>\d{4})/`，见 [正则表达式](/docs/javascript/regex)
+
+### ES2019
+
+- `Array.prototype.flat`、`flatMap`
+- `Object.fromEntries`：`Object.entries` 的反向操作
+- `trimStart`、`trimEnd`
+- `catch` 可以不写参数：`try { ... } catch { ... }`
+
+```js
+const prices = { apple: 5, pear: 3 }
+
+// 所有价格打八折
+Object.fromEntries(
+  Object.entries(prices).map(([key, value]) => [key, value * 0.8]),
+)
+// { apple: 4, pear: 2.4 }
+```
+
+## ES2020 及以后
+
+### ES2020
+
+- 可选链 `?.` 和空值合并 `??`：见 [可选链和空值合并](/docs/javascript/optional-chaining)
+- `BigInt`：`9007199254740993n`
+- `Promise.allSettled`
+- `globalThis`：在浏览器和 Node.js 里统一拿到全局对象
+- 动态导入 `import()`
+- `String.prototype.matchAll`
+
+### ES2021
+
+- 逻辑赋值：`??=`、`&&=`、`||=`
+- 数字分隔符：`1_000_000`
+- `String.prototype.replaceAll`
+- `Promise.any`
+
+### ES2022
+
+- 模块顶层 `await`
+- `class` 的实例字段、私有字段 `#name`、静态块
+- `Array.prototype.at`：`list.at(-1)` 取最后一个
+- `Object.hasOwn`
+- `Error` 的 `cause` 选项：`new Error("保存失败", { cause: err })`
+
+### ES2023
+
+- `findLast`、`findLastIndex`
+- 不修改原数组的 `toSorted`、`toReversed`、`toSpliced`、`with`：见 [数组常用方法](/docs/javascript/arrays)
+
+### ES2024
+
+- `Object.groupBy`、`Map.groupBy`
+- `Promise.withResolvers`
+
+### ES2025
+
+- `Set` 的集合运算方法：`union`、`intersection`、`difference` 等
+- 迭代器辅助方法：迭代器上可以直接用 `map`、`filter`、`take`
+- `Promise.try`
+- `RegExp.escape`
+- 导入 JSON：`import data from "./data.json" with { type: "json" }`
+
+新的版本每年 6 月左右发布。想看最新加了什么，查 TC39 的 finished proposals 列表或 MDN。
+
+## 常见问题
+
+### ES6、ES2015 和 ES6+ 是什么关系
+
+ES6 和 ES2015 是同一个版本的两个名字。从这一版开始改成按年份命名，所以没有正式的“ES7”“ES8”，但很多文章还会这么叫，ES7 就是 ES2016，以此类推。
+
+### 新特性能不能直接用
+
+看两点：
+
+1. **目标浏览器支不支持**：查 MDN 页面底部的兼容性表格，或者看 Baseline 标记
+2. **项目有没有编译**：Next.js、Vite 等工具会把新语法编译成旧语法，但新的 API（比如 `Object.groupBy`）只是方法，编译不了，旧浏览器上要么加 polyfill，要么别用
+
+## 小结
+
+- ES6 就是 ES2015，之后每年一版，统称 ES6+
+- ES2015 改动最大：`let`、箭头函数、解构、`class`、模块、`Promise`
+- 这几年常用的新特性：可选链、空值合并、`at()`、`toSorted`、`Object.groupBy`
+- 新语法能被编译，新 API 要看浏览器支持或加 polyfill

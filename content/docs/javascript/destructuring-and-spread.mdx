@@ -1,0 +1,174 @@
+解构用来从数组、对象里快速取值；`...` 有两种用法：展开（把东西拆开）和剩余（把剩下的收起来）。
+
+## 数组解构
+
+按位置取值：
+
+```js
+const colors = ["红", "绿", "蓝"]
+
+const [first, second] = colors // "红"、"绿"
+const [, , third] = colors // 跳过前两个，"蓝"
+const [a, b, c, d = "黑"] = colors // 默认值：d 是 "黑"
+```
+
+### 交换变量
+
+```js
+let x = 1
+let y = 2
+;[x, y] = [y, x]
+// x = 2，y = 1
+```
+
+行首是 `[` 时，如果项目不写分号，前面要补一个分号，否则会和上一行连在一起解析。
+
+### 函数返回多个值
+
+```js
+function getRange(nums) {
+  return [Math.min(...nums), Math.max(...nums)]
+}
+
+const [min, max] = getRange([3, 1, 5]) // 1、5
+```
+
+React 的 `useState` 就是这样返回数组，所以可以随意命名：`const [open, setOpen] = useState(false)`。
+
+## 对象解构
+
+按属性名取值：
+
+```js
+const user = { name: "小明", age: 18, address: { city: "上海" } }
+
+const { name, age } = user
+const { name: userName } = user // 重命名：变量叫 userName
+const { gender = "未知" } = user // 默认值
+const {
+  address: { city },
+} = user // 嵌套解构：city 是 "上海"
+```
+
+### 在函数参数里解构
+
+最常用的写法，参数顺序不重要，还能给默认值：
+
+```js
+function createUser({ name, age = 18, role = "user" } = {}) {
+  return { name, age, role }
+}
+
+createUser({ name: "小明" }) // { name: "小明", age: 18, role: "user" }
+createUser() // 不报错：整个参数默认是空对象
+```
+
+React 组件接收 Props 也是这么写的。
+
+## 展开运算符
+
+把数组或对象“摊开”。
+
+### 数组展开
+
+```js
+const a = [1, 2]
+const b = [3, 4]
+
+const merged = [...a, ...b] // [1, 2, 3, 4]
+const copy = [...a] // 复制一份
+const withNew = [0, ...a, 3] // [0, 1, 2, 3]
+
+Math.max(...a) // 2：把数组拆成多个参数
+const chars = [..."你好"] // ["你", "好"]
+```
+
+### 对象展开
+
+```js
+const base = { theme: "light", lang: "zh" }
+
+const config = { ...base, lang: "en" } // 后面的覆盖前面的
+// { theme: "light", lang: "en" }
+
+const user = { name: "小明", age: 18 }
+const updated = { ...user, age: 19 } // 不修改原对象，返回新对象
+```
+
+在 React 里更新 state 就经常这么写。
+
+### 展开是浅拷贝
+
+```js
+const user = { name: "小明", tags: ["a"] }
+const copy = { ...user }
+
+copy.tags.push("b")
+console.log(user.tags) // ["a", "b"]：嵌套的数组还是同一个
+```
+
+需要完全独立的副本时用 `structuredClone(user)`，见 [数据类型](/docs/javascript/data-types)。
+
+## 剩余参数
+
+`...` 写在接收的一方时，表示把剩下的收集起来。
+
+### 函数的剩余参数
+
+```js
+function sum(...nums) {
+  return nums.reduce((total, n) => total + n, 0)
+}
+
+sum(1, 2, 3) // 6
+
+function log(level, ...messages) {
+  console.log(`[${level}]`, ...messages)
+}
+
+log("info", "启动", "成功")
+```
+
+剩余参数是真正的数组，用来代替老的 `arguments`。它必须放在最后一个。
+
+### 解构里的剩余元素
+
+```js
+const [head, ...tail] = [1, 2, 3] // head = 1，tail = [2, 3]
+
+const { password, ...safeUser } = { name: "小明", password: "123" }
+// safeUser = { name: "小明" }：去掉某个属性的常用写法
+```
+
+## 常见问题
+
+### 解构 null 或 undefined 会报错
+
+```js
+const { name } = null // TypeError
+const { name } = res.data ?? {} // 给个兜底
+```
+
+### 默认值只对 undefined 生效
+
+```js
+const { age = 18 } = { age: null }
+console.log(age) // null：不是 18
+```
+
+### 不带声明的对象解构
+
+已经声明过的变量再解构赋值时，要用括号包起来，否则开头的花括号会被当成代码块：
+
+```js
+let name
+;({ name } = { name: "小明" })
+```
+
+## 小结
+
+- 数组按位置解构，对象按属性名解构，都能设默认值
+- 函数参数里解构对象，配合默认值最常用
+- `...` 在给出去的一方是展开，在接收的一方是剩余
+- 展开只是浅拷贝，深拷贝用 `structuredClone`
+- 默认值只在值是 `undefined` 时生效

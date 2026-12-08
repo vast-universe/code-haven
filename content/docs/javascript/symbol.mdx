@@ -1,0 +1,129 @@
+`Symbol` 是 ES6 加入的原始类型，每个 Symbol 都是独一无二的。它主要有两个用途：作为不会冲突的属性键，以及让对象接入语言的内置行为。
+
+## 创建和唯一性
+
+```js
+const id1 = Symbol("id")
+const id2 = Symbol("id")
+
+id1 === id2 // false：描述相同，但仍是两个不同的值
+id1.description // "id"
+typeof id1 // "symbol"
+```
+
+括号里的字符串只是描述，方便调试，不影响唯一性。
+
+`Symbol` 不能用 `new` 调用，`new Symbol()` 会报错。
+
+## 作为属性键
+
+### 不会和别的属性冲突
+
+给别人的对象（比如第三方库返回的对象、DOM 元素）加属性时，用 Symbol 就不用担心覆盖已有属性：
+
+```js
+const META = Symbol("meta")
+
+function tag(obj, data) {
+  obj[META] = data
+}
+
+const el = document.querySelector("#app")
+tag(el, { createdAt: Date.now() })
+el[META] // { createdAt: ... }
+```
+
+### 不会被普通方式遍历
+
+```js
+const KEY = Symbol("secret")
+const user = { name: "小明", [KEY]: 123 }
+
+Object.keys(user) // ["name"]
+JSON.stringify(user) // '{"name":"小明"}'
+for (const key in user) console.log(key) // 只有 name
+
+Object.getOwnPropertySymbols(user) // [Symbol(secret)]
+Reflect.ownKeys(user) // ["name", Symbol(secret)]
+```
+
+所以 Symbol 属性可以当成“半私有”属性用，但它不是真正私有的，拿到这个 Symbol 就能访问。
+
+## 全局注册
+
+`Symbol()` 每次都创建新的值。想在不同文件、甚至不同 iframe 之间拿到**同一个** Symbol，用全局注册表：
+
+```js
+const a = Symbol.for("app.token")
+const b = Symbol.for("app.token")
+
+a === b // true
+Symbol.keyFor(a) // "app.token"
+Symbol.keyFor(Symbol("x")) // undefined：不在注册表里
+```
+
+## 内置 Symbol
+
+语言预先定义了一些 Symbol，对象实现了它们，就能改变对应的内置行为。
+
+### Symbol.iterator
+
+让对象能被 `for...of` 和展开运算符使用，见 [迭代器和生成器](/docs/javascript/iterators-and-generators)。
+
+### Symbol.toPrimitive
+
+控制对象转成原始值的方式，见 [类型转换的底层规则](/docs/javascript/type-conversion-internals)。
+
+### Symbol.toStringTag
+
+控制 `Object.prototype.toString` 的输出：
+
+```js
+class Money {
+  get [Symbol.toStringTag]() {
+    return "Money"
+  }
+}
+
+Object.prototype.toString.call(new Money()) // "[object Money]"
+```
+
+### Symbol.hasInstance
+
+控制 `instanceof` 的结果：
+
+```js
+class Even {
+  static [Symbol.hasInstance](n) {
+    return Number.isInteger(n) && n % 2 === 0
+  }
+}
+
+2 instanceof Even // true
+3 instanceof Even // false
+```
+
+其他常见的还有 `Symbol.asyncIterator`，用于 `for await...of`；以及控制字符串方法、数组展开行为的几个 Symbol，用得比较少。
+
+## 常见问题
+
+### 不能隐式转成字符串
+
+```js
+const s = Symbol("id")
+
+String(s) // "Symbol(id)"
+s.description // "id"
+"标识：" + s // TypeError
+```
+
+### 实际用在哪
+
+业务代码里直接用得不多，常见于：库内部需要不冲突的属性；用 Symbol 做常量，保证不会和其他值相等；实现 `Symbol.iterator` 这类内置协议。
+
+## 小结
+
+- `Symbol()` 每次都创建独一无二的值，描述只用于调试
+- 作为属性键不会冲突，也不会被 `Object.keys`、`for...in`、JSON 处理
+- `Symbol.for` 在全局注册表里共享同一个 Symbol
+- 内置 Symbol 能改变对象的内置行为：`iterator`、`toPrimitive`、`toStringTag`、`hasInstance`

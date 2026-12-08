@@ -1,0 +1,188 @@
+数组方法很多，这一篇按用途分成遍历、查找、变换、排序几类，重点记哪些方法会修改原数组。
+
+## 遍历
+
+```js
+const list = ["a", "b", "c"]
+
+list.forEach((item, index) => {
+  console.log(index, item)
+})
+
+for (const item of list) {
+  console.log(item)
+}
+
+// 同时要下标和值
+for (const [index, item] of list.entries()) {
+  console.log(index, item)
+}
+```
+
+`forEach` 不能用 `break` 提前结束，也不会等待里面的 `await`。需要这两点时，用 `for...of`。
+
+## 查找
+
+```js
+const users = [
+  { id: 1, name: "小明", age: 18 },
+  { id: 2, name: "小红", age: 20 },
+]
+
+users.find((u) => u.id === 2) // { id: 2, ... }，找不到返回 undefined
+users.findIndex((u) => u.id === 2) // 1，找不到返回 -1
+users.findLast((u) => u.age >= 18) // 从后往前找（ES2023）
+users.some((u) => u.age >= 20) // true：有一个满足就行
+users.every((u) => u.age >= 18) // true：全部满足才行
+
+const nums = [1, 2, NaN]
+nums.includes(2) // true
+nums.includes(NaN) // true
+nums.indexOf(NaN) // -1：indexOf 找不到 NaN
+```
+
+判断“有没有”用 `includes` 或 `some`，要拿到元素本身用 `find`，要下标用 `findIndex`。
+
+## 变换
+
+### map、filter 和 reduce
+
+```js
+const nums = [1, 2, 3, 4]
+
+nums.map((n) => n * 2) // [2, 4, 6, 8]
+nums.filter((n) => n % 2 === 0) // [2, 4]
+nums.reduce((sum, n) => sum + n, 0) // 10
+```
+
+`reduce` 最灵活，可以把数组变成任何东西，比如统计次数：
+
+```js
+const words = ["a", "b", "a", "c", "a"]
+
+const count = words.reduce((acc, word) => {
+  acc[word] = (acc[word] ?? 0) + 1
+  return acc
+}, {})
+// { a: 3, b: 1, c: 1 }
+```
+
+按某个字段分组，现在可以直接用 `Object.groupBy`（ES2024）：
+
+```js
+const users = [
+  { name: "小明", role: "admin" },
+  { name: "小红", role: "user" },
+  { name: "小刚", role: "user" },
+]
+
+Object.groupBy(users, (u) => u.role)
+// { admin: [小明], user: [小红, 小刚] }
+```
+
+### flat 和 flatMap
+
+```js
+const nested = [1, [2, [3, [4]]]]
+
+nested.flat() // [1, 2, [3, [4]]]：默认拉平一层
+nested.flat(Infinity) // [1, 2, 3, 4]
+
+const sentences = ["你 好", "再 见"]
+sentences.flatMap((s) => s.split(" ")) // ["你", "好", "再", "见"]
+```
+
+### 创建数组
+
+```js
+Array.from({ length: 3 }, (_, i) => i) // [0, 1, 2]
+Array.from("abc") // ["a", "b", "c"]
+Array(3).fill(0) // [0, 0, 0]
+```
+
+## 排序和修改原数组
+
+### sort 的默认行为
+
+`sort` 默认把元素转成字符串再排序，排数字一定要传比较函数：
+
+```js
+const nums = [10, 9, 1]
+
+nums.sort() // [1, 10, 9]：按字符串比较
+nums.sort((a, b) => a - b) // [1, 9, 10]：升序
+nums.sort((a, b) => b - a) // [10, 9, 1]：降序
+
+const users = [{ age: 20 }, { age: 18 }]
+users.sort((a, b) => a.age - b.age)
+
+const names = ["张三", "李四", "王五"]
+names.sort((a, b) => a.localeCompare(b, "zh-CN")) // 按拼音排序
+```
+
+### splice
+
+`splice` 能删除、插入、替换，直接改原数组，返回被删掉的元素：
+
+```js
+const list = ["a", "b", "c", "d"]
+
+list.splice(1, 2) // 返回 ["b", "c"]，list 变成 ["a", "d"]
+list.splice(1, 0, "x") // 在下标 1 插入，list 变成 ["a", "x", "d"]
+```
+
+### 会修改原数组的方法
+
+`push`、`pop`、`shift`、`unshift`、`splice`、`sort`、`reverse`、`fill`、`copyWithin`
+
+在 React 里 state 不能直接修改，这些方法要避免直接用在 state 上。ES2023 新增了对应的“不修改原数组”版本，返回一个新数组：
+
+| 修改原数组 | 返回新数组 |
+| --- | --- |
+| `sort()` | `toSorted()` |
+| `reverse()` | `toReversed()` |
+| `splice()` | `toSpliced()` |
+| `arr[i] = x` | `arr.with(i, x)` |
+
+```js
+const nums = [3, 1, 2]
+const sorted = nums.toSorted((a, b) => a - b)
+console.log(nums) // [3, 1, 2]：原数组不变
+console.log(sorted) // [1, 2, 3]
+```
+
+## 常见问题
+
+### map 里忘了 return
+
+```js
+const nums = [1, 2]
+nums.map((n) => { n * 2 }) // [undefined, undefined]
+nums.map((n) => n * 2) // [2, 4]
+```
+
+箭头函数加了花括号就要写 `return`。想直接返回对象时，要用括号包起来：`(n) => ({ value: n })`。
+
+### includes 找不到对象
+
+```js
+const list = [{ id: 1 }]
+list.includes({ id: 1 }) // false：两个对象引用不同
+list.some((item) => item.id === 1) // true
+```
+
+### 取最后一个元素
+
+```js
+const list = [1, 2, 3]
+list[list.length - 1] // 3
+list.at(-1) // 3：at 支持负数下标（ES2022）
+```
+
+## 小结
+
+- 遍历用 `forEach` 或 `for...of`，要提前结束或配合 `await` 用 `for...of`
+- 查找用 `find`、`findIndex`、`includes`、`some`、`every`
+- 变换用 `map`、`filter`、`reduce`，分组用 `Object.groupBy`
+- `sort` 默认按字符串排，排数字要传比较函数
+- 不想改原数组时用 `toSorted`、`toReversed`、`toSpliced`、`with`

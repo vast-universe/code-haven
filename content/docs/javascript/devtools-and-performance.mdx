@@ -1,0 +1,260 @@
+会用调试工具，排查问题的速度能差好几倍。这一篇整理 Chrome DevTools 最常用的功能，以及怎么用 Performance API 和 Web Vitals 衡量页面性能。
+
+## Console
+
+### 不只是 console.log
+
+```js
+console.table(users, ["name", "age"]) // 用表格显示数组或对象，可以只显示指定的列
+
+console.group("提交订单")
+console.log("参数", params)
+console.log("结果", result)
+console.groupEnd() // 分组，可以折叠
+
+console.time("排序")
+list.sort((a, b) => a - b)
+console.timeEnd("排序") // 打印这段代码花了多少毫秒
+
+console.count("render") // 每调用一次计数加一，看组件渲染了几次
+console.trace("谁调用了我") // 打印调用栈
+console.assert(list.length > 0, "列表不应该为空") // 条件不成立时才打印错误
+console.dir(element) // 以对象的形式显示 DOM 元素的所有属性
+console.log("%c重要提示", "color: white; background: crimson; padding: 2px 6px")
+```
+
+`console.log` 打印对象时，展开看到的是**展开那一刻**的值，不是打印时的值。想看打印时的快照，用 `console.log(JSON.parse(JSON.stringify(obj)))` 或 `structuredClone(obj)`。
+
+### 控制台里的快捷命令
+
+这些只能在 DevTools 的控制台里直接输入使用：
+
+| 命令 | 作用 |
+| --- | --- |
+| `$0` | 在 Elements 面板里当前选中的元素 |
+| `$_` | 上一条命令的结果 |
+| `$("selector")`、`$$("selector")` | 等于 `querySelector`、`querySelectorAll`，后者直接返回数组 |
+| `copy(obj)` | 把对象复制到剪贴板 |
+| `getEventListeners($0)` | 查看元素上绑定了哪些事件监听 |
+| `monitorEvents(window, "resize")` | 打印某个元素触发的事件 |
+| `debug(fn)` | 下次调用这个函数时自动暂停 |
+
+控制台顶部的“眼睛”图标可以添加实时表达式，比如 `document.activeElement`，值变化时会实时刷新。
+
+## 断点
+
+### 断点的种类
+
+| 类型 | 怎么设置 | 适合 |
+| --- | --- | --- |
+| 行断点 | Sources 面板点击行号 | 最常用 |
+| 条件断点 | 右键行号，选 Add conditional breakpoint，写一个条件 | 循环里只在某一项时暂停 |
+| 日志断点 | 右键行号，选 Add logpoint | 不改代码，临时打印变量 |
+| `debugger` 语句 | 写在代码里 | 打开 DevTools 时执行到这里就暂停 |
+| DOM 断点 | Elements 面板右键元素，选 Break on | 找出是哪段代码修改、删除了这个元素 |
+| 请求断点 | Sources 面板的 XHR/fetch Breakpoints，填写地址包含的文字 | 找出是谁发了这个请求 |
+| 事件断点 | Sources 面板的 Event Listener Breakpoints，勾选比如 click | 不知道点击事件绑在哪里时 |
+| 异常断点 | Sources 面板勾选 Pause on uncaught exceptions | 出错时停在出错的那一行 |
+
+### 暂停之后
+
+| 操作 | 快捷键 | 作用 |
+| --- | --- | --- |
+| 继续 | F8 | 运行到下一个断点 |
+| 单步跳过 | F10 | 执行当前行，不进入函数内部 |
+| 单步进入 | F11 | 进入当前行调用的函数 |
+| 单步跳出 | Shift + F11 | 执行完当前函数，回到调用的地方 |
+
+右侧面板：
+
+- **Scope**：当前能访问的变量，分 Local、Closure、Global，闭包保存的变量也能看到
+- **Watch**：添加想一直关注的表达式
+- **Call Stack**：调用栈，点击可以跳到上一层，看看是从哪里调过来的；右键还能 Restart frame，重新执行当前函数
+
+### 跳过第三方代码
+
+单步调试时经常跳进框架、第三方库的代码里。在 Sources 面板右键文件，选择 Add script to ignore list，以后单步就会跳过它。新版 Chrome 默认会根据 source map 跳过 `node_modules` 里的代码。
+
+### 其他有用的功能
+
+- **Overrides**：把线上的文件保存到本地，修改后刷新页面会使用修改后的版本，适合在线上环境验证修复
+- **Snippets**：保存常用的调试脚本，随时运行
+
+## Network
+
+### 常用操作
+
+- **过滤**：按类型（Fetch/XHR、JS、CSS、Img）或地址筛选；输入 `-domain:example.com` 可以排除某个域名
+- **Preserve log**：跳转页面后保留之前的请求记录，排查登录跳转这类问题时要勾上
+- **Disable cache**：打开 DevTools 时禁用缓存
+- **Throttling**：模拟慢速网络，比如 Slow 4G，测试加载状态
+- **右键请求**：Copy as fetch 或 Copy as cURL，把请求复制出来在控制台或终端里重新发送；Block request URL 可以屏蔽某个请求，看看页面在请求失败时的表现
+- **Initiator**：这个请求是哪行代码发起的
+
+### 请求耗时的各个阶段
+
+点开一个请求，Timing 标签显示耗时的分解：
+
+| 阶段 | 含义 |
+| --- | --- |
+| Queueing、Stalled | 排队等待，比如超过了同一个域名的并发连接数 |
+| DNS Lookup | 域名解析 |
+| Initial connection、SSL | 建立 TCP 连接和 TLS 握手 |
+| Request sent | 发送请求 |
+| Waiting for server response | 等待服务器返回第一个字节（TTFB），太长说明服务器处理慢 |
+| Content Download | 下载响应内容，太长说明文件太大或网速慢 |
+
+## Performance 面板
+
+### 录制
+
+1. 打开 Performance 面板，CPU 设置成 4x slowdown，模拟普通用户的手机
+2. 点击录制，执行一遍卡顿的操作，停止
+3. 查看结果
+
+### 怎么看
+
+- **Main**：主线程的火焰图，横轴是时间，纵轴是调用栈；越宽的块耗时越长
+- **长任务**：超过 50 毫秒的任务右上角会有红色三角，点击它，在下方 Bottom-up 里找出耗时最多的函数
+- **紫色的 Layout**：布局；很多带红三角的 Layout 说明有强制同步布局，见 [浏览器渲染原理](/docs/javascript/browser-rendering)
+- **Interactions**：点击、输入等交互，能看到从操作到下一次绘制花了多久，对应下面的 INP
+- **Layout shifts**：页面发生跳动的地方
+
+### 其他面板
+
+- **Memory**：拍堆快照，排查内存泄漏，见 [内存管理和垃圾回收](/docs/javascript/memory-and-gc)
+- **Lighthouse**：一键生成性能、可访问性、SEO 的评分和优化建议
+- **Rendering**：在 DevTools 的更多工具里打开；Paint flashing 高亮重绘的区域，Layout shift regions 高亮发生跳动的区域，还可以模拟深色模式
+- **Application**：查看 Cookie、`localStorage`、IndexedDB、Service Worker，见 [Service Worker 和离线缓存](/docs/javascript/service-worker)
+
+## Performance API
+
+在代码里测量耗时，或者收集真实用户的性能数据。
+
+### 精确计时
+
+```js
+const start = performance.now() // 精确到小数点后几位的毫秒数，不受系统时间修改的影响
+doSomething()
+console.log(`耗时 ${(performance.now() - start).toFixed(1)}ms`)
+```
+
+### 打标记
+
+```js
+performance.mark("list-render-start")
+renderList(data)
+performance.mark("list-render-end")
+
+const measure = performance.measure("list-render", "list-render-start", "list-render-end")
+console.log(measure.duration)
+```
+
+用 `mark` 打的标记，会显示在 Performance 面板的 Timings 轨道上，方便和火焰图对照。
+
+### 页面加载的各项耗时
+
+```js
+const [navigation] = performance.getEntriesByType("navigation")
+
+console.log({
+  dns: navigation.domainLookupEnd - navigation.domainLookupStart,
+  connect: navigation.connectEnd - navigation.connectStart,
+  ttfb: navigation.responseStart - navigation.startTime, // 从开始到收到第一个字节
+  domContentLoaded: navigation.domContentLoadedEventEnd - navigation.startTime,
+  load: navigation.loadEventEnd - navigation.startTime,
+})
+
+// 找出加载最慢的 5 个资源
+performance
+  .getEntriesByType("resource")
+  .toSorted((a, b) => b.duration - a.duration)
+  .slice(0, 5)
+  .forEach((entry) => console.log(entry.name, Math.round(entry.duration)))
+```
+
+### 用 PerformanceObserver 收集数据
+
+```js
+// 最大内容绘制：页面上最大的图片或文字块什么时候渲染出来
+new PerformanceObserver((list) => {
+  const last = list.getEntries().at(-1)
+  console.log("LCP：", Math.round(last.startTime), last.element)
+}).observe({ type: "largest-contentful-paint", buffered: true })
+
+// 长任务
+new PerformanceObserver((list) => {
+  for (const entry of list.getEntries()) console.log("长任务：", Math.round(entry.duration))
+}).observe({ type: "longtask", buffered: true })
+```
+
+`buffered: true` 表示把注册之前已经发生的记录也拿过来。
+
+## Web Vitals
+
+Google 定义的三个核心指标，衡量用户真实感受到的体验：
+
+| 指标 | 衡量什么 | 良好 |
+| --- | --- | --- |
+| LCP（最大内容绘制） | 主要内容多快显示出来 | 不超过 2.5 秒 |
+| INP（交互到下一次绘制） | 点击、输入之后多快有反应 | 不超过 200 毫秒 |
+| CLS（累计布局偏移） | 页面内容会不会突然跳动 | 不超过 0.1 |
+
+统计时看 75% 分位数：75% 的访问都达到“良好”才算合格。INP 在 2024 年取代了之前的 FID。
+
+### 常见的优化方向
+
+- **LCP**：首屏大图加 `fetchpriority="high"`、不要懒加载首屏图片、减小图片体积、减少阻塞渲染的 CSS 和 JS、服务端渲染
+- **INP**：拆分长任务，见 [requestAnimationFrame 和空闲调度](/docs/javascript/raf-and-idle)；减少一次交互里要做的工作；大量计算放进 [Web Worker](/docs/javascript/web-worker)
+- **CLS**：图片和视频写上宽高、给广告和动态内容预留位置、字体加载时避免文字尺寸变化
+
+### 上报真实用户的数据
+
+用 `web-vitals` 这个库收集，然后发给自己的统计接口：
+
+```js
+import { onCLS, onINP, onLCP } from "web-vitals"
+
+function report(metric) {
+  const body = JSON.stringify({ name: metric.name, value: metric.value, rating: metric.rating })
+  navigator.sendBeacon("/api/vitals", body) // 页面关闭时也能发出去，见 BOM
+}
+
+onCLS(report)
+onINP(report)
+onLCP(report)
+```
+
+Next.js 里可以用 `next/web-vitals` 提供的 `useReportWebVitals`。
+
+## 调试 Node.js
+
+```bash filename="终端"
+node --inspect-brk server.js   # 启动并在第一行暂停
+NODE_OPTIONS='--inspect' npm run dev   # 调试 Next.js 的服务端代码
+```
+
+然后在 Chrome 里打开 `chrome://inspect`，点击 inspect，就能用熟悉的 DevTools 调试服务端代码。VS Code 里打开 JavaScript Debug Terminal，在里面运行命令，可以直接在编辑器里打断点。
+
+## 调试手机上的页面
+
+- **Android**：手机开启 USB 调试，连上电脑，在电脑的 Chrome 里打开 `chrome://inspect`
+- **iPhone**：手机的 Safari 设置里开启网页检查器，连上 Mac，在 Mac 的 Safari 开发菜单里选择手机上的页面
+- 没有电脑时，可以在页面里临时引入 vConsole 或 Eruda，在手机上直接看控制台和网络请求
+
+## React DevTools
+
+浏览器扩展：
+
+- **Components**：查看组件树、props、state 和 Hooks 的值，可以直接修改
+- **Profiler**：录制一段操作，看哪些组件重新渲染了、每次渲染花了多久、为什么重新渲染
+- 设置里勾选 Highlight updates when components render，渲染的组件会闪一下
+
+## 小结
+
+- Console：`table`、`group`、`time`、`count`、`trace`；控制台里有 `$0`、`copy`、`getEventListeners` 等快捷命令
+- 断点：条件断点、日志断点、DOM 断点、请求断点、异常断点能解决“不知道代码在哪”的问题
+- Network：看 Timing 判断慢在哪个阶段，Copy as fetch 复现请求
+- Performance：4x 降速录制，找红三角的长任务，用 Bottom-up 定位耗时函数
+- Performance API：`now`、`mark`、`measure`，用 PerformanceObserver 收集 LCP 和长任务
+- Web Vitals：LCP 不超过 2.5 秒、INP 不超过 200 毫秒、CLS 不超过 0.1，用 `web-vitals` 上报真实数据

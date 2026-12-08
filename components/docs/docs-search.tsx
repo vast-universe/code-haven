@@ -5,8 +5,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   useEffect,
   useId,
-  useRef,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -15,13 +15,17 @@ import { Clock, CornerDownLeft, FileText, Hash, Search, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { cn } from "cn";
 
+import { TechBadge } from "@/components/docs/tech-badge";
 import { Button } from "@/components/ui/button";
-import { docSections } from "@/lib/docs";
+import { getTech, getTechsByCategory } from "@/lib/docs";
 
 /** 和 scripts/build-search-index.mjs 输出的结构一致 */
 type SearchEntry = {
   id: string;
-  slug: string;
+  /** 文档地址，比如 /docs/react/hooks */
+  href: string;
+  tech: string;
+  techTitle: string;
   docTitle: string;
   section: string;
   heading: string;
@@ -33,21 +37,38 @@ type SearchEntry = {
 
 type ResultItem = {
   key: string;
-  slug: string;
-  anchor: string;
-  docTitle: string;
-  section: string;
+  href: string;
   title: string;
+  /** 「React › Hooks」，最近访问里显示 */
+  subtitle?: string;
   snippet?: string;
-  kind: "page" | "heading" | "recent";
+  kind: "page" | "heading" | "recent" | "tech";
+  tech?: string;
 };
 
-type ResultGroup = { label: string; items: ResultItem[] };
+type ResultGroup = { label: string; tech?: string; items: ResultItem[] };
 
-const RECENT_KEY = "code-haven:docs-recent";
+const RECENT_KEY = "code-haven:docs-recent-v2";
 const MAX_RECENT = 5;
 const MAX_GROUPS = 8;
 const MAX_PER_GROUP = 6;
+
+/** 还没输入时：按方向列出所有技术 */
+const browseGroups: ResultGroup[] = getTechsByCategory().map(
+  ({ category, techs }) => ({
+    label: category.title,
+    items: techs.map(
+      (tech): ResultItem => ({
+        key: `tech:${tech.slug}`,
+        href: `/docs/${tech.slug}`,
+        title: tech.title,
+        snippet: tech.description,
+        kind: "tech",
+        tech: tech.slug,
+      })
+    ),
+  })
+);
 
 // ---------- 索引：第一次打开搜索时才加载，之后复用 ----------
 
@@ -94,7 +115,7 @@ function makeSnippet(text: string, tokens: string[], radius = 36) {
 
 /**
  * 多个关键词用空格分开，全部命中才算匹配。
- * 权重：文档标题 > 小节标题 > 分组名 > 正文。按文档分组，组按最高分排序。
+ * 权重：文档标题 > 小节标题 > 技术名 > 分组名 > 正文。按文档分组，组按最高分排序。
  * 中文没有空格分词，直接用包含匹配，文档量不大时最准。
  */
 function searchIndex(index: SearchEntry[], tokens: string[]): ResultGroup[] {
@@ -103,6 +124,7 @@ function searchIndex(index: SearchEntry[], tokens: string[]): ResultGroup[] {
   index.forEach((entry, order) => {
     const docTitle = entry.docTitle.toLowerCase();
     const heading = entry.heading.toLowerCase();
+    const techTitle = entry.techTitle.toLowerCase();
     const section = entry.section.toLowerCase();
     const text = entry.text.toLowerCase();
     let score = 0;
@@ -111,14 +133,20 @@ function searchIndex(index: SearchEntry[], tokens: string[]): ResultGroup[] {
     for (const token of tokens) {
       const inDoc = docTitle.includes(token);
       const inHeading = entry.level > 1 && heading.includes(token);
+      const inTech = techTitle.includes(token);
       const inSection = section.includes(token);
       const inText = text.includes(token);
-      if (!inDoc && !inHeading && !inSection && !inText) return;
+      if (!inDoc && !inHeading && !inTech && !inSection && !inText) return;
       if (inHeading || inText) matchedBody = true;
-      score += (inDoc ? 8 : 0) + (inHeading ? 5 : 0) + (inSection ? 2 : 0) + (inText ? 1 : 0);
+      score +=
+        (inDoc ? 8 : 0) +
+        (inHeading ? 5 : 0) +
+        (inTech ? 3 : 0) +
+        (inSection ? 2 : 0) +
+        (inText ? 1 : 0);
     }
 
-    // 只命中文档标题或分组名时，只保留整篇那一条，避免每个小节都重复出现
+    // 只命中标题、技术名或分组名时，只保留整篇那一条，避免每个小节都重复出现
     if (!matchedBody && entry.level !== 1) return;
     if (entry.level === 1) score += 1;
     scored.push({ entry, score, order });
@@ -126,10 +154,10 @@ function searchIndex(index: SearchEntry[], tokens: string[]): ResultGroup[] {
 
   const groups = new Map<string, { best: number; items: typeof scored }>();
   for (const item of scored) {
-    const group = groups.get(item.entry.slug) ?? { best: 0, items: [] };
+    const group = groups.get(item.entry.href) ?? { best: 0, items: [] };
     group.best = Math.max(group.best, item.score);
     group.items.push(item);
-    groups.set(item.entry.slug, group);
+    groups.set(item.entry.href, group);
   }
 
   return [...groups.values()]
@@ -138,20 +166,22 @@ function searchIndex(index: SearchEntry[], tokens: string[]): ResultGroup[] {
     .map(({ items }) => {
       const first = items[0].entry;
       return {
-        label: `${first.section} › ${first.docTitle}`,
+        label: `${first.techTitle} › ${first.docTitle}`,
+        tech: first.tech,
         items: items
           .sort((a, b) => b.score - a.score || a.order - b.order)
           .slice(0, MAX_PER_GROUP)
-          .map(({ entry }) => ({
-            key: entry.id,
-            slug: entry.slug,
-            anchor: entry.anchor,
-            docTitle: entry.docTitle,
-            section: entry.section,
-            title: entry.level === 1 ? entry.docTitle : entry.heading,
-            snippet: makeSnippet(entry.text, tokens),
-            kind: entry.level === 1 ? "page" : "heading",
-          })),
+          .map(
+            ({ entry }): ResultItem => ({
+              key: entry.id,
+              href: entry.anchor ? `${entry.href}#${entry.anchor}` : entry.href,
+              title: entry.level === 1 ? entry.docTitle : entry.heading,
+              subtitle: `${entry.techTitle} › ${entry.docTitle}`,
+              snippet: makeSnippet(entry.text, tokens),
+              kind: entry.level === 1 ? "page" : "heading",
+              tech: entry.tech,
+            })
+          ),
       };
     });
 }
@@ -161,23 +191,39 @@ function searchIndex(index: SearchEntry[], tokens: string[]): ResultGroup[] {
 function readRecent(): ResultItem[] {
   try {
     const raw = window.localStorage.getItem(RECENT_KEY);
-    const items = raw ? (JSON.parse(raw) as ResultItem[]) : [];
-    return Array.isArray(items) ? items.slice(0, MAX_RECENT) : [];
+    const items: unknown = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(items)) return [];
+    return items
+      .filter(
+        (item): item is ResultItem =>
+          typeof item?.href === "string" && typeof item?.title === "string"
+      )
+      .slice(0, MAX_RECENT);
   } catch {
     return [];
   }
 }
 
-function saveRecent(item: ResultItem) {
+function writeRecent(items: ResultItem[]) {
   try {
-    const next = [
-      { ...item, key: `recent:${item.slug}#${item.anchor}`, kind: "recent" as const, snippet: undefined },
-      ...readRecent().filter((r) => !(r.slug === item.slug && r.anchor === item.anchor)),
-    ].slice(0, MAX_RECENT);
-    window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+    window.localStorage.setItem(RECENT_KEY, JSON.stringify(items));
   } catch {
     // localStorage 不可用时忽略
   }
+}
+
+function saveRecent(item: ResultItem) {
+  const entry: ResultItem = {
+    key: `recent:${item.href}`,
+    href: item.href,
+    title: item.title,
+    subtitle: item.subtitle,
+    kind: "recent",
+    tech: item.tech,
+  };
+  writeRecent(
+    [entry, ...readRecent().filter((r) => r.href !== item.href)].slice(0, MAX_RECENT)
+  );
 }
 
 // ---------- 快捷键显示：Mac 显示 ⌘K，其他系统显示 Ctrl K ----------
@@ -264,22 +310,9 @@ export function DocsSearch() {
 
   const groups = useMemo<ResultGroup[]>(() => {
     if (tokens.length === 0) {
-      const browse: ResultGroup[] = docSections.map((section) => ({
-        label: section.title,
-        items: section.items.map((doc) => ({
-          key: `page:${doc.slug}`,
-          slug: doc.slug,
-          anchor: "",
-          docTitle: doc.title,
-          section: section.title,
-          title: doc.title,
-          snippet: doc.description,
-          kind: "page" as const,
-        })),
-      }));
       return recent.length > 0
-        ? [{ label: "最近访问", items: recent }, ...browse]
-        : browse;
+        ? [{ label: "最近访问", items: recent }, ...browseGroups]
+        : browseGroups;
     }
     return index ? searchIndex(index, tokens) : [];
   }, [tokens, index, recent]);
@@ -288,7 +321,7 @@ export function DocsSearch() {
   const indexedGroups = useMemo(() => {
     let next = 0;
     return groups.map((group) => ({
-      label: group.label,
+      ...group,
       items: group.items.map((item) => ({ item, index: next++ })),
     }));
   }, [groups]);
@@ -305,20 +338,14 @@ export function DocsSearch() {
   }, [open, activeIndex, listId]);
 
   function go(item: ResultItem) {
-    saveRecent(item);
+    if (item.kind !== "tech") saveRecent(item);
     onOpenChange(false);
-    router.push(`/docs/${item.slug}${item.anchor ? `#${item.anchor}` : ""}`);
+    router.push(item.href);
   }
 
   function removeRecent(item: ResultItem) {
-    const next = readRecent().filter(
-      (r) => !(r.slug === item.slug && r.anchor === item.anchor)
-    );
-    try {
-      window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-    } catch {
-      // 忽略
-    }
+    const next = readRecent().filter((r) => r.href !== item.href);
+    writeRecent(next);
     setRecent(next);
   }
 
@@ -376,7 +403,7 @@ export function DocsSearch() {
                 setActive(0);
               }}
               onKeyDown={onInputKeyDown}
-              placeholder="搜索文档标题、章节和正文…"
+              placeholder="搜索技术、文档标题、章节和正文…"
               className="h-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
             {query ? (
@@ -409,63 +436,72 @@ export function DocsSearch() {
                 没有找到和「{query.trim()}」相关的内容
               </p>
             ) : (
-              indexedGroups.map((group) => (
-                <div key={group.label} role="group" aria-label={group.label} className="mb-2 last:mb-0">
-                  <p className="px-3 pt-2 pb-1.5 text-xs font-medium text-muted-foreground">
-                    {group.label}
-                  </p>
-                  {group.items.map(({ item, index: i }) => {
-                    const selected = i === activeIndex;
-                    const Icon =
-                      item.kind === "recent" ? Clock : item.kind === "heading" ? Hash : FileText;
-                    return (
-                      <div
-                        key={item.key}
-                        id={optionId(i)}
-                        role="option"
-                        aria-selected={selected}
-                        onMouseMove={() => setActive(i)}
-                        onClick={() => go(item)}
-                        className={cn(
-                          "group/item flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2.5 text-sm",
-                          selected && "bg-muted"
-                        )}
-                      >
-                        <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                          <span className="truncate font-medium">
-                            <Highlight text={item.title} tokens={tokens} />
+              indexedGroups.map((group) => {
+                const groupTech = group.tech ? getTech(group.tech) : undefined;
+                return (
+                  <div key={group.label} role="group" aria-label={group.label} className="mb-2 last:mb-0">
+                    <p className="flex items-center gap-1.5 px-3 pt-2 pb-1.5 text-xs font-medium text-muted-foreground">
+                      {groupTech ? <TechBadge tech={groupTech} size="xs" /> : null}
+                      {group.label}
+                    </p>
+                    {group.items.map(({ item, index: i }) => {
+                      const selected = i === activeIndex;
+                      const itemTech = item.tech ? getTech(item.tech) : undefined;
+                      const Icon =
+                        item.kind === "recent" ? Clock : item.kind === "heading" ? Hash : FileText;
+                      return (
+                        <div
+                          key={item.key}
+                          id={optionId(i)}
+                          role="option"
+                          aria-selected={selected}
+                          onMouseMove={() => setActive(i)}
+                          onClick={() => go(item)}
+                          className={cn(
+                            "group/item flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2.5 text-sm",
+                            selected && "bg-muted"
+                          )}
+                        >
+                          {item.kind === "tech" && itemTech ? (
+                            <TechBadge tech={itemTech} size="sm" />
+                          ) : (
+                            <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                          )}
+                          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                            <span className="truncate font-medium">
+                              <Highlight text={item.title} tokens={tokens} />
+                            </span>
+                            {item.kind === "recent" ? (
+                              <span className="truncate text-xs text-muted-foreground">
+                                {item.subtitle}
+                              </span>
+                            ) : item.snippet ? (
+                              <span className="line-clamp-2 text-xs leading-5 text-muted-foreground">
+                                <Highlight text={item.snippet} tokens={tokens} />
+                              </span>
+                            ) : null}
                           </span>
                           {item.kind === "recent" ? (
-                            <span className="truncate text-xs text-muted-foreground">
-                              {item.section} › {item.docTitle}
-                            </span>
-                          ) : item.snippet ? (
-                            <span className="line-clamp-2 text-xs leading-5 text-muted-foreground">
-                              <Highlight text={item.snippet} tokens={tokens} />
-                            </span>
+                            <button
+                              type="button"
+                              aria-label="从最近访问中移除"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                removeRecent(item);
+                              }}
+                              className="rounded p-0.5 text-muted-foreground opacity-0 group-hover/item:opacity-100 hover:text-foreground"
+                            >
+                              <X className="size-3.5" />
+                            </button>
+                          ) : selected ? (
+                            <CornerDownLeft className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
                           ) : null}
-                        </span>
-                        {item.kind === "recent" ? (
-                          <button
-                            type="button"
-                            aria-label="从最近访问中移除"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              removeRecent(item);
-                            }}
-                            className="rounded p-0.5 text-muted-foreground opacity-0 group-hover/item:opacity-100 hover:text-foreground"
-                          >
-                            <X className="size-3.5" />
-                          </button>
-                        ) : selected ? (
-                          <CornerDownLeft className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-              ))
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })
             )}
           </div>
 

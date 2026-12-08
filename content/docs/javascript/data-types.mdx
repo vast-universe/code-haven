@@ -1,0 +1,174 @@
+JS 是动态类型语言，变量本身没有类型，值才有类型。这一篇整理数据类型、类型判断和类型转换。
+
+## 原始类型和引用类型
+
+JS 一共有 8 种数据类型：7 种原始类型，加上 `object`。
+
+| 类型 | 例子 |
+| --- | --- |
+| `string` | `"hello"` |
+| `number` | `42`、`3.14`、`NaN`、`Infinity` |
+| `bigint` | `9007199254740993n` |
+| `boolean` | `true`、`false` |
+| `undefined` | `undefined` |
+| `null` | `null` |
+| `symbol` | `Symbol("id")` |
+| `object` | 普通对象、数组、函数、Date、Map 等 |
+
+### 值和引用
+
+原始类型存的是值本身；对象存的是引用，可以理解成一个地址。区别体现在赋值、传参和比较上：
+
+```js
+let a = 1
+let b = a
+b = 2
+console.log(a) // 1：复制的是值
+
+const obj1 = { n: 1 }
+const obj2 = obj1
+obj2.n = 2
+console.log(obj1.n) // 2：两个变量指向同一个对象
+
+console.log({ n: 1 } === { n: 1 }) // false：比较的是引用
+```
+
+函数传参也一样：把对象传进函数，在函数里改它的属性，外面也会跟着变。
+
+### 拷贝对象
+
+```js
+const user = { name: "小明", tags: ["a"] }
+
+const shallow = { ...user } // 浅拷贝：tags 还是同一个数组
+const deep = structuredClone(user) // 深拷贝：tags 也是新的
+```
+
+`structuredClone` 是浏览器和 Node.js 17 以上都自带的深拷贝方法，但不能拷贝函数和 DOM 节点。
+
+## 类型判断
+
+### typeof
+
+```js
+typeof "a" // "string"
+typeof 1 // "number"
+typeof 1n // "bigint"
+typeof true // "boolean"
+typeof undefined // "undefined"
+typeof Symbol() // "symbol"
+typeof function () {} // "function"
+typeof {} // "object"
+typeof [] // "object"
+typeof null // "object"：历史遗留问题
+```
+
+`typeof` 适合判断原始类型和函数，分不出数组、普通对象和 `null`。
+
+### instanceof 和 Array.isArray
+
+```js
+const list = []
+list instanceof Array // true
+new Date() instanceof Date // true
+Array.isArray(list) // true：判断数组优先用它
+```
+
+`instanceof` 是沿着原型链去找的（见 [原型和 class](/docs/javascript/prototype-and-class)），跨 iframe 时会失效，判断数组用 `Array.isArray` 更可靠。
+
+### Object.prototype.toString
+
+想拿到精确的类型名时用它：
+
+```js
+const typeOf = (v) => Object.prototype.toString.call(v).slice(8, -1)
+
+typeOf(null) // "Null"
+typeOf([]) // "Array"
+typeOf(new Date()) // "Date"
+typeOf(/a/) // "RegExp"
+```
+
+只是判断 `null` 的话，直接写 `v === null` 最简单。
+
+## 类型转换
+
+### 显式转换
+
+```js
+Number("42") // 42
+Number("") // 0
+Number("abc") // NaN
+parseInt("42px") // 42
+String(123) // "123"
+Boolean(0) // false
+```
+
+转成布尔值时，只有下面 8 个是 `false`（假值），其余全是 `true`：
+
+`false`、`0`、`-0`、`0n`、`""`、`null`、`undefined`、`NaN`
+
+注意空数组 `[]` 和空对象 `{}` 都是真值。
+
+### 隐式转换
+
+运算符遇到不同类型的值时会自动转换：
+
+```js
+"1" + 2 // "12"：有字符串时，+ 做拼接
+"3" - 1 // 2：- 只能做数学运算，转成数字
+"5" * "2" // 10
+true + 1 // 2
+null + 1 // 1
+undefined + 1 // NaN
+```
+
+### 相等比较的两种写法
+
+`==` 比较前会先做类型转换，规则很绕；`===` 类型不同直接返回 `false`：
+
+```js
+0 == "" // true
+0 == "0" // true
+"" == "0" // false
+null == undefined // true
+null === undefined // false
+NaN === NaN // false
+```
+
+平时一律用 `===`。唯一常见的例外是 `value == null`，它能同时判断 `null` 和 `undefined`。
+
+字符串本身的方法见 [字符串常用方法](/docs/javascript/strings)；这些转换背后的完整规则（运算符本身的细节见 [运算符和流程控制](/docs/javascript/operators-and-control-flow)），见 [类型转换的底层规则](/docs/javascript/type-conversion-internals)。
+
+## 常见问题
+
+### 判断 NaN
+
+`NaN` 和谁都不相等，包括它自己。判断要用 `Number.isNaN`，不要用全局的 `isNaN`，后者会先把参数转成数字：
+
+```js
+isNaN("abc") // true
+Number.isNaN("abc") // false
+Number.isNaN(NaN) // true
+```
+
+### 小数精度
+
+```js
+0.1 + 0.2 // 0.30000000000000004
+0.1 + 0.2 === 0.3 // false
+Math.abs(0.1 + 0.2 - 0.3) < Number.EPSILON // true
+```
+
+小数在计算机里是用二进制近似存的，所以会有误差。涉及金额时，用整数（以分为单位）计算，展示时再换算成元。
+
+### 超过安全整数
+
+`number` 能精确表示的最大整数是 `Number.MAX_SAFE_INTEGER`（2 的 53 次方减 1）。后端返回的超长 ID 超过这个范围会丢精度，这种 ID 应该让后端以字符串返回，或者用 `bigint` 处理。
+
+## 小结
+
+- 7 种原始类型加 `object`；原始类型存值，对象存引用
+- `typeof null` 是 `"object"`，判断数组用 `Array.isArray`
+- 记住 8 个假值，空数组和空对象是真值
+- 用 `===` 比较，判断 `NaN` 用 `Number.isNaN`

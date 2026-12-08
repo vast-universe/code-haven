@@ -1,0 +1,192 @@
+JS 的继承是基于原型的。ES6 的 `class` 只是原型的语法糖，写起来更像其他语言，底层还是原型链。
+
+## 原型和原型链
+
+### 每个对象都有原型
+
+每个对象内部都有一个指向另一个对象的链接，这个对象就是它的原型。读取属性时，自己身上没有，就去原型上找：
+
+```js
+const animal = {
+  eat() {
+    return "吃东西"
+  },
+}
+
+const dog = Object.create(animal) // 以 animal 为原型创建对象
+dog.name = "旺财"
+
+dog.name // "旺财"：自己的属性
+dog.eat() // "吃东西"：自己没有，从原型上找到的
+Object.getPrototypeOf(dog) === animal // true
+```
+
+获取原型用 `Object.getPrototypeOf`。`obj.__proto__` 也能拿到，但已经不推荐使用。
+
+### prototype 和构造函数
+
+函数有一个 `prototype` 属性。用 `new` 调用函数时，新对象的原型会指向这个函数的 `prototype`：
+
+```js
+function Person(name) {
+  this.name = name
+}
+
+Person.prototype.sayHi = function () {
+  return `我是${this.name}`
+}
+
+const p = new Person("小明")
+p.sayHi() // "我是小明"
+Object.getPrototypeOf(p) === Person.prototype // true
+```
+
+方法放在 `prototype` 上，所有实例共用一份，不用每个实例都存一遍。
+
+### 属性查找的过程
+
+```text
+p  ──→  Person.prototype  ──→  Object.prototype  ──→  null
+        （sayHi）               （toString、hasOwnProperty…）
+```
+
+`p.toString()` 能调用，就是沿着这条链在 `Object.prototype` 上找到的。一直找到 `null` 还没有，就返回 `undefined`。这条链就是原型链，`instanceof` 也是沿着它判断的。
+
+区分自己的属性和原型上的属性：
+
+```js
+Object.hasOwn(p, "name") // true
+Object.hasOwn(p, "sayHi") // false：在原型上
+"sayHi" in p // true：in 会查整条原型链
+```
+
+## 继承
+
+在 `class` 出现之前，继承要手动连接原型链：
+
+```js
+function Animal(name) {
+  this.name = name
+}
+Animal.prototype.eat = function () {
+  return `${this.name} 在吃东西`
+}
+
+function Dog(name) {
+  Animal.call(this, name) // 继承属性
+}
+Dog.prototype = Object.create(Animal.prototype) // 继承方法
+Dog.prototype.constructor = Dog
+Dog.prototype.bark = function () {
+  return "汪"
+}
+
+const d = new Dog("旺财")
+d.eat() // "旺财 在吃东西"
+d.bark() // "汪"
+```
+
+能看懂就行，现在都用 `class` 来写。
+
+## class
+
+### 基本写法
+
+```js
+class Person {
+  constructor(name) {
+    this.name = name
+  }
+
+  sayHi() {
+    return `我是${this.name}`
+  }
+}
+
+const p = new Person("小明")
+p.sayHi() // "我是小明"
+```
+
+`sayHi` 和前面一样是放在 `Person.prototype` 上的。
+
+### extends 和 super
+
+```js
+class Student extends Person {
+  constructor(name, school) {
+    super(name) // 必须先调用 super，才能使用 this
+    this.school = school
+  }
+
+  sayHi() {
+    return `${super.sayHi()}，在${this.school}上学`
+  }
+}
+
+const s = new Student("小红", "一中")
+s.sayHi() // "我是小红，在一中上学"
+s instanceof Person // true
+```
+
+### 字段、静态成员和私有字段
+
+```js
+class Counter {
+  count = 0 // 实例字段
+  #step = 1 // 私有字段：类外部访问不到
+  static instances = 0 // 静态字段：挂在类本身上
+
+  constructor(step = 1) {
+    this.#step = step
+    Counter.instances += 1
+  }
+
+  increase() {
+    this.count += this.#step
+  }
+
+  get double() {
+    return this.count * 2 // getter：像属性一样读取
+  }
+
+  static create() {
+    return new Counter()
+  }
+}
+
+const c = new Counter(2)
+c.increase()
+c.count // 2
+c.double // 4
+c.#step // SyntaxError：外部不能访问私有字段
+Counter.instances // 1
+```
+
+### class 和构造函数的区别
+
+- `class` 必须用 `new` 调用，直接调用会报错
+- `class` 声明不会像函数声明那样提前可用，有暂时性死区
+- `class` 内部自动是严格模式
+- 方法默认不可枚举，`for...in` 遍历不到
+
+## 常见问题
+
+### 箭头函数不能当构造函数
+
+箭头函数没有 `prototype`，也没有自己的 `this`，用 `new` 调用会报 `TypeError`。
+
+### 不要修改内置对象的原型
+
+给 `Array.prototype`、`Object.prototype` 加方法，所有数组、对象都会受影响，还可能和以后的新标准冲突。要扩展功能，写成普通的工具函数。
+
+### 方法丢了 this
+
+把 `class` 的方法当回调传出去时 `this` 会丢，见 [this 指向](/docs/javascript/this)。
+
+## 小结
+
+- 读属性时自己没有就去原型上找，一直找到 `null`，这就是原型链
+- 用 `new` 创建的对象，原型指向构造函数的 `prototype`
+- `class` 是原型的语法糖，用 `extends` 继承，`super` 调用父类
+- 私有字段用 `#` 开头，静态成员用 `static`
+- 判断自有属性用 `Object.hasOwn`

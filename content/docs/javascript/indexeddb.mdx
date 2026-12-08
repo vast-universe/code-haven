@@ -1,0 +1,243 @@
+IndexedDB 是浏览器内置的数据库：异步、容量大、能存对象和文件、支持索引查询。离线应用、草稿保存、大量数据的本地缓存都会用到它。`localStorage` 的用法见 [本地存储](/docs/javascript/storage)。
+
+## 和 localStorage 对比
+
+| 对比项 | localStorage | IndexedDB |
+| --- | --- | --- |
+| 接口 | 同步，会阻塞主线程 | 异步 |
+| 容量 | 约 5MB | 很大，通常可以用到磁盘剩余空间的相当一部分 |
+| 能存什么 | 只能存字符串 | 对象、数组、`Date`、`Blob`、`File`、`ArrayBuffer` |
+| 查询 | 只能按键取 | 主键、索引、范围查询、游标遍历 |
+| 事务 | 没有 | 有 |
+| Web Worker 里能否使用 | 不能 | 能 |
+
+## 基本概念
+
+| 概念 | 类比 | 说明 |
+| --- | --- | --- |
+| 数据库 | 一个数据库 | 每个网站可以有多个，有版本号 |
+| 对象仓库 | 一张表 | 存放同一类数据，比如笔记、用户 |
+| 主键 | 主键 | 用对象的某个字段（`keyPath`），或者自增 |
+| 索引 | 索引 | 按其他字段查询时用 |
+| 事务 | 事务 | 所有读写都在事务里进行 |
+| 游标 | 遍历器 | 逐条遍历数据 |
+
+## 打开数据库
+
+### 创建和升级
+
+数据库的结构（有哪些仓库、哪些索引）只能在 `upgradeneeded` 事件里修改。第一次打开、或者传入的版本号比现有的大时会触发：
+
+```js filename="lib/db.js"
+const DB_NAME = "code-haven"
+const DB_VERSION = 2
+
+export function openDB() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION)
+
+    request.onupgradeneeded = (event) => {
+      const db = request.result
+      // 按旧版本号逐步升级：新用户从 0 升到 2，老用户从 1 升到 2
+      if (event.oldVersion < 1) {
+        const notes = db.createObjectStore("notes", { keyPath: "id", autoIncrement: true })
+        notes.createIndex("byTag", "tag")
+      }
+      if (event.oldVersion < 2) {
+        const notes = request.transaction.objectStore("notes")
+        notes.createIndex("byUpdatedAt", "updatedAt")
+      }
+    }
+
+    request.onsuccess = () => {
+      const db = request.result
+      // 其他标签页要升级数据库时，主动关闭连接，否则会卡住对方
+      db.onversionchange = () => db.close()
+      resolve(db)
+    }
+    request.onerror = () => reject(request.error)
+    request.onblocked = () => console.warn("其他标签页还在使用旧版本的数据库")
+  })
+}
+```
+
+### 版本号的作用
+
+版本号只能变大。用户的浏览器里可能是任何一个旧版本，所以升级逻辑要写成“从哪个版本来，就补上之后的每一步”，而不是每次都重新创建。
+
+## 增删改查
+
+### 把请求包装成 Promise
+
+IndexedDB 的原生接口是基于事件的，先写两个小工具：
+
+```js filename="lib/db.js"
+export function promisify(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+}
+
+export function transactionDone(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error)
+  })
+}
+```
+
+### 写入
+
+```js
+const db = await openDB()
+
+const tx = db.transaction("notes", "readwrite")
+const store = tx.objectStore("notes")
+
+const id = await promisify(store.add({ title: "闭包", tag: "js", updatedAt: Date.now() }))
+await promisify(store.put({ id, title: "闭包（修改后）", tag: "js", updatedAt: Date.now() }))
+await transactionDone(tx) // 等事务真正提交成功
+```
+
+- `add`：主键已存在时报错（`ConstraintError`）
+- `put`：主键已存在就覆盖，不存在就新增
+
+### 读取和删除
+
+```js
+const store = db.transaction("notes").objectStore("notes") // 默认是只读事务
+
+await promisify(store.get(1)) // 按主键取一条，没有返回 undefined
+await promisify(store.getAll()) // 全部
+await promisify(store.count())
+
+const writable = db.transaction("notes", "readwrite").objectStore("notes")
+await promisify(writable.delete(1))
+await promisify(writable.clear()) // 清空整个仓库
+```
+
+### 按索引查询
+
+```js
+const store = db.transaction("notes").objectStore("notes")
+
+await promisify(store.index("byTag").getAll("js")) // tag 等于 "js" 的所有笔记
+
+const lastWeek = Date.now() - 7 * 24 * 60 * 60 * 1000
+await promisify(store.index("byUpdatedAt").getAll(IDBKeyRange.lowerBound(lastWeek))) // 最近一周更新的
+```
+
+范围查询用 `IDBKeyRange`：
+
+| 写法 | 范围 |
+| --- | --- |
+| `IDBKeyRange.only(x)` | 等于 x |
+| `IDBKeyRange.lowerBound(x)` | 大于等于 x；第二个参数传 `true` 表示不包含 x |
+| `IDBKeyRange.upperBound(x)` | 小于等于 x |
+| `IDBKeyRange.bound(a, b)` | 在 a 和 b 之间 |
+
+### 用游标遍历
+
+数据很多、只需要前几条，或者要边遍历边处理时，用游标：
+
+```js
+function getRecentNotes(db, limit = 10) {
+  return new Promise((resolve, reject) => {
+    const index = db.transaction("notes").objectStore("notes").index("byUpdatedAt")
+    const request = index.openCursor(null, "prev") // "prev" 表示倒序：最新的在前
+    const result = []
+
+    request.onsuccess = () => {
+      const cursor = request.result
+      if (!cursor || result.length >= limit) return resolve(result)
+      result.push(cursor.value)
+      cursor.continue() // 移到下一条，会再次触发 onsuccess
+    }
+    request.onerror = () => reject(request.error)
+  })
+}
+```
+
+在 `readwrite` 事务里，可以用 `cursor.update(newValue)`、`cursor.delete()` 修改当前这一条。
+
+## 事务
+
+### 自动提交
+
+事务里没有正在进行的请求，并且当前任务执行完了，事务就会**自动提交**。所以：
+
+- 在事务里 `await` 它自己的请求没问题：结果在微任务里返回，这时事务还没提交，可以继续发下一个请求
+- 在事务里 `await fetch()` 或 `setTimeout` 就不行：等它们回来时事务已经提交了，再操作会报 `TransactionInactiveError`
+
+```js
+const tx = db.transaction("notes", "readwrite")
+const store = tx.objectStore("notes")
+
+const remote = await fetch("/api/notes").then((r) => r.json()) // 不要这样：在等待网络的期间事务已经提交了
+store.put(remote[0]) // TransactionInactiveError
+```
+
+正确的做法是先拿到网络数据，再开启事务一次性写入。
+
+### 原子性
+
+同一个事务里的操作要么全部成功，要么全部失败。任何一个请求出错，或者调用了 `tx.abort()`，整个事务里的修改都会回滚。
+
+### 只读事务更快
+
+只读事务可以同时进行，读写事务会锁住涉及的仓库。只读的场景不要开 `readwrite`。
+
+## 存储容量
+
+```js
+const { usage, quota } = await navigator.storage.estimate()
+console.log(`已用 ${(usage / 1024 / 1024).toFixed(1)}MB，共 ${(quota / 1024 / 1024).toFixed(0)}MB`)
+
+await navigator.storage.persist() // 申请持久化：磁盘空间紧张时，浏览器不会优先清理这个网站的数据
+```
+
+浏览器会在磁盘空间不足时清理网站数据；Safari 对长时间没有访问的网站也会清理存储。所以 IndexedDB 里的数据要当成“可能丢失的缓存”，重要数据一定要同步到服务器。
+
+## 使用封装好的库
+
+原生 API 比较繁琐，实际项目里常用这两个库：
+
+- **idb**：很薄的一层，把原生接口变成 Promise，用法和原生几乎一样
+- **Dexie**：功能更多，有类似 SQL 的查询写法、数据变化监听
+
+```js
+import { openDB } from "idb"
+
+const db = await openDB("code-haven", 1, {
+  upgrade(database) {
+    database.createObjectStore("notes", { keyPath: "id", autoIncrement: true })
+  },
+})
+
+await db.put("notes", { title: "闭包", updatedAt: Date.now() })
+const notes = await db.getAll("notes")
+```
+
+## 常见问题
+
+### 存进去的对象有什么限制
+
+存储时使用结构化克隆，和 `structuredClone` 的规则一样：函数、DOM 节点不能存，`class` 实例取出来会变成普通对象。`File`、`Blob` 可以直接存，适合缓存图片和离线文件，见 [Blob、File 和文件处理](/docs/javascript/blob-and-file)。
+
+### 隐私模式下能用吗
+
+现代浏览器的隐私模式也能使用，但关闭窗口后数据会被清掉。容量也可能更小，写入时要处理失败的情况。
+
+### 在 Next.js 里使用
+
+服务端没有 `indexedDB`，只能在客户端组件里、挂载之后使用，和 `localStorage` 一样。
+
+## 小结
+
+- IndexedDB 是异步的浏览器数据库，能存对象和文件，支持索引和范围查询
+- 结构只能在 `upgradeneeded` 里修改，按旧版本号逐步升级
+- 所有读写都在事务里；`add` 主键重复会报错，`put` 会覆盖
+- 事务会自动提交，中间不要 `await` 网络请求
+- 数据可能被浏览器清理，重要数据要同步到服务器；实际开发用 idb 或 Dexie

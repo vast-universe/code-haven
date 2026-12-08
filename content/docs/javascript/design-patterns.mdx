@@ -1,0 +1,215 @@
+设计模式是一些常见问题的固定解法。JS 有一等函数、闭包和模块，很多在其他语言里要写一堆类的模式，在 JS 里几行就能实现。这一篇整理前端最常用的几种。
+
+## 单例模式
+
+整个程序里只需要一个实例，比如全局的配置、数据库连接、请求客户端。
+
+### ES Module 天生就是单例
+
+模块只会执行一次，导出的对象所有地方拿到的都是同一个：
+
+```js filename="lib/api.js"
+export const api = createApiClient({ baseURL: "/api" })
+```
+
+需要延迟创建时：
+
+```js filename="lib/db.js"
+let instance = null
+
+export function getDB() {
+  instance ??= createConnection()
+  return instance
+}
+```
+
+### Next.js 开发环境下的问题
+
+开发时修改代码会热更新，模块可能被重新执行，创建出多个数据库连接。常见的做法是把实例挂在 `globalThis` 上：
+
+```js filename="lib/db.js"
+const globalForDB = globalThis
+
+export const db = globalForDB.__db ?? createConnection()
+
+if (process.env.NODE_ENV !== "production") {
+  globalForDB.__db = db
+}
+```
+
+## 工厂模式
+
+根据参数决定创建哪一种对象，调用方不用关心具体怎么创建：
+
+```js
+function createNotifier(type) {
+  switch (type) {
+    case "email":
+      return { send: (msg) => sendEmail(msg) }
+    case "sms":
+      return { send: (msg) => sendSms(msg) }
+    default:
+      return { send: (msg) => console.log(msg) }
+  }
+}
+
+const notifier = createNotifier(user.preferredChannel)
+notifier.send("订单已发货")
+```
+
+## 策略模式
+
+把一组可以互换的算法放进一个对象里，用查表代替一长串 `if...else`：
+
+```js
+// 改造前
+function getPrice(type, price) {
+  if (type === "vip") return price * 0.9
+  else if (type === "svip") return price * 0.8
+  else if (type === "staff") return price * 0.5
+  return price
+}
+
+// 改造后
+const discounts = {
+  normal: (price) => price,
+  vip: (price) => price * 0.9,
+  svip: (price) => price * 0.8,
+  staff: (price) => price * 0.5,
+}
+
+const getPriceByStrategy = (type, price) => (discounts[type] ?? discounts.normal)(price)
+```
+
+新增一种会员类型，只需要加一行，不用改函数本身。表单校验也很适合：
+
+```js
+const validators = {
+  required: (v) => (v ? "" : "必填"),
+  phone: (v) => (/^1[3-9]\d{9}$/.test(v) ? "" : "手机号格式不对"),
+  minLength: (n) => (v) => (v.length >= n ? "" : `至少 ${n} 个字符`),
+}
+
+const rules = [validators.required, validators.minLength(6)]
+const firstError = rules.map((check) => check(password)).find(Boolean)
+```
+
+## 观察者模式和发布订阅
+
+一个对象状态变化时，通知所有关心它的对象。
+
+- **观察者模式**：被观察的对象自己维护观察者列表，直接通知它们。`addEventListener` 就是这种
+- **发布订阅**：中间多了一个事件中心，发布者和订阅者互相不知道对方，只和事件中心打交道
+
+```js
+// 观察者：Store 自己管理订阅者
+function createStore(initial) {
+  let state = initial
+  const listeners = new Set()
+
+  return {
+    getState: () => state,
+    setState(next) {
+      state = next
+      listeners.forEach((listener) => listener(state))
+    },
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+}
+```
+
+Zustand、Redux 的核心就是这样一个 store。发布订阅的完整实现见 [手写常用工具函数](/docs/javascript/handwritten-utils)。
+
+## 代理模式
+
+给对象套一层“代理”，在访问前后加上额外的控制：缓存、校验、懒加载、权限检查等。
+
+```js
+// 缓存代理：同样的请求直接返回上次的结果
+function withCache(request) {
+  const cache = new Map()
+  return (url) => {
+    if (!cache.has(url)) cache.set(url, request(url))
+    return cache.get(url)
+  }
+}
+
+const cachedFetch = withCache((url) => fetch(url).then((r) => r.json()))
+```
+
+JS 原生的 `Proxy` 能拦截对象的所有操作，见 [Proxy 和 Reflect](/docs/javascript/proxy-and-reflect)。
+
+## 装饰器模式
+
+不修改原来的函数，在外面包一层，给它加上新功能：
+
+```js
+function withTiming(fn) {
+  return async function (...args) {
+    const start = performance.now()
+    try {
+      return await fn.apply(this, args)
+    } finally {
+      console.log(`${fn.name} 耗时 ${(performance.now() - start).toFixed(1)}ms`)
+    }
+  }
+}
+
+const loadUser = withTiming(async function loadUser(id) {
+  const res = await fetch(`/api/users/${id}`)
+  return res.json()
+})
+```
+
+可以叠加多层，比如先加重试、再加计时。防抖、节流、缓存函数结果，本质上都是装饰器。
+
+TypeScript 和新的 JS 标准提案里有 `@decorator` 语法，可以直接写在 `class` 和方法上，概念是一样的。
+
+## 适配器模式
+
+接口返回的数据结构和前端想要的不一样时，写一个函数做转换，不让后端的字段名散落在各个组件里：
+
+```js filename="lib/adapters.js"
+export function adaptUser(raw) {
+  return {
+    id: String(raw.user_id),
+    name: raw.nick_name ?? "未命名",
+    avatar: raw.avatar_url || "/default-avatar.png",
+    createdAt: new Date(raw.created_at * 1000),
+  }
+}
+```
+
+```js
+const users = (await request("/api/users")).map(adaptUser)
+```
+
+后端改了字段名，只需要改这一个函数。
+
+## 常见问题
+
+### 不要为了用模式而用
+
+模式是解决问题的工具，不是目标。只有两种情况的判断，写个 `if` 最清楚，用不着策略模式。代码变复杂、开始重复了，再考虑用模式整理。
+
+### 模式在框架里的体现
+
+| 模式 | 体现 |
+| --- | --- |
+| 观察者 | Vue 的响应式、Zustand 和 Redux 的订阅 |
+| 装饰器 | React 的高阶组件、Next.js 的中间件 |
+| 代理 | Vue 3 用 `Proxy` 实现响应式 |
+| 策略 | 表单校验规则、路由表 |
+| 单例 | 全局的 store、请求客户端 |
+
+## 小结
+
+- 单例：ES Module 本身就是单例；Next.js 开发环境下可以挂在 `globalThis` 上
+- 工厂：根据参数创建不同的对象
+- 策略：用对象查表代替一长串 `if...else`
+- 观察者和发布订阅：状态变化时通知订阅者，是各种状态管理库的核心
+- 代理、装饰器：在外面包一层，加上缓存、计时、重试等功能
+- 适配器：集中转换接口数据的结构

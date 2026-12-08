@@ -1,0 +1,284 @@
+`Object` 上有一组静态方法，用来创建、遍历、复制、比较对象，以及控制属性。有些方法的原理在别的文章里讲过，这一篇按用途集中整理，平时当速查表用。
+
+## 方法一览
+
+| 用途 | 方法 |
+| --- | --- |
+| 创建 | `Object.create`、`Object.fromEntries` |
+| 遍历 | `Object.keys`、`Object.values`、`Object.entries` |
+| 复制和合并 | `Object.assign` |
+| 判断属性 | `Object.hasOwn` |
+| 属性描述符 | `defineProperty`、`defineProperties`、`getOwnPropertyDescriptor`、`getOwnPropertyDescriptors` |
+| 列出所有键 | `getOwnPropertyNames`、`getOwnPropertySymbols` |
+| 原型 | `getPrototypeOf`、`setPrototypeOf` |
+| 限制修改 | `freeze`、`seal`、`preventExtensions`，以及对应的 `isFrozen` 等 |
+| 比较 | `Object.is` |
+| 分组 | `Object.groupBy` |
+
+## 创建对象
+
+### Object.create
+
+用指定的对象作为原型，创建一个新对象。第二个参数可以同时定义属性：
+
+```js
+const animal = {
+  speak() {
+    return `${this.name} 在叫`
+  },
+}
+
+const dog = Object.create(animal, {
+  name: { value: "旺财", enumerable: true },
+})
+
+dog.speak() // "旺财 在叫"
+```
+
+`Object.create(null)` 创建一个没有原型的对象，适合当纯粹的字典用，原型链的原理见 [原型和 class](/docs/javascript/prototype-and-class)。
+
+### Object.fromEntries
+
+把键值对列表变成对象，能接收数组、`Map`、`URLSearchParams` 等可迭代对象：
+
+```js
+Object.fromEntries([
+  ["a", 1],
+  ["b", 2],
+]) // { a: 1, b: 2 }
+
+Object.fromEntries(new Map([["theme", "dark"]])) // { theme: "dark" }
+
+Object.fromEntries(new URLSearchParams("page=2&size=20")) // { page: "2", size: "20" }
+```
+
+## 遍历对象
+
+### keys、values 和 entries
+
+```js
+const prices = { apple: 5, pear: 3, grape: 12 }
+
+Object.keys(prices) // ["apple", "pear", "grape"]
+Object.values(prices) // [5, 3, 12]
+Object.entries(prices) // [["apple", 5], ["pear", 3], ["grape", 12]]
+
+for (const [name, price] of Object.entries(prices)) {
+  console.log(name, price)
+}
+```
+
+它们只返回**自有的、可枚举的、字符串**键。顺序规则：整数键按大小排在最前，其他字符串键按添加顺序，详见 [属性描述符和对象冻结](/docs/javascript/property-descriptors)。
+
+### 对对象做 map 和 filter
+
+对象没有 `map`、`filter`，先转成数组处理，再转回来：
+
+```js
+const mapObject = (obj, fn) =>
+  Object.fromEntries(Object.entries(obj).map(([key, value]) => [key, fn(value, key)]))
+
+const filterObject = (obj, fn) =>
+  Object.fromEntries(Object.entries(obj).filter(([key, value]) => fn(value, key)))
+
+mapObject(prices, (price) => price * 2) // { apple: 10, pear: 6, grape: 24 }
+filterObject(prices, (price) => price > 4) // { apple: 5, grape: 12 }
+```
+
+### 取出或去掉部分属性
+
+```js
+const pick = (obj, keys) =>
+  Object.fromEntries(keys.filter((key) => Object.hasOwn(obj, key)).map((key) => [key, obj[key]]))
+
+const omit = (obj, keys) =>
+  Object.fromEntries(Object.entries(obj).filter(([key]) => !keys.includes(key)))
+
+const user = { id: 1, name: "小明", password: "******" }
+pick(user, ["id", "name"]) // { id: 1, name: "小明" }
+omit(user, ["password"]) // { id: 1, name: "小明" }
+```
+
+只去掉一两个属性时，解构的剩余写法更简单：`const { password, ...safeUser } = user`。
+
+## 复制和合并
+
+### Object.assign
+
+把后面对象的属性复制到第一个对象上，**会修改第一个对象**，并把它返回：
+
+```js
+const defaults = { theme: "light", lang: "zh" }
+const options = Object.assign({}, defaults, { lang: "en" })
+// { theme: "light", lang: "en" }
+
+Object.assign(defaults, { size: "md" }) // defaults 本身被改了
+```
+
+- 后面的同名属性覆盖前面的
+- 值是 `null`、`undefined` 的参数会被跳过
+- 只复制自有的可枚举属性（包括 Symbol 键），而且是浅拷贝
+
+### assign 和展开的区别
+
+两者结果通常一样，区别在于怎么放进新对象：
+
+- `Object.assign` 是**赋值**，会触发目标对象上的 setter
+- 展开 `{ ...obj }` 是在新对象上**定义**属性，不会触发 setter
+
+```js
+const target = {
+  set name(value) {
+    console.log("setter 被调用：", value)
+  },
+}
+
+Object.assign(target, { name: "小明" }) // 打印“setter 被调用：小明”
+const copy = { ...target, name: "小明" } // 不打印：name 直接成了普通属性
+```
+
+### 复制 getter
+
+`assign` 和展开都是把 getter **当前的值**复制过去，不会复制 getter 本身：
+
+```js
+const source = {
+  first: "三",
+  last: "张",
+  get full() {
+    return this.last + this.first
+  },
+}
+
+const copy1 = { ...source }
+copy1.first = "四"
+copy1.full // "张三"：full 已经是一个固定的字符串了
+
+const copy2 = Object.defineProperties({}, Object.getOwnPropertyDescriptors(source))
+copy2.first = "四"
+copy2.full // "张四"：getter 被完整地复制了
+```
+
+连原型一起复制：
+
+```js
+const clone = Object.create(
+  Object.getPrototypeOf(source),
+  Object.getOwnPropertyDescriptors(source),
+)
+```
+
+深拷贝见 [手写 call、bind、new 和深拷贝](/docs/javascript/handwritten-basics)。
+
+## 判断属性是否存在
+
+| 写法 | 查原型链 | 说明 |
+| --- | --- | --- |
+| `Object.hasOwn(obj, key)` | 否 | 推荐，ES2022 |
+| `obj.hasOwnProperty(key)` | 否 | `Object.create(null)` 的对象上没有这个方法，也可能被同名属性覆盖 |
+| `key in obj` | 是 | 原型上有也算 |
+| `obj[key] !== undefined` | 是 | 属性存在、但值是 `undefined` 时会判断错 |
+
+```js
+const user = { name: "小明", nickname: undefined }
+
+Object.hasOwn(user, "nickname") // true
+user.nickname !== undefined // false：其实属性是存在的
+"toString" in user // true：来自原型
+Object.hasOwn(user, "toString") // false
+```
+
+## 原型相关
+
+```js
+Object.getPrototypeOf([]) === Array.prototype // true
+Object.setPrototypeOf(obj, newProto) // 修改已有对象的原型
+```
+
+修改已有对象的原型会让 V8 放弃对它的优化，性能很差，见 [V8 引擎是怎么执行 JS 的](/docs/javascript/v8-engine)。需要指定原型时，在创建时就用 `Object.create` 或 `class`。
+
+## 限制修改
+
+| 方法 | 新增 | 删除 | 修改值 |
+| --- | --- | --- | --- |
+| `Object.preventExtensions` | 不能 | 能 | 能 |
+| `Object.seal` | 不能 | 不能 | 能 |
+| `Object.freeze` | 不能 | 不能 | 不能 |
+
+三个方法都只作用于第一层。详细的规则、深度冻结的写法见 [属性描述符和对象冻结](/docs/javascript/property-descriptors)。
+
+## 比较和分组
+
+### Object.is
+
+和 `===` 只有两点不同：`Object.is(NaN, NaN)` 是 `true`，`Object.is(0, -0)` 是 `false`。React 判断 state 有没有变化用的就是它。
+
+### Object.groupBy
+
+按回调的返回值分组（ES2024）：
+
+```js
+const orders = [
+  { id: 1, amount: 50 },
+  { id: 2, amount: 300 },
+  { id: 3, amount: 120 },
+]
+
+const groups = Object.groupBy(orders, (order) => (order.amount >= 100 ? "大额" : "小额"))
+// { 小额: [订单 1], 大额: [订单 2, 订单 3] }
+```
+
+返回的对象**没有原型**，所以不能调用 `groups.hasOwnProperty`，要用 `Object.hasOwn(groups, "大额")`。
+
+分组的键不是字符串时（比如按对象分组），用 `Map.groupBy`，返回一个 `Map`。
+
+## 常见问题
+
+### 原型污染
+
+把不可信的数据（接口返回、用户上传的 JSON）递归合并进对象时，如果不检查键名，攻击者可以通过 `__proto__` 改掉所有对象的原型：
+
+```js
+function deepMerge(target, source) {
+  for (const key of Object.keys(source)) {
+    const value = source[key]
+    if (typeof value === "object" && value !== null) {
+      target[key] ??= {}
+      deepMerge(target[key], value)
+    } else {
+      target[key] = value
+    }
+  }
+  return target
+}
+
+deepMerge({}, JSON.parse('{"__proto__": {"isAdmin": true}}'))
+
+const anyObject = {}
+anyObject.isAdmin // true：所有对象都被污染了
+```
+
+`JSON.parse` 会把 `__proto__` 解析成一个普通的自有属性。合并时 `target["__proto__"]` 拿到的是 `Object.prototype`，于是 `isAdmin` 被加到了所有对象共同的原型上。
+
+防范：
+
+- 合并时跳过 `__proto__`、`constructor`、`prototype` 这几个键
+- 用 `Object.create(null)` 或 `Map` 存放来自外部的键值
+- 用 `structuredClone` 复制数据，它不会处理原型
+- 用成熟的工具库，它们都修过这类漏洞
+
+### 对字符串和数组用 Object.keys
+
+```js
+Object.keys("ab") // ["0", "1"]：字符串被包装成对象
+Object.keys([3, 4]) // ["0", "1"]：数组的下标是字符串键
+```
+
+## 小结
+
+- 创建：`Object.create` 指定原型，`Object.fromEntries` 把键值对变成对象
+- 遍历：`keys`、`values`、`entries` 只处理自有的可枚举字符串键；对象的 map、filter 先转成 entries
+- 复制：`assign` 会修改第一个参数、会触发 setter；展开不会；两者都是浅拷贝，也不复制 getter 本身
+- 判断属性用 `Object.hasOwn`
+- `Object.groupBy` 返回的对象没有原型
+- 合并外部数据要防原型污染

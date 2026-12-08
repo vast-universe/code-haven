@@ -1,0 +1,310 @@
+作用域、闭包、this 和原型是 JS 面试最核心的部分，很多题以“看代码说输出”的形式出现。
+
+## 作用域和闭包
+
+<Question title="什么是作用域链？">
+
+每个函数在创建时会记住自己所在的作用域。访问变量时，先在当前作用域找，找不到就去外层找，一直到全局作用域，这条查找路径就是作用域链。
+
+作用域在**定义时**就确定了（词法作用域），和在哪里调用无关。底层是词法环境的外部引用，见 [执行上下文和调用栈](/docs/javascript/execution-context)。
+
+</Question>
+
+<Question title="什么是闭包？有什么用？有什么缺点？" hot>
+
+函数能访问它定义时所在作用域里的变量，即使外层函数已经执行完了，这就是闭包。
+
+原理：外层函数执行完，执行上下文出栈，但它的词法环境被内部函数引用着，不会被回收。
+
+用途：
+
+- 私有变量：外部只能通过暴露的方法访问
+- 保存状态：防抖、节流、计数器
+- 函数工厂、柯里化
+
+缺点：被引用的变量不会释放，闭包长期存在（比如挂在全局事件上）而又引用了大对象时，会造成内存泄漏。
+
+详见 [函数和闭包](/docs/javascript/functions-and-closures)。
+
+</Question>
+
+<Question title="下面的代码输出什么？怎么改成输出 0 1 2？" hot>
+
+```js
+for (var i = 0; i < 3; i++) {
+  setTimeout(() => console.log(i))
+}
+```
+
+输出 `3 3 3`。`var` 没有块级作用域，三个回调共用同一个 `i`，执行时循环已经结束，`i` 是 3。
+
+三种改法：
+
+```js
+// 1. 用 let：每轮循环都有一个新的 i
+for (let i = 0; i < 3; i++) {
+  setTimeout(() => console.log(i))
+}
+
+// 2. 用立即执行函数，给每轮创建一个作用域
+for (var j = 0; j < 3; j++) {
+  ;((n) => setTimeout(() => console.log(n)))(j)
+}
+
+// 3. 用 setTimeout 的第三个参数，它会传给回调
+for (var k = 0; k < 3; k++) {
+  setTimeout((n) => console.log(n), 0, k)
+}
+```
+
+</Question>
+
+<Question title="变量提升：下面两段代码分别输出什么？">
+
+```js
+var a = 1
+function fn() {
+  console.log(a)
+  var a = 2
+}
+fn()
+```
+
+输出 `undefined`。函数里的 `var a` 被提升到函数顶部，遮住了外面的 `a`，打印时还没赋值。
+
+```js
+console.log(typeof foo)
+var foo = 1
+function foo() {}
+```
+
+输出 `"function"`。创建阶段函数声明直接存好了整个函数，同名的 `var` 声明不会覆盖它；执行到 `foo = 1` 之后，`foo` 才变成数字。
+
+</Question>
+
+<Question title="执行上下文和环境记录是什么关系？闭包在底层是怎么回事？">
+
+执行上下文是“正在执行的一段代码”的记录，包括执行状态、词法环境、变量环境等，用调用栈管理，执行完就出栈。
+
+环境由环境记录（存放变量）加外部引用（指向外层环境）组成，外部引用串起来就是作用域链。函数创建时，用内部属性 `[[Environment]]` 记住所在的环境。
+
+外层函数执行完，执行上下文出栈，但它的环境记录还被内部函数的 `[[Environment]]` 引用着，从根出发仍然可达，不会被回收，这就是闭包。V8 只把被内部函数用到的变量放进堆上的上下文对象。详见 [执行上下文和调用栈](/docs/javascript/execution-context)。
+
+</Question>
+
+## this
+
+<Question title="this 的指向是怎么确定的？" hot>
+
+看函数是**怎么被调用的**（箭头函数除外）：
+
+1. `new` 调用：指向新创建的对象
+2. `call`、`apply`、`bind`：指向传入的对象
+3. 作为方法调用 `obj.fn()`：指向 `obj`
+4. 普通调用 `fn()`：严格模式下是 `undefined`，否则是全局对象
+
+优先级按上面的顺序从高到低。箭头函数没有自己的 `this`，用的是定义时外层的 `this`，之后也改不了。
+
+详见 [this 指向](/docs/javascript/this)。
+
+</Question>
+
+<Question title="在浏览器普通脚本（非严格模式）中，下面的代码输出什么？">
+
+```js
+var name = "window"
+
+const obj = {
+  name: "obj",
+  say() {
+    console.log(this.name)
+  },
+  arrow: () => console.log(this.name),
+  later() {
+    setTimeout(function () {
+      console.log(this.name)
+    })
+  },
+  laterArrow() {
+    setTimeout(() => console.log(this.name))
+  },
+}
+
+obj.say()
+obj.arrow()
+const say = obj.say
+say()
+obj.later()
+obj.laterArrow()
+```
+
+依次输出：`obj`、`window`、`window`、`window`、`obj`。
+
+- `obj.say()`：方法调用，`this` 是 `obj`
+- `obj.arrow()`：箭头函数用外层的 `this`，对象字面量不形成作用域，外层是全局
+- `say()`：方法被单独拿出来，变成普通调用
+- `obj.later()`：定时器回调是普通函数，被浏览器以全局对象为 `this` 调用
+- `obj.laterArrow()`：箭头函数用 `laterArrow` 的 `this`，也就是 `obj`
+
+</Question>
+
+<Question title="call、apply、bind 有什么区别？">
+
+- `call(obj, a, b)`：立刻执行，参数逐个传
+- `apply(obj, [a, b])`：立刻执行，参数放在数组里
+- `bind(obj, a)`：不执行，返回一个绑定好 `this` 的新函数，可以预先传一部分参数；绑定后再 `bind`、`call` 都改不了，只有 `new` 能覆盖
+
+手写实现见 [手写 call、bind、new 和深拷贝](/docs/javascript/handwritten-basics)。
+
+</Question>
+
+<Question title="箭头函数和普通函数有什么区别？" hot>
+
+- 没有自己的 `this`，用外层的
+- 没有 `arguments`，用剩余参数代替
+- 不能用 `new` 调用，也没有 `prototype`
+- 不能用作生成器
+- 写法更短，可以省略 `return`
+
+不适合用箭头函数的地方：对象的方法、需要动态 `this` 的事件处理函数、构造函数。
+
+</Question>
+
+## 原型
+
+<Question title="说说原型和原型链" hot>
+
+- 每个对象都有一个原型（内部的 `[[Prototype]]`），可以用 `Object.getPrototypeOf` 获取
+- 函数有 `prototype` 属性，用 `new` 创建的对象，原型就指向构造函数的 `prototype`
+- 读取属性时，自己没有就去原型上找，原型没有再去原型的原型上找，一直到 `Object.prototype`，再往上是 `null`。这条链就是原型链
+
+```js
+function Person() {}
+const p = new Person()
+
+Object.getPrototypeOf(p) === Person.prototype // true
+Object.getPrototypeOf(Person.prototype) === Object.prototype // true
+Object.getPrototypeOf(Object.prototype) // null
+Person.prototype.constructor === Person // true
+```
+
+详见 [原型和 class](/docs/javascript/prototype-and-class)。
+
+</Question>
+
+<Question title="new 一个对象时发生了什么？" hot>
+
+1. 创建一个空对象
+2. 把它的原型指向构造函数的 `prototype`
+3. 以这个对象为 `this` 执行构造函数
+4. 构造函数返回了一个对象，就用它作为结果；否则返回第 1 步创建的对象
+
+手写实现见 [手写 call、bind、new 和深拷贝](/docs/javascript/handwritten-basics)。
+
+</Question>
+
+<Question title="instanceof 的原理是什么？">
+
+沿着左边对象的原型链往上找，看能不能找到右边构造函数的 `prototype`，找到就是 `true`，找到 `null` 还没有就是 `false`。
+
+所以它判断的是“原型链上有没有”，原型被改过时结果可能不符合直觉。可以用 `Symbol.hasInstance` 自定义它的行为，见 [Symbol](/docs/javascript/symbol)。
+
+</Question>
+
+<Question title="下面的代码输出什么？">
+
+```js
+function F() {}
+F.prototype.x = 1
+
+const f = new F()
+F.prototype = { x: 2 }
+
+console.log(f.x)
+console.log(new F().x)
+```
+
+输出 `1` 和 `2`。`f` 创建时，原型指向的是**当时的** `F.prototype` 对象。之后 `F.prototype` 被换成了一个新对象，不影响已经创建的 `f`，只影响之后 `new` 出来的对象。
+
+</Question>
+
+<Question title="子类构造函数里为什么必须先调用 super 才能用 this？">
+
+子类的实例是由父类构造函数创建的。调用 `super()` 之前，子类构造函数的函数环境记录里 `this` 处于“未初始化”状态，访问就报 `ReferenceError`；`super()` 返回之后，引擎才把创建好的对象绑定为 `this`。
+
+这也是为什么继承内置类（如 `Array`、`Error`）时，实例能拥有内置对象的特殊行为。详见 [执行上下文和调用栈](/docs/javascript/execution-context)。
+
+</Question>
+
+<Question title="class 和 ES5 构造函数有什么区别？">
+
+`class` 本质上还是基于原型，但有这些区别：
+
+- 必须用 `new` 调用
+- 声明不会提前可用，有暂时性死区
+- 内部自动是严格模式
+- 方法不可枚举
+- 支持 `extends`、`super`、私有字段 `#name`、静态成员
+- 子类必须先调用 `super()` 才能使用 `this`
+
+</Question>
+
+<Question title="Object.create(null) 创建的对象有什么特点？">
+
+它没有原型，也就没有 `toString`、`hasOwnProperty` 这些从 `Object.prototype` 继承来的方法。适合用作纯粹的“字典”，不用担心键名和原型上的属性冲突，比如用户输入了 `constructor` 作为键。
+
+判断它有没有某个属性要用 `Object.hasOwn(obj, key)`。现在这种场景也可以直接用 `Map`。
+
+</Question>
+
+## 模块、严格模式和编译
+
+<Question title="ES Module 和 CommonJS 有什么区别？" hot>
+
+| 对比项 | ES Module | CommonJS |
+| --- | --- | --- |
+| 语法 | `import` / `export` | `require` / `module.exports` |
+| 依赖分析 | 执行前就确定，能做 Tree Shaking | 运行到 `require` 才知道 |
+| 导入的值 | 实时、只读的绑定 | 导入时的拷贝 |
+| 加载 | 可以异步，支持顶层 `await` | 同步 |
+| 顶层 `this` | `undefined` | `module.exports` |
+
+循环依赖时：ES Module 在顶层读取还没初始化的 `let`、`const` 会报 `ReferenceError`；CommonJS 不报错，但拿到的是执行到一半、可能缺少属性的 `exports`。
+
+详见 [ES Module 的加载过程](/docs/javascript/module-loading)。
+
+</Question>
+
+<Question title="ES Module 的加载分为哪几个阶段？">
+
+1. **构建**：从入口开始解析 `import`，下载并解析整棵依赖树，每个模块按地址缓存
+2. **链接**：为每个模块创建模块环境，把导入和导出连接到同一个位置；函数声明在这一步就已经可用
+3. **执行**：按深度优先、后序的顺序执行模块顶层的代码，每个模块只执行一次
+
+这也解释了为什么 `import` 必须写在顶层、为什么导入是实时绑定。
+
+</Question>
+
+<Question title="严格模式有哪些变化？">
+
+- 给未声明的变量赋值、给只读属性赋值、删除不可配置的属性，都会直接报错，而不是静默失败
+- 普通调用时 `this` 是 `undefined`
+- 禁用 `with`、函数参数重名、`010` 这种八进制写法
+- `arguments` 不再和参数联动，不能访问 `arguments.callee`
+- `eval` 有自己的作用域，里面的 `var` 不会泄露出来
+
+ES Module 和 `class` 默认就是严格模式。详见 [严格模式、eval 和 with](/docs/javascript/strict-mode-and-eval)。
+
+</Question>
+
+<Question title="Babel 是怎么工作的？语法转换和 polyfill 有什么区别？" hot>
+
+Babel 分三步：把代码解析成 AST，用插件遍历并修改 AST，再把新的 AST 生成代码（同时生成 source map）。
+
+- **语法转换**：箭头函数、`class`、可选链这些新语法，编译时改写成旧语法
+- **polyfill**：`Promise`、`Array.prototype.at`、`Object.groupBy` 这些新 API，编译改不了，要在运行时用旧语法补上实现，一般用 core-js
+- `Proxy`、`WeakRef` 这类依赖引擎底层的特性，两种办法都不行
+
+详见 [代码是怎么被编译的](/docs/javascript/compilation)。
+
+</Question>

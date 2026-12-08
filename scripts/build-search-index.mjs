@@ -40,6 +40,7 @@ function toPlainText(markdown) {
   return stripInline(
     markdown
       .replace(/\{\/\*[\s\S]*?\*\/\}/g, " ")
+      .replace(/<[A-Z][\w.]*\b[^>]*?\btitle="([^"]*)"[^>]*>/g, " $1 ")
       .replace(/<\/?[A-Za-z][^>]*>/g, " ")
       .replace(/^\s*>\s?/gm, "")
       .replace(/^[\s|:-]*-{3,}[\s|:-]*$/gm, " ")
@@ -108,35 +109,40 @@ function writeIfChanged(file, content) {
 }
 
 async function build() {
-  const { docSections } = await importTs("lib/docs.ts");
+  const { techs } = await importTs("lib/docs.ts");
   const { slugify } = await importTs("lib/slugify.ts");
 
   const entries = [];
   const meta = {};
 
-  for (const section of docSections) {
-    for (const doc of section.items) {
-      const file = path.join(contentDir, `${doc.slug}.mdx`);
-      if (!existsSync(file)) {
-        console.warn(`[docs] 找不到 content/docs/${doc.slug}.mdx，已跳过`);
-        continue;
-      }
-      meta[doc.slug] = { lastUpdated: lastUpdated(file) };
+  for (const tech of techs) {
+    for (const section of tech.sections) {
+      for (const doc of section.items) {
+        const key = `${tech.slug}/${doc.slug}`;
+        const file = path.join(contentDir, tech.slug, `${doc.slug}.mdx`);
+        if (!existsSync(file)) {
+          console.warn(`[docs] 找不到 content/docs/${key}.mdx，已跳过`);
+          continue;
+        }
+        meta[key] = { lastUpdated: lastUpdated(file) };
 
-      for (const part of splitSections(readFileSync(file, "utf8"))) {
-        const isIntro = part.level === 1;
-        const text = toPlainText(part.lines.join("\n"));
-        const anchor = isIntro ? "" : slugify(part.heading);
-        entries.push({
-          id: `${doc.slug}#${anchor}`,
-          slug: doc.slug,
-          docTitle: doc.title,
-          section: section.title,
-          heading: isIntro ? doc.title : part.heading,
-          anchor,
-          level: part.level,
-          text: isIntro ? [doc.description, text].filter(Boolean).join(" ") : text,
-        });
+        for (const part of splitSections(readFileSync(file, "utf8"))) {
+          const isIntro = part.level === 1;
+          const text = toPlainText(part.lines.join("\n"));
+          const anchor = isIntro ? "" : slugify(part.heading);
+          entries.push({
+            id: `${key}#${anchor}`,
+            href: `/docs/${key}`,
+            tech: tech.slug,
+            techTitle: tech.title,
+            docTitle: doc.title,
+            section: section.title,
+            heading: isIntro ? doc.title : part.heading,
+            anchor,
+            level: part.level,
+            text: isIntro ? [doc.description, text].filter(Boolean).join(" ") : text,
+          });
+        }
       }
     }
   }
@@ -145,7 +151,7 @@ async function build() {
   const changedMeta = writeIfChanged(metaFile, `${JSON.stringify(meta, null, 2)}\n`);
   const docCount = Object.keys(meta).length;
   console.log(
-    `[docs] ${docCount} 篇文档，${entries.length} 条索引` +
+    `[docs] ${techs.length} 个技术，${docCount} 篇文档，${entries.length} 条索引` +
       (changedIndex || changedMeta ? "，已更新" : "，无变化")
   );
 }

@@ -1,0 +1,179 @@
+手写这些函数是面试常考题，更重要的是能检验你是否真的理解了 [this 指向](/docs/javascript/this) 和 [原型和 class](/docs/javascript/prototype-and-class) 的原理。
+
+<Callout title="只用于学习">
+  为了演示，下面把方法加在了 `Function.prototype` 上。实际项目里不要修改内置对象的原型。
+</Callout>
+
+## call 和 apply
+
+思路：把函数临时挂到目标对象上，用“方法调用”的方式执行，`this` 自然就指向这个对象。
+
+```js
+Function.prototype.myCall = function (context, ...args) {
+  // null 和 undefined 指向全局对象，原始值包装成对象
+  const ctx = context == null ? globalThis : Object(context)
+  const key = Symbol("fn") // 用 Symbol 做临时键，不会覆盖已有属性
+  ctx[key] = this // 这里的 this 就是被调用的函数
+  try {
+    return ctx[key](...args)
+  } finally {
+    delete ctx[key]
+  }
+}
+
+Function.prototype.myApply = function (context, args = []) {
+  return this.myCall(context, ...args)
+}
+```
+
+```js
+function greet(greeting) {
+  return `${greeting}，${this.name}`
+}
+
+greet.myCall({ name: "小明" }, "你好") // "你好，小明"
+greet.myApply({ name: "小红" }, ["早上好"]) // "早上好，小红"
+```
+
+## bind
+
+`bind` 返回一个新函数，要注意两点：可以预先传入一部分参数；返回的函数被 `new` 调用时，绑定的 `this` 要失效。
+
+```js
+Function.prototype.myBind = function (context, ...preset) {
+  const fn = this
+  return function bound(...args) {
+    // new.target 有值，说明是被 new 调用的
+    if (new.target) return new fn(...preset, ...args)
+    return fn.apply(context, [...preset, ...args])
+  }
+}
+```
+
+```js
+function Point(x, y) {
+  this.x = x
+  this.y = y
+}
+
+const BoundPoint = Point.myBind({ ignored: true }, 1)
+const p = new BoundPoint(2) // { x: 1, y: 2 }：绑定的 this 被忽略了
+```
+
+## new
+
+`new Ctor(...args)` 做了四件事：
+
+1. 创建一个空对象，原型指向 `Ctor.prototype`
+2. 以这个对象为 `this` 执行构造函数
+3. 构造函数返回了一个对象，就用它作为结果
+4. 否则返回第 1 步创建的对象
+
+```js
+function myNew(Ctor, ...args) {
+  const obj = Object.create(Ctor.prototype)
+  const result = Ctor.apply(obj, args)
+  const isObject =
+    result !== null && (typeof result === "object" || typeof result === "function")
+  return isObject ? result : obj
+}
+
+function Person(name) {
+  this.name = name
+}
+Person.prototype.sayHi = function () {
+  return `我是${this.name}`
+}
+
+myNew(Person, "小明").sayHi() // "我是小明"
+```
+
+这个写法对 `class` 无效，因为 `class` 不允许不带 `new` 调用；可以用 `Reflect.construct(Ctor, args)` 处理。
+
+## instanceof
+
+沿着对象的原型链往上找，看能不能找到 `Ctor.prototype`：
+
+```js
+function myInstanceof(obj, Ctor) {
+  if (obj === null || (typeof obj !== "object" && typeof obj !== "function")) {
+    return false
+  }
+  let proto = Object.getPrototypeOf(obj)
+  while (proto !== null) {
+    if (proto === Ctor.prototype) return true
+    proto = Object.getPrototypeOf(proto)
+  }
+  return false
+}
+
+myInstanceof([], Array) // true
+myInstanceof([], Object) // true
+myInstanceof(1, Number) // false：原始值不是对象
+```
+
+## 深拷贝
+
+### JSON 方法的问题
+
+`JSON.parse(JSON.stringify(obj))` 最简单，但会丢东西：
+
+- 函数、`undefined`、Symbol 属性直接丢失
+- `Date` 变成字符串，`Map`、`Set` 变成空对象
+- `NaN`、`Infinity` 变成 `null`
+- 有循环引用时直接报错
+
+### 手写版本
+
+```js filename="utils/deep-clone.js"
+export function deepClone(value, seen = new WeakMap()) {
+  // 原始值和函数直接返回
+  if (value === null || typeof value !== "object") return value
+  // 循环引用：拷贝过的对象直接返回之前的副本
+  if (seen.has(value)) return seen.get(value)
+
+  if (value instanceof Date) return new Date(value)
+  if (value instanceof RegExp) return new RegExp(value.source, value.flags)
+
+  if (value instanceof Map) {
+    const copy = new Map()
+    seen.set(value, copy)
+    value.forEach((v, k) => copy.set(deepClone(k, seen), deepClone(v, seen)))
+    return copy
+  }
+
+  if (value instanceof Set) {
+    const copy = new Set()
+    seen.set(value, copy)
+    value.forEach((v) => copy.add(deepClone(v, seen)))
+    return copy
+  }
+
+  // 数组和普通对象：保留原型，拷贝所有自有属性（包括 Symbol 键）
+  const copy = Array.isArray(value) ? [] : Object.create(Object.getPrototypeOf(value))
+  seen.set(value, copy)
+  for (const key of Reflect.ownKeys(value)) {
+    copy[key] = deepClone(value[key], seen)
+  }
+  return copy
+}
+```
+
+```js
+const obj = { date: new Date(), tags: new Set(["a"]), nested: { n: 1 } }
+obj.self = obj // 循环引用
+
+const copy = deepClone(obj)
+copy.self === copy // true
+copy.nested === obj.nested // false
+```
+
+实际项目里优先用内置的 `structuredClone`：它支持 `Date`、`Map`、`Set` 和循环引用，只是不能拷贝函数和 DOM 节点，也不保留 class 实例的原型。
+
+## 小结
+
+- `call`：把函数挂到对象上调用，用 Symbol 做临时键，调用完删掉
+- `bind`：返回新函数，支持预设参数，被 `new` 调用时忽略绑定的 `this`
+- `new`：创建以 `prototype` 为原型的对象 → 执行构造函数 → 返回对象
+- `instanceof`：沿原型链查找 `Ctor.prototype`
+- 深拷贝要处理循环引用（用 `WeakMap`）和特殊对象，日常用 `structuredClone`
