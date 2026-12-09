@@ -1,0 +1,125 @@
+**TypeScript 的基础类型就是 JS 的值加上几个特殊类型，名字都是小写的。**
+
+```ts
+const name: string = "小明"
+const age: number = 18 // 整数、小数都是 number
+const done: boolean = false
+const big: bigint = 100n
+const empty: null = null
+const missing: undefined = undefined
+```
+
+大部分时候不用自己写，`const name = "小明"` 编译器就知道它是 `string`。不要写成大写的 `String`、`Number`。
+
+## 数组和元组
+
+```ts
+const scores: number[] = [90, 85]
+const names: Array<string> = ["小明"] // 两种写法一样
+
+scores.push("100") // 报错：Argument of type 'string' is not assignable to parameter of type 'number'.
+```
+
+**元组**是长度和每一项类型都固定的数组，常用来返回多个值：
+
+```ts
+const point: [number, number] = [10, 20]
+const entry: [string, number] = ["小明", 18]
+
+point[2] // 报错：Tuple type '[number, number]' of length '2' has no element at index '2'.
+```
+
+不会修改的数组参数，标成 `readonly`：
+
+```ts
+function sum(nums: readonly number[]) {
+  nums.push(1) // 报错：Property 'push' does not exist on type 'readonly number[]'.
+  return nums.reduce((a, b) => a + b, 0)
+}
+```
+
+## 字面量类型
+
+**一个具体的值也能当类型，用 `|` 连起来表示“只能是这几个之一”。**
+
+```ts
+type Size = "sm" | "md" | "lg"
+
+let size: Size = "md"
+size = "xl" // 报错：Type '"xl"' is not assignable to type 'Size'.
+```
+
+按钮尺寸、请求方法、状态，都比直接用 `string` 精确，还能自动补全。
+
+## null 和 undefined
+
+开了 `strict` 后，可能为空的值要**写进类型**，使用前要**先判断**：
+
+```ts
+function getLength(text: string | null) {
+  return text.length // 报错：'text' is possibly 'null'.
+}
+
+function getLengthSafe(text: string | null) {
+  return text?.length ?? 0
+}
+```
+
+## any 和 unknown
+
+**不知道类型时用 `unknown`，不要用 `any`。**
+
+```ts
+let a: any = JSON.parse("{}")
+a.foo.bar() // 编译通过，运行时出错：any 关掉了所有检查
+
+let b: unknown = JSON.parse("{}")
+b.foo // 报错：'b' is of type 'unknown'.
+
+if (typeof b === "object" && b !== null && "foo" in b) {
+  b.foo // 先判断，再使用
+}
+```
+
+`any` 还会传染：从它身上取出来的东西也全是 `any`。
+
+## void 和 never
+
+- **`void`**：函数没有返回值
+- **`never`**：不可能出现的值，比如永远抛错的函数
+
+```ts
+function log(message: string): void {
+  console.log(message)
+}
+
+function fail(message: string): never {
+  throw new Error(message)
+}
+```
+
+`never` 最实用的地方是检查“所有情况都处理了”，见 [联合类型和类型收窄](/docs/typescript/union-and-narrowing)。
+
+## object 和空对象
+
+```ts
+const a: object = { x: 1 } // object：任何非原始值
+const b: object = 1 // 报错：Type 'number' is not assignable to type 'object'.
+const c: {} = 1     // {} 不是“空对象”，几乎什么都能放
+```
+
+表示“任意对象”用 `Record<string, unknown>`，不要用 `{}`。
+
+## 速查
+
+| 想表达 | 写法 |
+| --- | --- |
+| 字符串、数字、布尔 | `string`、`number`、`boolean` |
+| 数组 | `number[]` |
+| 不会修改的数组 | `readonly number[]` |
+| 固定长度和类型 | `[string, number]` |
+| 只能是几个值之一 | `"sm" \| "md" \| "lg"` |
+| 可能为空 | `string \| null` |
+| 不知道是什么 | `unknown` |
+| 没有返回值 | `void` |
+| 任意对象 | `Record<string, unknown>` |

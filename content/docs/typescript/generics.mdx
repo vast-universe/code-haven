@@ -1,0 +1,182 @@
+**泛型就是类型的参数：先用 `T` 占个位，用的时候再确定它是什么类型。**
+
+```ts
+function first<T>(list: T[]): T | undefined {
+  return list[0]
+}
+
+const n = first([1, 2])    // number | undefined
+const s = first(["a", "b"]) // string | undefined
+```
+
+`T` 会从传入的参数**自动推断**，一般不用手写。平时用的 `Array<string>`、`Promise<User>` 都是泛型。
+
+## 为什么不用 any
+
+**`any` 会丢掉类型，泛型会记住类型。**
+
+```ts
+function firstAny(list: any[]) {
+  return list[0]
+}
+
+const a = firstAny([1, 2]) // any
+a.toUpperCase()            // 编译通过，运行时出错
+```
+
+换成上面的 `first`，返回值就是 `number | undefined`，再调用 `toUpperCase` 编译器会直接拦住。
+
+## 基本写法
+
+```ts
+// 函数，可以有多个类型参数
+function pair<A, B>(a: A, b: B): [A, B] {
+  return [a, b]
+}
+
+// 箭头函数：在 .tsx 里写成 <T,>，避免被当成 JSX 标签
+const identity = <T,>(value: T): T => value
+
+// 类型别名和接口
+type ApiResponse<T> = { code: number; data: T }
+interface Page<T> {
+  items: T[]
+  total: number
+}
+
+// 类
+class Stack<T> {
+  #items: T[] = []
+  push(item: T) {
+    this.#items.push(item)
+  }
+  pop(): T | undefined {
+    return this.#items.pop()
+  }
+}
+
+const p = pair("小明", 18)           // [string, number]
+type UserPage = Page<{ id: number }> // 用的时候填进具体的类型
+const stack = new Stack<number>()
+stack.push("a") // 报错：Argument of type 'string' is not assignable to parameter of type 'number'.
+```
+
+命名习惯：一个参数用 `T`，键和值用 `K`、`V`，含义复杂时用 `TItem` 这样的完整单词。
+
+## 约束：extends
+
+**`T extends X` 表示 T 至少要有 X 的结构，函数里才能用 X 的属性。**
+
+```ts
+function longest<T extends { length: number }>(a: T, b: T) {
+  return a.length >= b.length ? a : b
+}
+
+longest("abc", "de") // 字符串有 length
+longest([1, 2], [3]) // 数组也有
+longest(1, 2) // 报错：Argument of type 'number' is not assignable to parameter of type '{ length: number; }'.
+```
+
+### 参数必须是对象的键
+
+```ts
+function getProp<T, K extends keyof T>(obj: T, key: K): T[K] {
+  return obj[key]
+}
+
+const user = { name: "小明", age: 18 }
+const age = getProp(user, "age") // number
+getProp(user, "email") // 报错：Argument of type '"email"' is not assignable to parameter of type '"age" | "name"'.
+```
+
+`keyof T` 是所有的键，`T[K]` 是这个键对应的值的类型，写第二个参数时编辑器还能自动补全，见 [类型操作符](/docs/typescript/type-operators)。
+
+## 默认类型参数
+
+```ts
+type ApiResponse<T = unknown> = { code: number; data: T }
+
+const r: ApiResponse = { code: 0, data: 1 } // 没传 T，data 是 unknown
+```
+
+## 什么时候手动写
+
+**推断不出来时才写**，最常见的是初始值是空的：
+
+```ts
+const cache = new Map<string, number>() // 空 Map 推断不出键和值
+const ids = new Set<number>()
+```
+
+React 里的 `useState<User | null>(null)` 也是同样的原因：只传一个 `null`，推断不出 `User`。
+
+## 三个常见误区
+
+**1. 在函数里返回具体的值**
+
+```ts
+function parse<T>(text: string): T {
+  return text // 报错：Type 'string' is not assignable to type 'T'.
+}
+```
+
+`T` 由调用方决定，可能是任何类型，函数内部给不出来。
+
+**2. 以为 `request<User>()` 校验了数据**
+
+```ts
+async function request<T>(url: string): Promise<T> {
+  const res = await fetch(url)
+  return res.json() // json() 返回 any
+}
+```
+
+`request<User>(url)` 和 `as User` 效果一样，**没有检查任何东西**。要真正保证数据正确，用 Zod 这类库在运行时校验。
+
+**3. 只用了一次的 T**
+
+```ts
+function log<T>(value: T) {} // T 没有关联任何东西
+function log2(value: unknown) {} // 效果一样，更简单
+```
+
+泛型的价值在于**关联**多个位置，比如参数和返回值。只出现一次，就用 `unknown`。
+
+## 进阶：控制推断
+
+传入数组时，默认会被拓宽成普通数组。在类型参数前加 `const`，就按字面量推断：
+
+```ts
+function list<T extends readonly unknown[]>(items: T) {
+  return items
+}
+function constList<const T extends readonly unknown[]>(items: T) {
+  return items
+}
+
+const a = list(["a", 1])      // (string | number)[]
+const b = constList(["a", 1]) // readonly ["a", 1]
+```
+
+`T` 出现在几个参数里时，每个参数都会参与推断。用 `NoInfer` 让某个参数只做检查、不参与推断：
+
+```ts
+function select<T extends string>(options: T[], defaultValue: NoInfer<T>) {}
+
+select(["small", "large"], "medium") // 报错：Argument of type '"medium"' is not assignable to parameter of type '"large" | "small"'.
+```
+
+不加 `NoInfer`，`T` 会被推断成三个值的联合，写错的默认值就发现不了了。
+
+## 速查
+
+| 想做什么 | 写法 |
+| --- | --- |
+| 输入什么类型就返回什么类型 | `function f<T>(x: T): T` |
+| 要求 T 有某个属性 | `<T extends { length: number }>` |
+| 参数必须是对象的键 | `<T, K extends keyof T>(obj: T, key: K): T[K]` |
+| 泛型类型 | `type Res<T> = { data: T }` |
+| 默认值 | `<T = unknown>` |
+| 推断不出来时手动指定 | `new Map<string, number>()` |
+| 数组按字面量推断 | `<const T extends readonly unknown[]>` |
+| 某个参数不参与推断 | `NoInfer<T>` |

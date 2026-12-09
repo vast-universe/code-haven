@@ -1,105 +1,67 @@
-处理图片、音视频、文件上传、加密、WebSocket 二进制消息时，要直接操作字节。JS 用 `ArrayBuffer` 表示一块原始的二进制数据，用 `TypedArray` 和 `DataView` 读写它。
+**`ArrayBuffer` 是一块原始内存，自己不能读写；用 TypedArray（如 `Uint8Array`）按固定类型读写，用 `DataView` 在任意位置按指定字节序读写。**
 
-## 三者的关系
+```js
+const buffer = new ArrayBuffer(4)
+const bytes = new Uint8Array(buffer) // 视图
+bytes[0] = 255
 
-```text
-ArrayBuffer：一块固定长度的内存，自己不能读写
-     ↑ 通过“视图”来读写
-TypedArray（Uint8Array 等）：按固定类型、固定长度读写，像数组一样用下标访问
-DataView：在任意位置按任意类型读写，可以指定字节序
+const view = new DataView(buffer)
+view.getUint8(0) // 255：两个视图指向同一块内存
 ```
 
-多个视图可以指向同一个 `ArrayBuffer`，修改会互相影响。
+```text
+ArrayBuffer：固定长度的内存
+   ↑ 通过“视图”读写
+TypedArray：固定类型，像数组一样用下标
+DataView：任意位置、任意类型、可指定字节序
+```
 
 ## ArrayBuffer
 
 ```js
-const buffer = new ArrayBuffer(8) // 8 个字节，初始值都是 0
+const buffer = new ArrayBuffer(8) // 8 字节，初始全是 0
 buffer.byteLength // 8
-buffer.slice(0, 4) // 复制前 4 个字节，得到新的 ArrayBuffer
+buffer.slice(0, 4) // 复制前 4 字节
 ```
 
-ES2024 起，`ArrayBuffer` 还可以：
-
-```js
-const growable = new ArrayBuffer(8, { maxByteLength: 64 }) // 可以变长，最多 64 字节
-growable.resize(16)
-
-const moved = buffer.transfer() // 把内存转移给新的 ArrayBuffer，原来的变成长度为 0 的“已分离”状态
-```
-
-常见的 `ArrayBuffer` 来源：
-
-- `await response.arrayBuffer()`：网络请求的响应
-- `await file.arrayBuffer()`：用户选择的文件，见 [Blob、File 和文件处理](/docs/javascript/blob-and-file)
-- WebSocket 设置 `binaryType = "arraybuffer"` 后收到的消息，见 [实时通信](/docs/javascript/realtime)
-- `ImageData` 的像素数据，见 [Canvas 绘图](/docs/javascript/canvas)
+**常见来源：** `await response.arrayBuffer()`、`await file.arrayBuffer()`、WebSocket 设 `binaryType = "arraybuffer"` 后的消息、Canvas 的 `ImageData`。
 
 ## TypedArray
 
-### 类型一览
-
-| 类型 | 每个元素的字节数 | 取值范围 |
+| 类型 | 字节 | 范围 |
 | --- | --- | --- |
 | `Int8Array` | 1 | -128 到 127 |
 | `Uint8Array` | 1 | 0 到 255 |
-| `Uint8ClampedArray` | 1 | 0 到 255，超出范围会被截到边界 |
-| `Int16Array` | 2 | -32768 到 32767 |
-| `Uint16Array` | 2 | 0 到 65535 |
-| `Int32Array` | 4 | 约正负 21 亿 |
-| `Uint32Array` | 4 | 0 到约 42.9 亿 |
-| `Float32Array` | 4 | 单精度浮点数，大约 7 位有效数字 |
-| `Float64Array` | 8 | 双精度浮点数，和普通的 `number` 一样 |
-| `BigInt64Array`、`BigUint64Array` | 8 | 64 位整数，元素是 `bigint` |
+| `Uint8ClampedArray` | 1 | 0 到 255，超出截到边界 |
+| `Int16Array` / `Uint16Array` | 2 | ±32767 / 0 到 65535 |
+| `Int32Array` / `Uint32Array` | 4 | 约 ±21 亿 / 0 到约 42.9 亿 |
+| `Float32Array` | 4 | 单精度，约 7 位有效数字 |
+| `Float64Array` | 8 | 和 `number` 一样 |
+| `BigInt64Array` / `BigUint64Array` | 8 | 元素是 `bigint` |
 
-ES2025 还新增了 `Float16Array`，主要用于图形和机器学习，使用前要查兼容性。
-
-### 创建
+**创建：**
 
 ```js
-new Uint8Array(4) // 4 个元素，都是 0
-new Uint8Array([1, 2, 3]) // 从数组创建
-new Uint8Array(buffer) // 作为 buffer 的视图
-new Uint8Array(buffer, 2, 4) // 从第 2 个字节开始，取 4 个元素
-Uint8Array.from("abc", (char) => char.charCodeAt(0)) // [97, 98, 99]
+new Uint8Array(4)            // 4 个 0
+new Uint8Array([1, 2, 3])
+new Uint8Array(buffer)       // 作为 buffer 的视图
+new Uint8Array(buffer, 2, 4) // 从第 2 字节开始取 4 个
+Uint8Array.from("abc", (c) => c.charCodeAt(0)) // [97, 98, 99]
 ```
 
-### 溢出和取整
+**溢出会绕回，Clamped 会截断：**
 
 ```js
-new Uint8Array([256, -1, 1.7]) // [0, 255, 1]：超出范围会“绕回来”，小数直接截断
-new Uint8ClampedArray([300, -5, 1.5]) // [255, 0, 2]：截到边界，小数四舍五入（.5 时取偶数）
-new Int8Array([128]) // [-128]
+new Uint8Array([256, -1, 1.7])        // [0, 255, 1]：绕回，小数截掉
+new Uint8ClampedArray([300, -5, 1.5]) // [255, 0, 2]：截到边界，四舍五入（.5 取偶）
+new Int8Array([128])                  // [-128]
 ```
 
-处理像素时用 `Uint8ClampedArray`，颜色值算出来超过 255 会自动变成 255，不会变成一个很暗的颜色。
+处理像素用 `Uint8ClampedArray`，算出来超过 255 就是 255，不会变成很暗的颜色。
 
-### 共享内存
+**和普通数组的区别**：长度固定，没有 `push`、`splice`；大部分数组方法都有；`target.set(source, offset)` 批量复制；`Array.from(typed)` 转普通数组。
 
-```js
-const buffer = new ArrayBuffer(4)
-const bytes = new Uint8Array(buffer)
-const words = new Uint32Array(buffer)
-
-words[0] = 0x01020304
-bytes // 在大多数电脑上是 [4, 3, 2, 1]
-```
-
-同一块内存，用不同的视图看，得到不同的结果。为什么是倒过来的，见下面的字节序。
-
-### 和普通数组的区别
-
-- 长度固定，没有 `push`、`pop`、`splice`
-- 大部分数组方法都有：`map`、`filter`、`slice`、`indexOf`、`sort` 等
-- 有自己的 `set` 方法，用来批量复制：`target.set(source, offset)`
-- 转成普通数组：`Array.from(typed)` 或 `[...typed]`
-
-### slice 和 subarray
-
-| 方法 | 结果 |
-| --- | --- |
-| `typed.slice(start, end)` | 复制一份新数据，修改互不影响 |
-| `typed.subarray(start, end)` | 同一块内存上的新视图，修改会影响原数据 |
+**`slice` 复制，`subarray` 共享内存：**
 
 ```js
 const data = new Uint8Array([1, 2, 3, 4])
@@ -108,119 +70,82 @@ view[0] = 99
 data // [1, 99, 3, 4]
 ```
 
-`subarray` 不复制数据，处理大文件时更省内存。
+`subarray` 不复制，处理大文件更省内存。
 
-### 对齐要求
+## 字节序和 DataView
+
+**一个多字节数存进内存有两种顺序：**
+
+- **大端序**：高位在前，`0x01020304` 存成 `01 02 03 04`。网络协议、PNG、JPEG 用它
+- **小端序**：低位在前，存成 `04 03 02 01`。x86、ARM 等主流 CPU 用它
 
 ```js
-new Uint32Array(buffer, 1) // RangeError：起始位置必须是 4 的倍数
+const buf = new ArrayBuffer(4)
+new Uint32Array(buf)[0] = 0x01020304
+new Uint8Array(buf) // 大多数电脑上是 [4, 3, 2, 1]
 ```
 
-多字节的 TypedArray 要求起始位置是元素字节数的倍数。解析文件格式时，字段的位置经常不对齐，这时用 DataView。
-
-## DataView 和字节序
-
-### 字节序
-
-一个多字节的数（比如 `0x01020304`）存进内存时，有两种顺序：
-
-- **大端序**：高位字节在前，存成 `01 02 03 04`，和我们写数字的顺序一致。网络协议、PNG、JPEG 等很多文件格式用大端序
-- **小端序**：低位字节在前，存成 `04 03 02 01`。x86、ARM 等主流 CPU 用小端序
-
-TypedArray 按**当前机器**的字节序读写，所以上面的例子在电脑上得到 `[4, 3, 2, 1]`。读写文件、网络数据时字节序必须固定，所以要用 DataView 明确指定。
-
-### 读写
+**TypedArray 用本机字节序，文件和网络数据要用 DataView 明确指定：**
 
 ```js
 const view = new DataView(buffer)
-
-view.setUint16(0, 500) // 第 0 个字节开始写一个 16 位整数，默认大端序
-view.getUint16(0) // 500
-view.getUint16(0, true) // 第二个参数 true 表示按小端序读
-
+view.setUint16(0, 500)      // 默认大端序
+view.getUint16(0)           // 500
+view.getUint16(0, true)     // 第二个参数 true 是小端序
 view.setFloat32(4, 3.14, true)
-view.getInt8(0)
 ```
 
-### 解析 PNG 图片的宽高
-
-不用把整张图片加载出来，读前 24 个字节就能知道它的尺寸：
+**读 PNG 的宽高**，只要前 24 字节：
 
 ```js filename="utils/png-size.js"
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10]
 
 export async function readPngSize(file) {
   const view = new DataView(await file.slice(0, 24).arrayBuffer())
-
   const isPng = PNG_SIGNATURE.every((byte, i) => view.getUint8(i) === byte)
   if (!isPng) throw new Error("不是 PNG 文件")
-
-  // 8 字节签名，接着是 IHDR 块：4 字节长度 + 4 字节类型 + 宽 + 高
-  return {
-    width: view.getUint32(16), // PNG 用大端序，默认就是大端
-    height: view.getUint32(20),
-  }
+  // 8 字节签名 + IHDR 块（4 字节长度 + 4 字节类型）之后是宽、高
+  return { width: view.getUint32(16), height: view.getUint32(20) }
 }
 ```
 
-很多文件格式开头都有固定的几个字节，叫“魔数”。用它判断文件的真实类型，比看扩展名可靠，扩展名可以随便改。
+文件开头固定的几个字节叫**魔数**，用它判断真实类型比看扩展名可靠。
 
-## 文本和二进制互转
-
-### TextEncoder 和 TextDecoder
+## 文本和二进制
 
 ```js
-const bytes = new TextEncoder().encode("你好") // Uint8Array(6)：一个汉字在 UTF-8 里占 3 个字节
-new TextDecoder().decode(bytes) // "你好"
-
-new TextEncoder().encode("你好").length // 6：字符串的字节数；"你好".length 是 2
-
-new TextDecoder("gbk").decode(gbkBytes) // 解码 GBK 编码的老文件
+const bytes = new TextEncoder().encode("你好") // Uint8Array(6)：汉字在 UTF-8 里占 3 字节
+new TextDecoder().decode(bytes)                // "你好"
+new TextDecoder("gbk").decode(gbkBytes)        // 解码 GBK 的老文件
 ```
 
-`TextEncoder` 只能编码成 UTF-8；`TextDecoder` 能解码多种编码。读取用户上传的中文 CSV 出现乱码，多半是文件是 GBK 编码的，换成 `new TextDecoder("gbk")` 解码。
+`TextEncoder` 只能编成 UTF-8，`TextDecoder` 能解多种编码。上传的中文 CSV 乱码，多半是 GBK，换 `new TextDecoder("gbk")`。
 
-### Base64
-
-`btoa` 和 `atob` 只能处理每个字符都在 0 到 255 之间的字符串，直接传中文会报错：
-
-```js
-btoa("hello") // "aGVsbG8="
-btoa("你好") // InvalidCharacterError
-```
-
-正确的做法是先转成 UTF-8 字节：
+**Base64**：`btoa` 只认 0 到 255 的字符，中文要先编成 UTF-8：
 
 ```js filename="utils/base64.js"
 export function toBase64(text) {
-  const bytes = new TextEncoder().encode(text)
   let binary = ""
-  for (const byte of bytes) binary += String.fromCharCode(byte)
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte)
   return btoa(binary)
 }
 
 export function fromBase64(base64) {
-  const binary = atob(base64)
-  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0))
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
   return new TextDecoder().decode(bytes)
 }
 
 toBase64("你好") // "5L2g5aW9"
 ```
 
-较新的浏览器提供了 `Uint8Array.fromBase64()`、`bytes.toBase64()`、`bytes.toHex()`，可以直接互转，使用前要查兼容性。
-
-### 十六进制
+**十六进制：**
 
 ```js
 const toHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
-
 toHex(new Uint8Array([0, 15, 255])) // "000fff"
 ```
 
-## 计算哈希
-
-浏览器内置的 Web Crypto API 可以计算 SHA-256 等哈希值，结果是 `ArrayBuffer`：
+## 哈希
 
 ```js filename="utils/hash.js"
 export async function sha256(data) {
@@ -232,25 +157,42 @@ export async function sha256(data) {
 await sha256("hello") // "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
 ```
 
-- `crypto.subtle` 只能在 HTTPS 或 localhost 下使用
-- 它要求一次性传入全部数据，不能分段计算；几个 GB 的大文件要用支持分段计算的库，见 [Blob、File 和文件处理](/docs/javascript/blob-and-file)
-- MD5 不在 Web Crypto 支持的算法里
+只能在 HTTPS 或 localhost；要一次传入全部数据，几 GB 的文件要用能分段计算的库；不支持 MD5。
 
-## 常见问题
+## 常见误区
 
-### 为什么不直接用普通数组
+1. **`btoa("你好")`**：报 `InvalidCharacterError`，先转 UTF-8 字节
+2. **`new Uint32Array(buffer, 1)`**：`RangeError`，多字节类型的起始位置要是元素字节数的倍数。字段不对齐时用 DataView
+3. **用 TypedArray 读网络或文件里的多字节数**：本机字节序不一定对，用 DataView
+4. **以为 `subarray` 是复制**：改了会影响原数据
+5. **`"你好".length` 当字节数**：它是 2，字节数是 `new TextEncoder().encode("你好").length`，6
+6. **用普通数组存大量字节**：每个元素都是完整的 JS 值，100 万字节占好几 MB；`Uint8Array` 就是 1MB 连续内存
+7. **把大 `ArrayBuffer` 直接 `postMessage`**：会复制，用第二个参数转移所有权
 
-普通数组的每个元素都是一个完整的 JS 值，存 100 万个字节要占用好几 MB，而且很难和网络、文件、WebGL 交换数据。`Uint8Array` 存 100 万个字节就是 1MB 的连续内存，可以直接传给这些接口。
+## 进阶
 
-### 传给 Worker 时很慢
+**可变长和转移**（ES2024）：
 
-`postMessage` 默认会复制数据。传大的 `ArrayBuffer` 时，用第二个参数转移所有权，不用复制，见 [Web Worker](/docs/javascript/web-worker)。
+```js
+const growable = new ArrayBuffer(8, { maxByteLength: 64 })
+growable.resize(16)
 
-## 小结
+const moved = buffer.transfer() // 内存转给新的，原来的变成长度 0 的“已分离”状态
+```
 
-- `ArrayBuffer` 是一块原始内存，要通过 TypedArray 或 DataView 读写
-- TypedArray 长度固定、类型固定，超出范围会绕回；像素数据用 `Uint8ClampedArray`
-- `subarray` 共享内存，`slice` 复制数据；多字节类型要求对齐
-- 文件和网络数据用 DataView 并明确字节序；用魔数判断文件的真实类型
-- 文本和字节用 `TextEncoder`、`TextDecoder` 互转；中文转 Base64 要先编码成 UTF-8
-- 哈希用 `crypto.subtle.digest`
+**新 API**：`Float16Array`（ES2025，图形和机器学习用）；较新浏览器有 `Uint8Array.fromBase64()`、`bytes.toBase64()`、`bytes.toHex()`。用前查兼容性。
+
+## 速查
+
+| 想做什么 | 写法 |
+| --- | --- |
+| 字节数组 | `new Uint8Array(n)` |
+| 像素数据 | `Uint8ClampedArray` |
+| 共享视图 | `subarray` |
+| 复制 | `slice` |
+| 指定字节序读写 | `DataView` + 第二个参数 `true` 为小端 |
+| 字符串转字节 | `new TextEncoder().encode(s)` |
+| 字节转字符串 | `new TextDecoder("utf-8" / "gbk").decode(b)` |
+| 中文 Base64 | 先 `TextEncoder` 再 `btoa` |
+| 判断文件类型 | 读魔数 |
+| SHA-256 | `crypto.subtle.digest` |

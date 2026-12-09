@@ -1,0 +1,115 @@
+**一句话：每个类型都是一个对象，有编号和标志位；相同的类型只创建一次，比较时直接比对象就行。**
+
+源码：`tsc/internal/checker/types.go` 定义 `Type`，创建和化简在 `checker.go`。
+
+```go filename="tsc/internal/checker/types.go"
+type Type struct {
+	flags       TypeFlags
+	objectFlags ObjectFlags
+	id          TypeId
+	symbol      *ast.Symbol
+	alias       *TypeAlias
+	checker     *Checker
+	data        TypeData // Type specific data
+}
+```
+
+## 类型对象
+
+用 7.1 的 API 实际打印几个类型：
+
+```text
+写法                  显示          编号   标志
+"hello" as const      "hello"       86    StringLiteral
+又一个 "hello" as const "hello"     86    StringLiteral   ← 同一个对象
+let t = "hello"       string        14    String
+string | "x"          string        14    String          ← 化简掉了
+string & number       never         24    Never
+string | any          any           1     Any             ← any 吞掉一切
+boolean               boolean       21    Boolean | Union
+```
+
+- **编号**在一个检查器里按创建顺序递增，到处用作缓存的键
+- **标志位**表示是哪一类：字符串、联合、对象……
+- `any`、`string`、`never` 这些内置类型在检查器创建时就建好了，编号固定（`any` 是 1，`string` 是 14）
+- `boolean` 其实是 `false | true` 的联合，所以会被条件类型拆开
+
+## 字面量只建一次
+
+**同一个值的字面量类型，在一个检查器里只有一个对象。**检查器用 `stringLiteralTypes`、`numberLiteralTypes` 两张表按值缓存，所以比较两个字面量是否相同，只要比较是不是同一个对象。
+
+字面量还分“新鲜的”和“普通的”（类型对象上的 `freshType`、`regularType`）：直接写在代码里的是新鲜的，遇到 `let` 和对象属性会被拓宽成 `string`；`as const` 得到的是普通的，不会被拓宽。
+
+## 联合类型怎么建
+
+`string | number | "x"` 这样的联合，`getUnionType` 会：
+
+1. 展开嵌套的联合，丢掉 `never`
+2. 按**固定规则**排序，去掉重复的
+3. 有 `any` 就直接变成 `any`，有 `unknown` 就变成 `unknown`
+4. 去掉多余的字面量（有了 `string`，`"x"` 就多余了）
+5. 只剩一个就不建联合
+6. 一样的联合只建一次（`unionTypes` 缓存）
+
+### 联合的顺序：7.0 最明显的变化
+
+**7.0 里联合按固定规则排序，和创建顺序、书写顺序都无关**（`checker/utilities.go` 的 `CompareTypes`）：
+
+| 规则 | 例子（7.0.2 实测） |
+| --- | --- |
+| 先按种类：`string`、`number`、`bigint`、`symbol`、`boolean`、`object`、`null`、`undefined` | 写 `undefined \| number \| string` 显示 `string \| number \| undefined` |
+| 字符串字面量按字母顺序 | 写 `"b" \| "a"` 显示 `"a" \| "b"` |
+| 数字字面量按大小 | 写 `3 \| 1 \| 2` 显示 `1 \| 2 \| 3` |
+| 有名字的类型按名字 | `Cat \| Ant` 显示 `Ant \| Cat` |
+| 匿名对象按声明的位置 | 写 `{ z: 1 } \| { a: 1 }` 原样显示 |
+
+```ts
+let v: "b" | "a" = 1 // 报错：Type '1' is not assignable to type '"a" | "b"'.
+```
+
+**为什么要改**：7.0 有多个检查器同时工作，同一个类型在不同检查器里编号不同。还按编号排，开几个检查器结果就不一样。6.0 加了 `stableTypeOrdering` 选项提前切换，7.0 里它默认打开，而且关不掉。
+
+5.x 时代“同一个报错在不同文件里联合顺序不一样”的问题，到 7.0 就没有了。
+
+### 太大会报错
+
+**成员组合达到 10 万个**，报 `Expression produces a union type that is too complex to represent`：
+
+```ts no-check
+type D = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+type A = `${D}${D}${D}${D}`      // 1 万个，没问题
+type B = `${D}${D}${D}${D}${D}`  // 10 万个，报错
+```
+
+源码里是一句 `if size >= 100_000`。
+
+## 类型是用到才算的
+
+**变量的类型在第一次被问到时才计算（`getTypeOfSymbol`），算完就缓存。**编辑器只看一个文件时，只需要算一小部分。
+
+用到才算，就可能遇到循环：
+
+```ts no-check
+const a = b // 'a' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
+const b = a
+```
+
+检查器用一个栈记着“正在算谁”（`pushTypeResolution`），发现又要算栈里的东西，就判定为循环，类型变成 `any` 并报错。给其中一个加上类型标注就能解决。
+
+## 误区
+
+1. **靠联合的显示顺序写测试**：5.x 和 7.0 顺序不同，升级后快照测试会大面积变化
+2. **以为编号是全局的**：编号只在一个检查器里有意义，换一个检查器就不同
+3. **把 `boolean` 当成一个类型**：它是 `false | true`，在分布式条件类型里会被拆开
+
+## 速查
+
+| 问题 | 答案 |
+| --- | --- |
+| 类型是什么 | `Type` 对象：标志位、编号、符号、具体数据 |
+| 编号 | 每个检查器里按创建顺序递增，内置类型固定 |
+| 字面量 | 按值缓存，同一个值只有一个对象 |
+| 联合怎么建 | 展开、排序去重、`any` 吞掉一切、去掉多余字面量、缓存 |
+| 联合的顺序 | 7.0 按种类、值、名字、位置排序，和书写顺序无关 |
+| 太大 | 组合达到 10 万报 `too complex to represent` |
+| 循环依赖 | 类型变成 `any` 并报错，加个类型标注解决 |

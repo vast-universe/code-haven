@@ -1,53 +1,36 @@
-对象的每个属性除了值，还有几个隐藏的“开关”，决定它能不能改、能不能被遍历、能不能删除，这就是属性描述符。
-
-## 数据属性和访问器属性
-
-### 查看描述符
+**每个属性除了值，还有几个隐藏开关：能不能改（`writable`）、能不能遍历（`enumerable`）、能不能删和改开关（`configurable`）。**
 
 ```js
-const user = { name: "小明" }
-
-Object.getOwnPropertyDescriptor(user, "name")
+Object.getOwnPropertyDescriptor({ name: "小明" }, "name")
 // { value: "小明", writable: true, enumerable: true, configurable: true }
 ```
 
-属性分两种：
+## 两种属性
 
 | 类型 | 描述符字段 |
 | --- | --- |
 | 数据属性 | `value`、`writable`、`enumerable`、`configurable` |
 | 访问器属性 | `get`、`set`、`enumerable`、`configurable` |
 
-- `writable`：能不能修改值
-- `enumerable`：能不能被 `for...in`、`Object.keys` 遍历到
-- `configurable`：能不能删除、能不能再修改描述符
-
 一个属性只能是其中一种，不能同时有 `value` 和 `get`。
 
-### 默认值不一样
-
-直接赋值创建的属性，三个开关都是 `true`；用 `Object.defineProperty` 创建的属性，没写的开关默认都是 `false`。
+**默认值不一样**：直接赋值创建的属性，开关都是 `true`；`defineProperty` 没写的开关都是 `false`。
 
 ## defineProperty
-
-### 定义只读属性
 
 ```js
 "use strict"
 
 const config = {}
-Object.defineProperty(config, "version", {
-  value: "1.0.0",
-  enumerable: true,
-})
+Object.defineProperty(config, "version", { value: "1.0.0", enumerable: true })
 
-config.version = "2.0.0" // TypeError：严格模式下写入只读属性会报错
-delete config.version // TypeError：configurable 是 false
+config.version = "2.0.0" // TypeError：只读
+delete config.version    // TypeError：不可配置
 ```
 
-非严格模式下这两行不会报错，只是悄悄失败。
+非严格模式下这两行不报错，只是悄悄失败。
 
-### getter 和 setter
+**getter 和 setter：**
 
 ```js
 const person = {
@@ -62,14 +45,11 @@ const person = {
   },
 }
 
-person.fullName // "张三"
 person.fullName = "李四"
 person.firstName // "四"
 ```
 
-### Vue 2 的响应式原理
-
-Vue 2 就是用 `defineProperty` 把属性改成 getter 和 setter，读取时收集依赖、修改时通知更新：
+**Vue 2 的响应式就是把属性改成 getter、setter**，读时收集依赖、改时通知更新：
 
 ```js
 function defineReactive(obj, key, onChange) {
@@ -77,9 +57,7 @@ function defineReactive(obj, key, onChange) {
   Object.defineProperty(obj, key, {
     enumerable: true,
     configurable: true,
-    get() {
-      return value
-    },
+    get: () => value,
     set(newValue) {
       if (newValue === value) return
       value = newValue
@@ -87,37 +65,23 @@ function defineReactive(obj, key, onChange) {
     },
   })
 }
-
-const state = { count: 0 }
-defineReactive(state, "count", (key, v) => console.log(`${key} 变成了 ${v}`))
-state.count = 1 // 打印“count 变成了 1”
 ```
 
-这种方式只能拦截**已有**的属性，新增、删除属性和直接改数组下标都监听不到，所以 Vue 3 换成了 Proxy，见 [Proxy 和 Reflect](/docs/javascript/proxy-and-reflect)。
+它只能拦截已有的属性，新增、删除、改数组下标都监听不到，所以 Vue 3 换成了 Proxy。
 
-## 遍历和 enumerable
+## 遍历能拿到哪些
 
-不同的方法能拿到的属性不一样：
-
-| 方法 | 原型链上的 | 不可枚举的 | Symbol 键 |
+| 方法 | 原型上的 | 不可枚举的 | Symbol 键 |
 | --- | --- | --- | --- |
-| `for...in` | 包含 | 不包含 | 不包含 |
-| `Object.keys` | 不包含 | 不包含 | 不包含 |
-| `Object.getOwnPropertyNames` | 不包含 | 包含 | 不包含 |
-| `Object.getOwnPropertySymbols` | 不包含 | 包含 | 只有 Symbol |
-| `Reflect.ownKeys` | 不包含 | 包含 | 包含 |
+| `for...in` | 有 | 没有 | 没有 |
+| `Object.keys` | 没有 | 没有 | 没有 |
+| `Object.getOwnPropertyNames` | 没有 | 有 | 没有 |
+| `Object.getOwnPropertySymbols` | 没有 | 有 | 只有 Symbol |
+| `Reflect.ownKeys` | 没有 | 有 | 有 |
 
-`JSON.stringify`、对象展开 `{ ...obj }`、`Object.assign` 也只处理自有的可枚举属性。
+`JSON.stringify`、`{ ...obj }`、`Object.assign` 也只处理自有的可枚举属性。数组的 `push`、`class` 的方法都不可枚举，所以 `for...in` 遍历不到。
 
-内置方法（比如数组的 `push`、`class` 里定义的方法）都是不可枚举的，所以 `for...in` 遍历不到它们。
-
-### 属性的顺序
-
-`Object.keys` 等方法返回的顺序是固定的：
-
-1. 整数形式的键，按数字从小到大
-2. 字符串键，按添加的顺序
-3. Symbol 键，按添加的顺序（只有 `Reflect.ownKeys` 这类方法能拿到）
+**顺序是固定的**：整数键从小到大 → 字符串键按添加顺序 → Symbol 键按添加顺序。
 
 ```js
 Object.keys({ b: 1, 2: 1, a: 1, 1: 1 }) // ["1", "2", "b", "a"]
@@ -125,24 +89,15 @@ Object.keys({ b: 1, 2: 1, a: 1, 1: 1 }) // ["1", "2", "b", "a"]
 
 ## 限制整个对象
 
-| 方法 | 新增属性 | 删除属性 | 修改值 |
+| 方法 | 新增 | 删除 | 改值 |
 | --- | --- | --- | --- |
-| `Object.preventExtensions` | 不能 | 能 | 能 |
-| `Object.seal` | 不能 | 不能 | 能 |
-| `Object.freeze` | 不能 | 不能 | 不能 |
+| `preventExtensions` | 不能 | 能 | 能 |
+| `seal` | 不能 | 不能 | 能 |
+| `freeze` | 不能 | 不能 | 不能 |
 
-对应的判断方法是 `Object.isExtensible`、`Object.isSealed`、`Object.isFrozen`。
+判断用 `isExtensible`、`isSealed`、`isFrozen`。
 
-### freeze 只冻结一层
-
-```js
-const settings = Object.freeze({ theme: { color: "blue" } })
-
-settings.theme = {} // 无效
-settings.theme.color = "red" // 可以：嵌套对象没被冻结
-```
-
-要完全冻结，就递归处理：
+**`freeze` 只冻结一层**，要全冻结就递归：
 
 ```js
 function deepFreeze(obj) {
@@ -154,20 +109,22 @@ function deepFreeze(obj) {
 }
 ```
 
-## 常见问题
+## 常见误区
 
-### 非严格模式下静默失败
+1. **非严格模式下改冻结对象没发现**：不报错，值也没变。模块默认严格模式会直接报错
+2. **以为不可枚举就是私有**：`obj.key` 照样能读写，真私有用 `#字段`
+3. **以为 `freeze` 是深冻结**：嵌套对象还能改
+4. **`defineProperty` 只写了 `value`**：其他开关默认 `false`，属性变成只读、不可遍历、不可删
 
-给冻结对象或只读属性赋值，非严格模式下不报错，值也没改，很难发现。ES Module 默认是严格模式，会直接报错。
+## 速查
 
-### 不可枚举不等于私有
-
-不可枚举的属性只是遍历时看不到，直接用 `obj.key` 还是能读写。真正的私有用 `class` 的 `#` 私有字段，见 [原型和 class](/docs/javascript/prototype-and-class)。
-
-## 小结
-
-- 数据属性有 `value`、`writable`、`enumerable`、`configurable`；访问器属性用 `get`、`set` 代替前两个
-- 直接赋值的属性开关都是 `true`，`defineProperty` 没写的开关默认是 `false`
-- Vue 2 用 `defineProperty` 的 getter、setter 实现响应式
-- `Object.keys`、JSON、展开只处理自有的可枚举属性；`Reflect.ownKeys` 拿全部自有属性
-- `freeze` 不能增删改，但只冻结一层
+| 想做什么 | 写法 |
+| --- | --- |
+| 查看描述符 | `Object.getOwnPropertyDescriptor(obj, key)` |
+| 定义只读属性 | `defineProperty(obj, key, { value, enumerable: true })` |
+| 计算属性 | `get` / `set` |
+| 拿所有自有键 | `Reflect.ownKeys(obj)` |
+| 禁止新增 | `Object.preventExtensions` |
+| 禁止增删 | `Object.seal` |
+| 完全不能改 | `Object.freeze`（只一层） |
+| 深冻结 | 递归 `freeze` |

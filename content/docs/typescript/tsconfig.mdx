@@ -1,0 +1,171 @@
+**`tsconfig.json` 决定两件事：哪些文件属于项目、怎么检查它们。从 6.0 起默认值已经很合理，写好下面十几个选项就够了。**
+
+```json filename="tsconfig.json"
+{
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "noEmit": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "paths": { "@/*": ["./src/*"] }
+  },
+  "include": ["src"]
+}
+```
+
+`strict`、`module: esnext`、最新的 `target` 现在都是默认值，不用再写。
+
+## 6.0 和 7.0 改了什么
+
+**7.0 沿用了 6.0 的新默认值，6.0 标为废弃的选项在 7.0 里直接报错。**
+
+| 选项 | 现在的默认值 | 以前 |
+| --- | --- | --- |
+| `strict` | `true` | `false` |
+| `module` | `esnext` | `commonjs` |
+| `target` | 最新的正式版本（7.0 是 ES2025） | ES5 |
+| `types` | `[]`，不自动加载任何 `@types` | 加载所有 `@types` |
+| `rootDir` | tsconfig 所在的目录 | 根据源文件推算 |
+| `noUncheckedSideEffectImports` | `true` | `false` |
+
+最容易踩的是 **`types`**：装了 `@types/node` 也不会自动生效，用 `process` 或 `import "node:fs"` 都报 `Cannot find name`，要写上：
+
+```json filename="tsconfig.json"
+{
+  "compilerOptions": {
+    "types": ["node"]
+  }
+}
+```
+
+其次是 **`rootDir`**：tsconfig 在项目根目录、源码在 `src` 里，又开了 `outDir`，要写 `"rootDir": "./src"`，否则输出会多一层 `src` 目录。
+
+### 已经删掉的选项
+
+在 7.0 里写了会直接报错，比如 `Option 'baseUrl' has been removed.`：
+
+| 删掉的 | 换成 |
+| --- | --- |
+| `target: ES5` | 最低 ES2015 |
+| `downlevelIteration` | 不需要了 |
+| `moduleResolution: node`（`node10`）、`classic` | `bundler` 或 `nodenext` |
+| `module: amd`、`umd`、`system`、`none` | `esnext` 或 `preserve` |
+| `baseUrl` | `paths` 直接写相对 tsconfig 的路径 |
+| `esModuleInterop: false`、`allowSyntheticDefaultImports: false` | 不能关了，一直是打开的 |
+| `alwaysStrict: false` | 不能关了 |
+
+升级时先换到 6.0，按提示把这些清掉，再换 7.0。
+
+## Node.js 项目
+
+```json filename="tsconfig.json"
+{
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "module": "nodenext",
+    "types": ["node"],
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "outDir": "dist",
+    "rootDir": "src"
+  },
+  "include": ["src"]
+}
+```
+
+再装上 `@types/node`。用 `nodenext` 时，相对导入**必须写 `.js` 扩展名**，即使源文件是 `.ts`：
+
+```ts no-check
+import { add } from "./math.js"
+```
+
+## 每个选项是干什么的
+
+### 检查
+
+| 选项 | 作用 | 建议 |
+| --- | --- | --- |
+| `strict` | 一组严格检查，最重要的是不允许忽略 `null` | 默认已开，**不要关** |
+| `noUncheckedIndexedAccess` | `arr[0]` 的类型带上 `undefined` | 更安全，按需开 |
+| `noFallthroughCasesInSwitch` | `case` 忘了 `break` 报错 | 建议开 |
+| `noImplicitOverride` | 重写父类方法要写 `override` | 用类多时开 |
+| `skipLibCheck` | 不检查 `.d.ts` 文件 | 一般都开，更快 |
+
+### 环境
+
+| 选项 | 作用 |
+| --- | --- |
+| `target` | 输出哪个版本的 JS 语法，默认最新 |
+| `lib` | 有哪些内置 API 可用，不写就跟着 `target`；写 Node 代码时不要加 `DOM` |
+| `types` | 加载哪些 `@types` 包的全局声明，默认一个都不加载 |
+| `jsx` | React 项目用 `react-jsx` |
+
+**`lib` 不提供 polyfill**：写了 `ES2023`，老浏览器照样没有 `toSorted`。
+
+### 模块
+
+| 选项 | 作用 |
+| --- | --- |
+| `moduleResolution` | 打包工具项目用 `bundler`；Node 直接运行用 `nodenext` |
+| `verbatimModuleSyntax` | 只导入类型时必须写 `import type` |
+| `isolatedModules` | 保证 Vite、esbuild 这类工具能正确处理，用它们时要开 |
+| `resolveJsonModule` | 允许导入 `.json` |
+| `paths` | 路径别名，比如 `@/components/button` |
+
+**`paths` 只影响类型检查**，运行时要工具也配置同样的别名（Next.js 会自动读取，Vite 要另外配）。
+
+### 输出
+
+| 选项 | 作用 |
+| --- | --- |
+| `noEmit` | 只检查不输出，用打包工具时开 |
+| `outDir`、`rootDir` | 输出目录、源码目录 |
+| `declaration` | 生成 `.d.ts`，发布库时开 |
+| `sourceMap` | 生成 source map |
+
+## 文件范围
+
+| 字段 | 作用 |
+| --- | --- |
+| `include` | 从哪些文件开始，比如 `["src"]` |
+| `exclude` | 排除哪些 |
+| `extends` | 继承另一份配置 |
+
+注意：被 `import` 到的文件，即使不在 `include` 里也会被检查。
+
+## 排查问题
+
+```bash filename="终端"
+npx tsc --showConfig    # 最终生效的配置
+npx tsc --explainFiles  # 每个文件为什么被包含进来
+```
+
+- 改了配置不生效：在 VS Code 命令面板里运行 “TypeScript: Restart TS Server”
+- 有 tsconfig 的目录里运行 `tsc a.ts` 报 `tsconfig.json is present but will not be loaded`：7.0 起要么去掉文件名，要么加 `--ignoreConfig`
+
+## 本站的配置
+
+这个文档站用的是 Next.js 生成的配置，要点是：`noEmit`（编译交给 Next.js）、`moduleResolution: bundler`、`paths` 里 `@/*` 指向项目根目录。用 7.0.2 检查，0 个错误。
+
+## 误区
+
+1. **装了 `@types/node` 就以为能用 `process`**：6.0 起要在 `types` 里写上 `"node"`
+2. **以为 `lib` 会补上新 API**：只影响类型检查，运行环境没有的照样没有
+3. **以为 `paths` 能让代码跑起来**：只管类型，打包工具要另外配别名
+4. **从旧项目复制 `baseUrl`、`moduleResolution: node`**：7.0 里都已删掉，直接报错
+
+## 速查
+
+| 想做什么 | 配置 |
+| --- | --- |
+| 严格检查 | 默认已开，不写 `strict: false` |
+| 用 Node 的全局类型 | `"types": ["node"]` |
+| 打包工具项目 | `moduleResolution: bundler`、`noEmit`、`verbatimModuleSyntax` |
+| Node 直接运行 | `module: nodenext`，导入写 `.js` |
+| 路径别名 | `paths`，不再需要 `baseUrl` |
+| 输出目录不多一层 | 写 `rootDir` |
+| 看最终配置 | `tsc --showConfig` |

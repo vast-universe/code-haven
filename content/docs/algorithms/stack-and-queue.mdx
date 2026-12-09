@@ -1,341 +1,90 @@
-栈和队列都是“受限制”的线性结构：栈只能在一头进出，后进先出；队列一头进、另一头出，先进先出。限制反而让它们特别适合某些问题：括号匹配、撤销重做、广度优先搜索、任务排队。
+**栈后进先出，队列先进先出。**JS 里都用数组实现，但队列不要用 `shift`。
 
 ## 栈
 
-### 用数组实现
-
-JS 的数组本身就能当栈用：
-
 ```js
 const stack = []
-stack.push(1) // 入栈
-stack.push(2)
-stack.at(-1) // 2：看栈顶
-stack.pop() // 2：出栈
-stack.length === 0 // 是否为空
+stack.push(1)
+stack.pop()
+stack.at(-1) // 看栈顶
 ```
 
-`push` 和 `pop` 都是均摊 O(1)。
+适合：括号匹配、撤销重做、表达式求值、深度优先搜索、函数调用栈。
 
-### 生活和程序里的栈
-
-| 场景 | 为什么是栈 |
-| --- | --- |
-| 函数调用栈 | 最后调用的函数最先返回，见 [执行上下文和调用栈](/docs/javascript/execution-context) |
-| 浏览器的后退 | 最近访问的页面最先回到 |
-| 编辑器的撤销 | 最后的修改最先被撤销 |
-| 括号匹配 | 最后打开的括号最先被关闭 |
-| 深度优先搜索 | 用栈代替递归，见 [图的表示和遍历](/docs/algorithms/graph) |
-
-## 括号匹配
+### 括号匹配
 
 ```js
-function isValid(text) {
-  const pairs = new Map([
-    [")", "("],
-    ["]", "["],
-    ["}", "{"],
-  ])
+function isValid(s) {
+  const pairs = { ")": "(", "]": "[", "}": "{" }
   const stack = []
-  for (const ch of text) {
-    if ("([{".includes(ch)) {
+  for (const ch of s) {
+    if (ch in pairs) {
+      if (stack.pop() !== pairs[ch]) return false
+    } else {
       stack.push(ch)
-    } else if (pairs.has(ch)) {
-      if (stack.pop() !== pairs.get(ch)) return false // 和最近打开的那个对不上
     }
   }
-  return stack.length === 0 // 还有没关闭的括号
+  return stack.length === 0
 }
-
-isValid("({[]})") // true
-isValid("([)]") // false
 ```
 
-同样的思路可以检查 HTML 标签是否正确闭合：遇到开始标签入栈，遇到结束标签就和栈顶比较。
+### 最小栈
 
-## 最小栈
-
-在 O(1) 时间内拿到栈里的最小值：另开一个栈，同步记录“到目前为止的最小值”：
+O(1) 拿到最小值：再用一个栈，同步记录“到这里为止的最小值”。
 
 ```js
 class MinStack {
   #items = []
   #mins = []
-
-  push(value) {
-    this.#items.push(value)
-    const currentMin = this.#mins.length > 0 ? this.#mins.at(-1) : Infinity
-    this.#mins.push(Math.min(value, currentMin))
+  push(x) {
+    this.#items.push(x)
+    this.#mins.push(Math.min(x, this.#mins.at(-1) ?? Infinity))
   }
-
   pop() {
     this.#mins.pop()
     return this.#items.pop()
   }
-
-  top() {
-    return this.#items.at(-1)
-  }
-
   min() {
     return this.#mins.at(-1)
   }
 }
 ```
 
-## 撤销和重做
+### 撤销和重做
 
-用两个栈：执行新操作时存进撤销栈并清空重做栈；撤销时从撤销栈弹出、压进重做栈；重做反过来。
-
-```js filename="history.js"
-export class History {
-  #undoStack = []
-  #redoStack = []
-
-  constructor(initial) {
-    this.state = initial
-  }
-
-  apply(next) {
-    this.#undoStack.push(this.state)
-    this.state = next
-    this.#redoStack.length = 0 // 有了新操作，之前撤销的就不能再重做了
-  }
-
-  undo() {
-    if (this.#undoStack.length === 0) return
-    this.#redoStack.push(this.state)
-    this.state = this.#undoStack.pop()
-  }
-
-  redo() {
-    if (this.#redoStack.length === 0) return
-    this.#undoStack.push(this.state)
-    this.state = this.#redoStack.pop()
-  }
-}
-```
-
-```js
-const doc = new History("")
-doc.apply("你")
-doc.apply("你好")
-doc.undo() // state 是 "你"
-doc.redo() // state 是 "你好"
-```
-
-保存的是不可变的状态快照，所以 `state` 要用不可变的方式更新，见 [函数式编程](/docs/javascript/functional-programming)。数据很大时，可以只保存每次的修改（命令），而不是整个状态。
-
-## 表达式求值
-
-### 逆波兰表达式
-
-逆波兰表达式（后缀表达式）把运算符写在数字后面，`(1 + 2) * 3` 写成 `1 2 + 3 *`，不需要括号，用栈就能直接计算：
-
-```js
-function evalRPN(tokens) {
-  const ops = {
-    "+": (a, b) => a + b,
-    "-": (a, b) => a - b,
-    "*": (a, b) => a * b,
-    "/": (a, b) => Math.trunc(a / b),
-  }
-  const stack = []
-  for (const token of tokens) {
-    if (token in ops) {
-      const b = stack.pop() // 注意顺序：先弹出的是右边的操作数
-      const a = stack.pop()
-      stack.push(ops[token](a, b))
-    } else {
-      stack.push(Number(token))
-    }
-  }
-  return stack.pop()
-}
-
-evalRPN(["1", "2", "+", "3", "*"]) // 9
-```
-
-### 计算带括号的普通表达式
-
-用两个栈，一个存数字、一个存运算符。遇到运算符时，先把栈里优先级更高或相同的运算符算掉：
-
-```js
-function calculate(expression) {
-  const priority = { "+": 1, "-": 1, "*": 2, "/": 2 }
-  const nums = []
-  const ops = []
-
-  const applyTop = () => {
-    const op = ops.pop()
-    const b = nums.pop()
-    const a = nums.pop()
-    nums.push(op === "+" ? a + b : op === "-" ? a - b : op === "*" ? a * b : a / b)
-  }
-
-  const tokens = expression.match(/\d+(\.\d+)?|[-+*/()]/g) ?? []
-  for (const token of tokens) {
-    if (/\d/.test(token)) nums.push(Number(token))
-    else if (token === "(") ops.push(token)
-    else if (token === ")") {
-      while (ops.at(-1) !== "(") applyTop()
-      ops.pop() // 弹出左括号
-    } else {
-      while (ops.length > 0 && ops.at(-1) !== "(" && priority[ops.at(-1)] >= priority[token]) applyTop()
-      ops.push(token)
-    }
-  }
-  while (ops.length > 0) applyTop()
-  return nums.pop()
-}
-
-calculate("2 * (3 + 4) - 10 / 5") // 12
-```
-
-这个版本没有处理负数开头（比如 `-3 + 1`），完整的实现要区分一元负号。在页面上计算用户输入的公式时，用这种解析的方式，而不是 `eval`，见 [严格模式、eval 和 with](/docs/javascript/strict-mode-and-eval)。
+两个栈：做操作时压进撤销栈，**并清空重做栈**；撤销时从撤销栈移到重做栈，重做时反过来。
 
 ## 队列
 
-### 不要用 shift
-
-数组的 `shift` 要把剩下的元素全部往前挪一位，是 O(n)。在循环里用 `shift` 处理大量数据，整体就变成了 O(n²)。
-
-用一个下标记录队头的位置：
-
-```js filename="queue.js"
-export class Queue {
-  #items = []
-  #head = 0
-
-  enqueue(value) {
-    this.#items.push(value)
-  }
-
-  dequeue() {
-    if (this.#head >= this.#items.length) return undefined
-    const value = this.#items[this.#head]
-    this.#items[this.#head] = undefined // 释放引用
-    this.#head++
-    // 前面空出来的位置太多时，整理一次，避免内存一直增长
-    if (this.#head > 1024 && this.#head * 2 > this.#items.length) {
-      this.#items = this.#items.slice(this.#head)
-      this.#head = 0
-    }
-    return value
-  }
-
-  peek() {
-    return this.#items[this.#head]
-  }
-
-  get size() {
-    return this.#items.length - this.#head
-  }
-}
-```
-
-做算法题时更简单：用一个普通数组，配合一个读取下标，`for (let i = 0; i < queue.length; i++)`，边读边往后 `push`，广度优先搜索常这样写。
-
-### 循环队列
-
-容量固定时，用一个数组首尾相接：
+**`shift` 是 O(n)，放进循环就是 O(n²)。**用一个下标记录队头：
 
 ```js
-class CircularQueue {
-  constructor(capacity) {
-    this.buffer = new Array(capacity)
-    this.head = 0
-    this.size = 0
-  }
-
-  enqueue(value) {
-    if (this.size === this.buffer.length) return false // 满了
-    this.buffer[(this.head + this.size) % this.buffer.length] = value
-    this.size++
-    return true
-  }
-
-  dequeue() {
-    if (this.size === 0) return undefined
-    const value = this.buffer[this.head]
-    this.buffer[this.head] = undefined
-    this.head = (this.head + 1) % this.buffer.length
-    this.size--
-    return value
-  }
+const queue = [start]
+let head = 0
+while (head < queue.length) {
+  const item = queue[head++]
+  // 处理 item，把新的放进 queue.push(...)
 }
 ```
 
-音视频缓冲、日志只保留最近 N 条，都适合循环队列。多线程之间的环形缓冲区见 [SharedArrayBuffer 和 Atomics](/docs/javascript/shared-memory)。
+容量固定时用循环队列。
 
 ### 用两个栈实现队列
 
-```js
-class StackQueue {
-  #input = []
-  #output = []
-
-  enqueue(value) {
-    this.#input.push(value)
-  }
-
-  dequeue() {
-    if (this.#output.length === 0) {
-      while (this.#input.length > 0) this.#output.push(this.#input.pop()) // 倒过来，顺序就反了
-    }
-    return this.#output.pop()
-  }
-}
-```
-
-每个元素最多被搬一次，所以均摊下来每次操作是 O(1)。
-
-### 双端队列
-
-两头都能进出。JS 没有内置的双端队列：数量不大时直接用数组的 `push`、`pop`、`unshift`、`shift`；数量大时用循环数组实现。单调队列就是一种双端队列，见 [单调栈和单调队列](/docs/algorithms/monotonic-stack-queue)。
+入队压进栈 A；出队时如果栈 B 空了，把 A 全部倒进 B，再从 B 弹出。每个元素最多倒一次，均摊 O(1)。
 
 ## 队列的应用
 
-### 广度优先搜索
+- 广度优先搜索
+- 任务排队、控制并发
+- 滑动时间窗口限流：记录最近一段时间的请求时间，队头过期就出队
 
-按“离起点的距离”一层层向外搜索，必须用队列，见 [图的表示和遍历](/docs/algorithms/graph) 和 [二叉树和遍历](/docs/algorithms/binary-tree) 里的层序遍历。
+## 速查
 
-### 任务排队
-
-浏览器的任务队列、微任务队列都是先进先出的，见 [事件循环](/docs/javascript/event-loop)。并发控制也是用一个队列存放等待中的任务，见 [手写常用工具函数](/docs/javascript/handwritten-utils)。
-
-### 滑动时间窗口限流
-
-限制“任意 1 分钟内最多 10 次请求”：用队列记录最近的请求时间，每次先把过期的出队，再看剩下的数量：
-
-```js
-function createRateLimiter(limit, windowMs) {
-  const times = []
-  return function allow(now = Date.now()) {
-    while (times.length > 0 && now - times[0] >= windowMs) times.shift()
-    if (times.length >= limit) return false
-    times.push(now)
-    return true
-  }
-}
-
-const allow = createRateLimiter(10, 60_000)
-if (!allow()) showToast("操作太频繁，请稍后再试")
-```
-
-这里队列最多只有 limit 个元素，`shift` 的开销可以忽略。
-
-## 常见问题
-
-### 栈和队列有什么本质区别
-
-决定了**处理的顺序**：栈先处理最新的，所以深度优先、能回溯；队列先处理最早的，所以按层推进、能找到最短的步数。
-
-## 小结
-
-- 栈后进先出，用数组的 `push`、`pop`；适合括号匹配、撤销重做、表达式求值、深度优先搜索
-- 最小栈用辅助栈同步记录最小值
-- 撤销重做用两个栈；新操作要清空重做栈
-- 队列先进先出；不要在循环里用 `shift`，用下标记录队头，容量固定用循环队列
-- 两个栈能实现队列，均摊 O(1)
-- 队列适合广度优先搜索、任务排队、滑动窗口限流
+| 需求 | 用 |
+| --- | --- |
+| 括号、嵌套、撤销 | 栈 |
+| 按层遍历、排队 | 队列 |
+| O(1) 拿最小值 | 辅助栈 |
+| 队列出队 | 下标，不用 `shift` |
+| 两头都能进出 | 双端队列 |

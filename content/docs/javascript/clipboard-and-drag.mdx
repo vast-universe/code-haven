@@ -1,42 +1,29 @@
-复制按钮、粘贴图片上传、拖拽上传文件、拖动排序，这些交互分别用到剪贴板 API、拖放 API 和指针事件。
-
-## 剪贴板
-
-### 复制文本
+**复制用 `navigator.clipboard.writeText`（要 HTTPS 和用户操作），粘贴图片听 `paste` 事件，拖拽上传用原生拖放（`dragover` 必须 `preventDefault`），自由拖动用指针事件。**
 
 ```js
-async function copyText(text) {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    return false
-  }
-}
-
 copyButton.addEventListener("click", async () => {
-  const ok = await copyText(codeBlock.textContent)
-  showToast(ok ? "已复制" : "复制失败，请手动复制")
+  try {
+    await navigator.clipboard.writeText(codeBlock.textContent)
+    showToast("已复制")
+  } catch {
+    showToast("复制失败，请手动复制")
+  }
 })
 ```
 
-这个文档站代码块右上角的复制按钮，用的就是 `navigator.clipboard.writeText`。
+这个文档站代码块的复制按钮就是这么写的。
 
-使用条件：
+## 剪贴板
 
-- 只能在 HTTPS 或 localhost 下使用
-- 要在用户的点击、按键等操作里调用，页面加载时自动写入剪贴板会被拒绝
-- 页面要处于激活状态，开发者工具获得焦点时调用也可能失败
+**写入的条件：**
 
-### 读取剪贴板
+- 只能在 HTTPS 或 localhost
+- 要在点击、按键等用户操作里调用
+- 页面要处于激活状态，DevTools 有焦点时也可能失败
 
-```js
-const text = await navigator.clipboard.readText()
-```
+**读取**（`navigator.clipboard.readText()`）比写入敏感，会弹授权提示。大多数场景不需要主动读，听 `paste` 事件就够了。
 
-读取比写入敏感得多：浏览器会弹出授权提示，部分浏览器还要求必须在用户操作里调用。大多数场景不需要主动读，监听 `paste` 事件就能拿到用户粘贴的内容。
-
-### 复制图片
+**复制图片**，最好是 PNG：
 
 ```js
 async function copyImage(url) {
@@ -45,12 +32,9 @@ async function copyImage(url) {
 }
 ```
 
-- 图片格式最好是 PNG，这是各浏览器都支持写入的图片类型
-- Safari 要求 `ClipboardItem` 在用户操作里同步创建，可以直接传一个 Promise 进去：`new ClipboardItem({ "image/png": fetch(url).then((r) => r.blob()) })`
+Safari 要求在用户操作里同步创建 `ClipboardItem`，可以直接传 Promise：`new ClipboardItem({ "image/png": fetch(url).then((r) => r.blob()) })`。
 
-### 修改复制出去的内容
-
-监听 `copy` 事件，比如复制较长的内容时自动附上来源：
+**修改复制出去的内容：**
 
 ```js
 document.addEventListener("copy", (event) => {
@@ -61,56 +45,38 @@ document.addEventListener("copy", (event) => {
 })
 ```
 
-### 粘贴图片直接上传
+**粘贴截图直接上传：**
 
 ```js
 editor.addEventListener("paste", (event) => {
-  const images = [...(event.clipboardData?.files ?? [])].filter((file) =>
-    file.type.startsWith("image/"),
-  )
-  if (images.length === 0) return // 不是图片，让浏览器按默认方式粘贴
+  const images = [...(event.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"))
+  if (images.length === 0) return // 不是图片，按默认方式粘贴
   event.preventDefault()
   images.forEach((file) => uploadImage(file))
 })
 ```
 
-截图后直接 Ctrl+V，拿到的就是一个 `File` 对象，上传方法见 [Blob、File 和文件处理](/docs/javascript/blob-and-file)。
-
-### 只粘贴纯文本
-
-从网页、Word 复制的内容带着大量样式。在自己的输入框里只保留纯文本：
+**只粘贴纯文本**（去掉网页、Word 带来的样式）：
 
 ```js
 textarea.addEventListener("paste", (event) => {
   event.preventDefault()
   const text = event.clipboardData.getData("text/plain").trim()
-  textarea.setRangeText(text, textarea.selectionStart, textarea.selectionEnd, "end")
+  textarea.setRangeText(text, textarea.selectionStart, textarea.selectionEnd, "end") // 光标放到后面
 })
 ```
 
-`setRangeText` 把选中的部分替换成新文本，最后一个参数 `"end"` 表示把光标放到插入内容的后面。
-
-### 旧的写法
-
-以前用 `document.execCommand("copy")`：创建一个隐藏的输入框，选中里面的文字再执行复制。这个方法已经被废弃，只在需要兼容很老的浏览器时作为降级方案。
-
 ## 原生拖放
 
-### 事件
-
-| 事件 | 在谁身上触发 | 说明 |
+| 事件 | 在谁身上 | 说明 |
 | --- | --- | --- |
-| `dragstart` | 被拖的元素 | 开始拖动，在这里设置要传递的数据 |
-| `drag` | 被拖的元素 | 拖动过程中持续触发 |
-| `dragenter` | 经过的目标 | 进入一个元素 |
-| `dragover` | 经过的目标 | 在元素上方移动，持续触发；**必须调用 `preventDefault`**，否则不能放下 |
-| `dragleave` | 经过的目标 | 离开一个元素 |
-| `drop` | 目标元素 | 放下 |
-| `dragend` | 被拖的元素 | 拖动结束，不管有没有放下成功 |
+| `dragstart` | 被拖的元素 | 开始，在这设置数据 |
+| `dragenter` / `dragleave` | 经过的目标 | 进入、离开 |
+| `dragover` | 经过的目标 | 持续触发，**必须 `preventDefault` 才能放下** |
+| `drop` | 目标 | 放下 |
+| `dragend` | 被拖的元素 | 结束，不管成没成功 |
 
-元素要加上 `draggable="true"` 才能被拖动，图片、链接和选中的文字默认就能拖。
-
-### 传递数据
+元素加 `draggable="true"` 才能拖，图片、链接、选中的文字默认能拖。
 
 ```js
 item.addEventListener("dragstart", (event) => {
@@ -124,45 +90,31 @@ zone.addEventListener("drop", (event) => {
 })
 ```
 
-出于安全考虑，`getData` 只有在 `drop` 里才能读到内容，在 `dragover` 里读到的是空字符串，只能通过 `event.dataTransfer.types` 看看有哪些类型的数据。
-
-### 拖拽上传文件
+**拖拽上传文件：**
 
 ```js
-const zone = document.querySelector(".drop-zone")
-
 zone.addEventListener("dragover", (event) => {
-  event.preventDefault() // 不调用的话，drop 事件不会触发
+  event.preventDefault()
   event.dataTransfer.dropEffect = "copy"
   zone.classList.add("active")
 })
 
 zone.addEventListener("dragleave", (event) => {
-  // 移到子元素上也会触发 dragleave，判断一下是不是真的离开了
-  if (!zone.contains(event.relatedTarget)) zone.classList.remove("active")
+  if (!zone.contains(event.relatedTarget)) zone.classList.remove("active") // 移到子元素上也会触发
 })
 
 zone.addEventListener("drop", (event) => {
   event.preventDefault()
   zone.classList.remove("active")
-  const files = [...event.dataTransfer.files]
-  files.forEach((file) => uploadFile(file))
+  ;[...event.dataTransfer.files].forEach((file) => uploadFile(file))
 })
 
-// 文件拖到上传区域外面松手，浏览器会直接打开这个文件，顺手阻止掉
+// 拖到区域外松手，浏览器会直接打开文件，顺手阻止
 window.addEventListener("dragover", (event) => event.preventDefault())
 window.addEventListener("drop", (event) => event.preventDefault())
 ```
 
-### 拖动排序
-
-```html
-<ul class="sortable">
-  <li draggable="true">JavaScript</li>
-  <li draggable="true">TypeScript</li>
-  <li draggable="true">React</li>
-</ul>
-```
+**拖动排序**（事件委托）：
 
 ```js
 const list = document.querySelector(".sortable")
@@ -171,7 +123,6 @@ let dragging = null
 list.addEventListener("dragstart", (event) => {
   dragging = event.target.closest("li")
   dragging.classList.add("dragging")
-  event.dataTransfer.effectAllowed = "move"
 })
 
 list.addEventListener("dragover", (event) => {
@@ -179,8 +130,7 @@ list.addEventListener("dragover", (event) => {
   const over = event.target.closest("li")
   if (!over || over === dragging) return
   const { top, height } = over.getBoundingClientRect()
-  const after = event.clientY > top + height / 2 // 鼠标在下半部分就放到它后面
-  if (after) over.after(dragging)
+  if (event.clientY > top + height / 2) over.after(dragging) // 在下半部分就放到后面
   else over.before(dragging)
 })
 
@@ -191,23 +141,13 @@ list.addEventListener("dragend", () => {
 })
 ```
 
-这里用到了事件委托，见 [事件](/docs/javascript/events)。
+## 指针事件拖动
 
-### 自定义拖动时的预览图
-
-```js
-item.addEventListener("dragstart", (event) => {
-  event.dataTransfer.setDragImage(previewElement, 20, 20)
-})
-```
-
-## 用指针事件实现拖动
-
-原生拖放在手机上支持得不完整，拖动时的样式也很难控制。拖动弹窗、滑块、画布上的元素，更常用指针事件自己实现：
+**原生拖放在手机上支持不完整、样式难控制。** 拖弹窗、滑块、画布元素用指针事件：
 
 ```js
 box.addEventListener("pointerdown", (down) => {
-  box.setPointerCapture(down.pointerId) // 指针移出元素也能继续收到事件
+  box.setPointerCapture(down.pointerId) // 移出元素也不脱手
   const offsetX = down.clientX - box.offsetLeft
   const offsetY = down.clientY - box.offsetTop
 
@@ -231,31 +171,32 @@ box.addEventListener("pointerdown", (down) => {
 ```css
 .box {
   position: absolute;
-  touch-action: none; /* 告诉浏览器不要把手指拖动当成页面滚动 */
+  touch-action: none; /* 手指拖动不当成滚动 */
   user-select: none;
 }
 ```
 
-- 指针事件同时支持鼠标、触摸和触控笔
-- `setPointerCapture` 让快速拖动、指针移到元素外面时也不会“脱手”
-- 拖动很频繁时，改用 `transform: translate(...)` 并放进 `requestAnimationFrame`，性能更好，见 [requestAnimationFrame 和空闲调度](/docs/javascript/raf-and-idle)
+拖动频繁时改用 `transform: translate(...)` 并放进 `requestAnimationFrame`。复杂排序（列表间拖、自动滚动、键盘操作）用 dnd-kit、SortableJS。
 
-复杂的拖拽排序（列表之间拖动、自动滚动、键盘操作）建议直接用 dnd-kit、SortableJS 这类库。
+## 常见误区
 
-## 常见问题
+1. **页面加载时自动写剪贴板**：会被拒绝，必须在用户操作里
+2. **`dragover` 不 `preventDefault`**：`drop` 不会触发
+3. **在 `dragover` 里读 `getData`**：读到空字符串，只有 `drop` 里能读，`dragover` 里只能看 `dataTransfer.types`
+4. **iframe 里复制不生效**：父页面要给 iframe 加 `allow="clipboard-write"`
+5. **只能用鼠标拖的排序**：键盘和读屏用户没法操作，至少提供上移、下移按钮
+6. **还在用 `document.execCommand("copy")`**：已废弃，只作为很老浏览器的降级
 
-### 拖拽要考虑键盘用户
+## 速查
 
-只能用鼠标拖动的排序，键盘和读屏软件用户没法操作。至少提供“上移”“下移”按钮作为替代。
-
-### 复制在 iframe 里不生效
-
-在 iframe 里使用剪贴板，需要父页面给 iframe 加上权限：`allow="clipboard-write"`。
-
-## 小结
-
-- 写入剪贴板用 `navigator.clipboard.writeText`，要求 HTTPS 和用户操作；图片用 `ClipboardItem`
-- `copy` 事件修改复制的内容，`paste` 事件里能拿到粘贴的文本和图片文件
-- 原生拖放的 `dragover` 必须 `preventDefault`，`getData` 只在 `drop` 里能读
-- 拖拽上传用 `dataTransfer.files`，记得阻止拖到区域外时浏览器打开文件
-- 自由拖动用指针事件加 `setPointerCapture`，配合 `touch-action: none`
+| 想做什么 | 写法 |
+| --- | --- |
+| 复制文本 | `navigator.clipboard.writeText` |
+| 复制图片 | `clipboard.write([new ClipboardItem(...)])` |
+| 改复制内容 | `copy` 事件 + `clipboardData.setData` |
+| 粘贴图片 | `paste` 事件 + `clipboardData.files` |
+| 只粘纯文本 | `getData("text/plain")` + `setRangeText` |
+| 允许放下 | `dragover` 里 `preventDefault` |
+| 拖拽上传 | `drop` 里 `dataTransfer.files` |
+| 自定义拖动预览 | `dataTransfer.setDragImage` |
+| 自由拖动 | 指针事件 + `setPointerCapture` + `touch-action: none` |

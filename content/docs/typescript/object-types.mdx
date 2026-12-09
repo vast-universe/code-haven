@@ -1,0 +1,118 @@
+**描述一个对象长什么样，用 `type` 或 `interface`：**
+
+```ts
+type User = {
+  id: number
+  name: string
+  email?: string        // ? 表示可以没有
+  readonly createdAt: Date // 只读，不能重新赋值
+}
+
+const u: User = { id: 1, name: "小明", createdAt: new Date() }
+u.createdAt = new Date() // 报错：Cannot assign to 'createdAt' because it is a read-only property.
+```
+
+少了必填的属性、直接写的对象多了属性，都会报错：
+
+```ts
+type User = { id: number; name: string }
+
+const a: User = { id: 1 } // 报错：Property 'name' is missing in type '{ id: number; }' but required in type 'User'.
+const b: User = { id: 1, name: "小明", age: 18 } // 报错：Object literal may only specify known properties, and 'age' does not exist in type 'User'.
+```
+
+## 键不固定的对象
+
+键是动态的（按 ID 存的缓存、按语言存的文案），用 `Record`：
+
+```ts
+const scores: Record<string, number> = {}
+scores["小明"] = 90
+
+type Lang = "zh" | "en"
+const messages: Record<Lang, string> = {
+  zh: "你好",
+  en: "Hello",
+} // 每种语言都必须写到，少一个编译就通不过
+```
+
+## 只看形状，不看名字
+
+**只要有要求的属性，就能用，叫什么名字无所谓。**多出来的属性也没关系：
+
+```ts
+type Point = { x: number; y: number }
+
+function distance(p: Point) {
+  return Math.hypot(p.x, p.y)
+}
+
+const pos = { x: 3, y: 4, label: "A" }
+distance(pos) // 可以：pos 有 x 和 y
+```
+
+那为什么上面直接写 `{ id, name, age }` 会报错？因为**直接写出来的对象**多了属性，几乎一定是写错了，编译器会额外检查。先赋给变量再传，就不检查了。
+
+## 扩展和组合
+
+```ts
+interface Animal {
+  name: string
+}
+interface Dog extends Animal {
+  breed: string
+}
+
+type Cat = Animal & { indoor: boolean } // type 用 & 组合
+```
+
+## 复用已有的类型
+
+不用重新写一遍，直接从大类型里取：
+
+```ts
+type Order = {
+  id: string
+  user: { id: string; name: string }
+  items: { sku: string; count: number }[]
+}
+
+type OrderUser = Order["user"]          // { id: string; name: string }
+type OrderItem = Order["items"][number] // { sku: string; count: number }
+```
+
+挑选、去掉部分属性用 `Pick`、`Omit`，见 [内置工具类型](/docs/typescript/utility-types)。
+
+## interface 还是 type
+
+| | `interface` | `type` |
+| --- | --- | --- |
+| 描述对象 | 能 | 能 |
+| 联合、元组 | 不能 | 能 |
+| 扩展 | `extends` | `&` |
+| 同名声明 | 自动合并 | 报错 |
+
+**建议：描述对象用 `interface`，其他用 `type`。**团队统一就好，不必纠结。
+
+同名合并能用来扩展全局类型，比如给 `window` 加属性：
+
+```ts
+declare global {
+  interface Window {
+    __APP_VERSION__: string
+  }
+}
+```
+
+## 速查
+
+| 想表达 | 写法 |
+| --- | --- |
+| 可选属性 | `email?: string` |
+| 只读属性 | `readonly id: number` |
+| 键不固定 | `Record<string, number>` |
+| 每个键都要写到 | `Record<"zh" \| "en", string>` |
+| 取某个属性的类型 | `Order["user"]` |
+| 取数组元素的类型 | `Order["items"][number]` |
+| 继承 | `interface B extends A` |
+| 组合 | `type C = A & B` |

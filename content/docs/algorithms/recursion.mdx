@@ -1,183 +1,73 @@
-递归就是函数调用自己。很多问题天然是递归的：树的每个子节点也是一棵树，排序一半数组和排序整个数组是同一个问题。掌握递归，后面的树、回溯、分治、动态规划都会容易很多。
-
-## 递归的两个要素
-
-1. **基线条件**：问题小到可以直接给出答案，不再递归
-2. **递归关系**：把问题拆成规模更小的同类问题，用它们的结果组成答案
+**递归就是函数调用自己。**两个要素：有一个不再递归的**基线条件**，每次调用规模都要**变小**。
 
 ```js
-function factorial(n) {
-  if (n <= 1) return 1 // 基线条件
-  return n * factorial(n - 1) // 递归关系：n! = n × (n-1)!
+function sum(n) {
+  if (n === 0) return 0  // 基线条件
+  return n + sum(n - 1)  // 规模变小
 }
-
-factorial(5) // 120
 ```
 
-没有基线条件，或者每次调用规模没有变小，就会无限递归，直到调用栈溢出。
+## 怎么写：相信函数的定义
 
-## 递归在调用栈上的样子
-
-```text
-factorial(4)
-  └─ 4 * factorial(3)
-          └─ 3 * factorial(2)
-                  └─ 2 * factorial(1)
-                          └─ 返回 1
-                  └─ 返回 2 * 1 = 2
-          └─ 返回 3 * 2 = 6
-  └─ 返回 4 * 6 = 24
-```
-
-每一次调用都会在调用栈上压入一层，有自己的参数和局部变量；到达基线条件后，再一层层返回。所以递归的深度就是调用栈的深度，见 [执行上下文和调用栈](/docs/javascript/execution-context)。
-
-## 怎么写递归：相信函数的定义
-
-写递归时最容易犯的错，是试图在脑子里把每一层都展开。更好的思路是：
-
-1. **先明确函数的定义**：这个函数接收什么、返回什么
-2. **假设它对更小的输入已经能正确工作**
-3. 只考虑当前这一层：怎么用更小问题的结果，得出当前问题的结果
-4. 写好基线条件
-
-以“求二叉树的最大深度”为例：
-
-- 定义：`maxDepth(node)` 返回以 `node` 为根的树的深度
-- 假设 `maxDepth(node.left)` 和 `maxDepth(node.right)` 都已经算对了
-- 当前这一层：深度 = 两边较大的那个 + 1
-- 基线：空节点的深度是 0
+**先说清楚这个函数做什么，然后假设它对更小的输入已经是对的，只处理当前这一层。**
 
 ```js
-function maxDepth(node) {
+// countNodes(node)：返回以 node 为根的树有多少个节点
+function countNodes(node) {
   if (!node) return 0
-  return Math.max(maxDepth(node.left), maxDepth(node.right)) + 1
+  return 1 + countNodes(node.left) + countNodes(node.right) // 相信子树的结果是对的
 }
 ```
 
-不需要去想递归具体是怎么一层层展开的。树的更多例子见 [二叉树和遍历](/docs/algorithms/binary-tree)。
+不要试图在脑子里展开每一层，那样只会越想越乱。
 
-## 递归处理嵌套数据
+## 处理嵌套数据
 
-前端经常遇到嵌套结构：嵌套数组、菜单树、评论回复、文件夹。
+前端经常遇到的树形菜单、评论、文件夹：
 
 ```js
-// 把任意嵌套的数组求和
-function deepSum(value) {
-  if (!Array.isArray(value)) return value
-  return value.reduce((total, item) => total + deepSum(item), 0)
-}
-
-deepSum([1, [2, [3, [4]]], 5]) // 15
-
-// 统计文件夹里一共有多少个文件
-function countFiles(folder) {
-  let count = folder.files?.length ?? 0
-  for (const child of folder.folders ?? []) count += countFiles(child)
-  return count
+function flatten(list) {
+  return list.flatMap((item) => [item, ...flatten(item.children ?? [])])
 }
 ```
-
-更多树形数据的处理见 [前端里的算法](/docs/algorithms/frontend-algorithms)。
 
 ## 重复计算和记忆化
 
-### 斐波那契的问题
-
 ```js
-function fib(n) {
-  if (n < 2) return n
-  return fib(n - 1) + fib(n - 2)
-}
-```
+const fib = (n) => (n < 2 ? n : fib(n - 1) + fib(n - 2)) // O(2ⁿ)，大量重复
 
-画出递归树：
-
-```text
-                fib(5)
-            /            \
-        fib(4)          fib(3)
-       /      \         /     \
-   fib(3)   fib(2)  fib(2)  fib(1)
-   /    \
-fib(2) fib(1)
-```
-
-`fib(3)` 算了两次，`fib(2)` 算了三次。n 每加 1，调用次数大约翻倍，是指数级的复杂度，`fib(50)` 要算很久。
-
-### 加上缓存
-
-```js
 function fibMemo(n, memo = new Map()) {
   if (n < 2) return n
-  if (memo.has(n)) return memo.get(n)
-  const value = fibMemo(n - 1, memo) + fibMemo(n - 2, memo)
-  memo.set(n, value)
-  return value
+  if (!memo.has(n)) memo.set(n, fibMemo(n - 1, memo) + fibMemo(n - 2, memo))
+  return memo.get(n) // O(n)
 }
-
-fibMemo(50) // 12586269025，瞬间完成
 ```
 
-每个 n 只计算一次，复杂度变成 O(n)。这种“递归加缓存”的写法叫**记忆化搜索**，是动态规划的一种形式，见 [动态规划](/docs/algorithms/dynamic-programming)。
+**子问题有重复时加缓存**，这就是动态规划的一种写法。
 
 ## 分治
 
-把问题分成几个**互相独立**的子问题，分别解决后再合并结果：
+拆成几个**互相独立**的子问题，分别解决再合并。快速幂：
 
 ```js
-// 快速幂：计算 x 的 n 次方，O(log n)
 function power(x, n) {
   if (n === 0) return 1
-  if (n < 0) return 1 / power(x, -n)
   const half = power(x, Math.floor(n / 2))
-  return n % 2 === 0 ? half * half : half * half * x
+  return n % 2 === 0 ? half * half : half * half * x // O(log n)
 }
-
-power(2, 10) // 1024
 ```
 
-直接循环乘 n 次是 O(n)；利用 `x^n = (x^(n/2))²`，每次规模减半，只要 log n 层。归并排序、快速排序也是分治，见 [排序算法](/docs/algorithms/sorting)。分治的复杂度怎么分析、更多的例题，见 [分治](/docs/algorithms/divide-and-conquer)。
+归并排序、快速排序也是分治。
 
-### 汉诺塔
+## 太深会栈溢出
 
-把 n 个盘子从 A 柱移到 C 柱，每次只能移动一个，大盘子不能放在小盘子上：
-
-```js
-function hanoi(n, from = "A", via = "B", to = "C", moves = []) {
-  if (n === 0) return moves
-  hanoi(n - 1, from, to, via, moves) // 先把上面 n-1 个移到中间
-  moves.push(`${from} → ${to}`) // 最大的移到目标
-  hanoi(n - 1, via, from, to, moves) // 再把 n-1 个移到目标
-  return moves
-}
-
-hanoi(3).length // 7，一共要移动 2ⁿ - 1 次
-```
-
-这道题很好地体现了“相信函数的定义”：只要相信 `hanoi(n - 1, ...)` 能把 n-1 个盘子移好，整个问题就只剩三步。
-
-## 递归转成迭代
-
-### 为什么要转
-
-- JS 的调用栈只有一万层左右，链表很长、树很深时递归会直接报 `RangeError`
-- 规范里有尾调用优化，但 V8 没有实现，不能指望它
-
-### 用自己的栈代替调用栈
-
-任何递归都可以改写成“自己维护一个栈”的循环：
+JS 的调用栈大约一万层，超过就报 `Maximum call stack size exceeded`。深度可能很大时，**自己维护一个栈改成循环**：
 
 ```js
-// 递归版：统计树的节点数
-const countRecursive = (node) =>
-  node ? 1 + (node.children ?? []).reduce((sum, child) => sum + countRecursive(child), 0) : 0
-
-// 迭代版：不受调用栈深度的限制
 function countIterative(root) {
-  if (!root) return 0
   let count = 0
-  const stack = [root]
-  while (stack.length > 0) {
+  const stack = root ? [root] : []
+  while (stack.length) {
     const node = stack.pop()
     count++
     for (const child of node.children ?? []) stack.push(child)
@@ -186,39 +76,11 @@ function countIterative(root) {
 }
 ```
 
-二叉树的几种遍历的迭代写法，见 [二叉树和遍历](/docs/algorithms/binary-tree)。
+## 速查
 
-### 能直接写成循环的递归
-
-只在最后一步调用自己、而且不需要用返回值做计算的递归，可以直接改成循环：
-
-```js
-function gcd(a, b) {
-  return b === 0 ? a : gcd(b, a % b)
-}
-
-function gcdLoop(a, b) {
-  while (b !== 0) [a, b] = [b, a % b]
-  return a
-}
-```
-
-## 常见问题
-
-### 递归和循环哪个好
-
-- 处理树、图、嵌套结构，以及回溯、分治这类问题，递归写起来清楚得多
-- 简单的线性问题，循环更直接，也没有栈溢出的风险
-- 深度可能很大时，用迭代
-
-### 递归的复杂度怎么算
-
-调用次数乘以每次的工作量，加上递归深度对应的栈空间，见 [复杂度分析](/docs/algorithms/complexity)。
-
-## 小结
-
-- 递归要有基线条件，并且每次调用规模都要变小
-- 写递归时先定义清楚函数的含义，相信它对更小的输入已经正确，只处理当前这一层
-- 递归的深度就是调用栈的深度；子问题有重复时，用记忆化缓存结果
-- 分治：拆成独立的子问题，分别解决再合并，快速幂、归并排序都是分治
-- 深度很大时，用自己维护的栈改写成迭代
+| 问题 | 答案 |
+| --- | --- |
+| 递归必须有什么 | 基线条件 + 规模变小 |
+| 递归太慢 | 有重复子问题，加缓存 |
+| 栈溢出 | 改成循环 + 自己的栈 |
+| 空间复杂度 | 至少是递归的深度 |

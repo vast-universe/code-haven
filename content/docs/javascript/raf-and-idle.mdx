@@ -1,81 +1,69 @@
-`setTimeout` 不知道浏览器什么时候渲染，用它做动画容易卡顿、掉帧。浏览器专门提供了两个按渲染节奏调度任务的 API：`requestAnimationFrame` 在下一次绘制之前执行，`requestIdleCallback` 在浏览器空闲时执行。
+**动画用 `requestAnimationFrame`（每次绘制前执行），低优先级的后台工作用 `requestIdleCallback`（空闲时执行），长任务拆成小块让出主线程。**
+
+```js
+function frame(time) {
+  box.style.transform = `translateX(${(time / 10) % 300}px)`
+  requestAnimationFrame(frame) // 回调只执行一次，要继续就再调
+}
+requestAnimationFrame(frame)
+```
 
 ## 一帧里的位置
 
-一帧的工作顺序大致是（详见 [浏览器渲染原理](/docs/javascript/browser-rendering)）：
-
 ```text
-处理输入事件、定时器等任务
-  ↓
-requestAnimationFrame 回调
-  ↓
-样式计算 → 布局 → 绘制 → 合成
-  ↓
-还有剩余时间：requestIdleCallback 回调
+处理输入、定时器等任务
+  → requestAnimationFrame 回调
+  → 样式 → 布局 → 绘制 → 合成
+  → 有剩余时间：requestIdleCallback
 ```
 
 ## requestAnimationFrame
 
-### 调用和取消
-
 ```js
 const id = requestAnimationFrame((timestamp) => {
-  // timestamp 是这一帧开始的时间，和 performance.now() 同一个时间基准
+  // timestamp 是这一帧开始的时间，和 performance.now() 同一基准
 })
-
 cancelAnimationFrame(id)
 ```
 
-回调只执行一次。做动画时要在回调里再次调用 `requestAnimationFrame`，形成循环。
-
-### 和 setInterval 的区别
+**和 `setInterval` 的区别：**
 
 | 对比项 | `setInterval(fn, 16)` | `requestAnimationFrame` |
 | --- | --- | --- |
-| 执行时机 | 时间到了就放进任务队列，和渲染没关系 | 每次绘制之前，和屏幕刷新同步 |
-| 频率 | 固定，不管屏幕是 60Hz 还是 120Hz | 跟随屏幕刷新率 |
-| 后台标签页 | 被限制，但还在执行 | 暂停执行，省电 |
-| 掉帧 | 可能一帧里执行两次，或者一次都没有 | 每帧最多一次 |
+| 时机 | 时间到就入队，和渲染无关 | 每次绘制前 |
+| 频率 | 固定 | 跟随屏幕刷新率 |
+| 后台标签页 | 被限制但还执行 | 暂停，省电 |
+| 掉帧 | 可能一帧两次或零次 | 每帧最多一次 |
 
-### 按时间计算动画进度
-
-屏幕刷新率不一样（60Hz、120Hz），每秒执行的次数也不一样。所以动画进度要按**经过的时间**算，而不是按执行了几次算：
+**动画进度按经过的时间算，不按执行次数算**，因为 60Hz 和 120Hz 屏每秒次数不同：
 
 ```js filename="utils/animate.js"
 export function animate({ duration, onUpdate, easing = (t) => t }) {
   return new Promise((resolve) => {
     let start = null
-
     function frame(time) {
       start ??= time
-      const progress = Math.min((time - start) / duration, 1) // 0 到 1
+      const progress = Math.min((time - start) / duration, 1)
       onUpdate(easing(progress))
       if (progress < 1) requestAnimationFrame(frame)
       else resolve()
     }
-
     requestAnimationFrame(frame)
   })
 }
 
 const easeOutCubic = (t) => 1 - (1 - t) ** 3
-```
 
-```js
 await animate({
   duration: 400,
   easing: easeOutCubic,
-  onUpdate: (p) => {
-    box.style.transform = `translateX(${p * 300}px)`
-  },
+  onUpdate: (p) => (box.style.transform = `translateX(${p * 300}px)`),
 })
 ```
 
-动画只修改 `transform` 和 `opacity`，浏览器只需要合成，不用重新布局。简单的过渡动画优先用 CSS 的 `transition`、`animation` 或 Web Animations API（`element.animate()`），它们可以在合成线程上运行，主线程忙的时候也不卡。
+只改 `transform` 和 `opacity`。简单过渡优先用 CSS 的 `transition`、`animation` 或 `element.animate()`，它们能在合成线程跑，主线程忙也不卡。
 
-### 合并高频事件
-
-`scroll`、`pointermove` 一帧里可能触发很多次，每次都去改页面是浪费。用 `requestAnimationFrame` 把一帧里的多次处理合并成一次：
+**合并高频事件**：`scroll`、`pointermove` 一帧可能触发很多次，用 rAF 合并成一次：
 
 ```js
 let ticking = false
@@ -94,42 +82,21 @@ window.addEventListener(
 )
 ```
 
-这比固定时间间隔的 [节流](/docs/javascript/functions-and-closures) 更适合和视觉相关的更新。
-
-### 等下一帧再执行
-
-刚插入一个元素就加上触发过渡动画的 class，过渡往往不生效：浏览器还没把初始样式画出来，两次样式修改被合并成了一次。要等初始状态渲染完再改：
-
-```js
-panel.classList.add("panel") // 初始状态：opacity 为 0
-document.body.append(panel)
-
-requestAnimationFrame(() => {
-  requestAnimationFrame(() => {
-    panel.classList.add("panel-visible") // 下一帧再改成 opacity 为 1
-  })
-})
-```
-
-第一个回调在这一帧绘制之前执行，第二个回调在下一帧，这时初始样式已经绘制过了。这种写法叫“双 rAF”。
+和视觉相关的更新，这比固定间隔的节流更合适。
 
 ## requestIdleCallback
-
-### 回调和截止时间
-
-浏览器在一帧的工作做完、还有空闲时间时，才调用回调：
 
 ```js
 requestIdleCallback(
   (deadline) => {
     deadline.timeRemaining() // 这次空闲还剩多少毫秒，最多 50
-    deadline.didTimeout // 是否是因为超时才被调用的
+    deadline.didTimeout      // 是否因为超时才被调用
   },
-  { timeout: 2000 }, // 最多等 2 秒，超时了即使不空闲也会执行
+  { timeout: 2000 }, // 最多等 2 秒
 )
 ```
 
-### 分批执行低优先级任务
+**分批执行低优先级任务**（统计上报、预加载、预计算、清缓存）：
 
 ```js
 function runWhenIdle(tasks) {
@@ -141,39 +108,11 @@ function runWhenIdle(tasks) {
   }
   requestIdleCallback(work, { timeout: 2000 })
 }
-
-runWhenIdle([
-  () => sendAnalytics(),
-  () => prefetchNextPage(),
-  () => warmUpCache(),
-])
-```
-
-适合放进去的：上报统计、预加载、预计算、清理缓存等用户感知不到的工作。
-
-### 注意事项
-
-- 不要在里面修改页面，改动要等到下一帧才会渲染；需要改页面就在回调里再调用 `requestAnimationFrame`
-- 浏览器一直很忙时，回调可能很久都不执行，重要的任务要设置 `timeout`
-- 部分浏览器（主要是 Safari）支持得比较晚，使用前先检测，没有就退回 `setTimeout`：
-
-```js
-const requestIdle =
-  window.requestIdleCallback ??
-  ((callback) => {
-    const start = Date.now()
-    return setTimeout(() => {
-      callback({
-        didTimeout: false,
-        timeRemaining: () => Math.max(0, 50 - (Date.now() - start)),
-      })
-    }, 1)
-  })
 ```
 
 ## 拆分长任务
 
-执行超过 50 毫秒的任务叫长任务，它会让页面在这段时间里没法响应点击和输入。处理大量数据时，把工作拆成小块，每做一段就把主线程让出去：
+**超过 50 毫秒的任务叫长任务**，这段时间点击和输入都没反应。拆成小块，每做一段就让出主线程：
 
 ```js filename="utils/yield.js"
 export function yieldToMain() {
@@ -186,39 +125,61 @@ export async function processInChunks(items, handle) {
   for (const item of items) {
     handle(item)
     if (performance.now() - lastYield > 50) {
-      await yieldToMain() // 让浏览器有机会处理用户输入、渲染页面
+      await yieldToMain()
       lastYield = performance.now()
     }
   }
 }
 ```
 
-`scheduler.yield()` 是比较新的 API，目前主要是 Chromium 内核的浏览器支持。它的好处是让出之后，后续的工作会排在其他普通任务之前，不会被插队太久。计算量特别大的任务，直接放进 [Web Worker](/docs/javascript/web-worker)。
+`scheduler.yield()` 目前主要 Chromium 支持，好处是让出后后续工作排在其他普通任务前面。计算量特别大的直接放 Web Worker。
 
-## 几种调度方式对比
+## 几种调度方式
 
 | 方式 | 什么时候执行 | 适合 |
 | --- | --- | --- |
-| `queueMicrotask`、`Promise.then` | 当前任务结束后立刻执行，在渲染之前 | 需要尽快执行的后续逻辑 |
-| `setTimeout(fn, 0)` | 下一个任务，可能在渲染前也可能在渲染后 | 让出主线程 |
-| `requestAnimationFrame` | 下一次绘制之前 | 动画、和视觉相关的更新 |
-| `requestIdleCallback` | 浏览器空闲时 | 低优先级的后台工作 |
+| `queueMicrotask` / `then` | 当前任务结束后立刻，渲染前 | 尽快执行的后续逻辑 |
+| `setTimeout(fn, 0)` | 下一个任务 | 让出主线程 |
+| `requestAnimationFrame` | 下次绘制前 | 动画、视觉更新 |
+| `requestIdleCallback` | 空闲时 | 低优先级后台工作 |
 | Web Worker | 另一个线程 | 大量计算 |
 
-## 常见问题
+## 常见误区
 
-### 动画在后台标签页停了
+1. **刚插入元素就加过渡 class，动画不生效**：两次样式修改被合并了。用“双 rAF”等初始样式画出来
 
-`requestAnimationFrame` 在页面不可见时会暂停，这是故意的。切回来时，第一帧的 `timestamp` 和上一帧可能相差很多，按时间计算进度的动画会直接跳到结束，这通常是期望的结果。
+   ```js
+   document.body.append(panel) // 初始 opacity 为 0
+   requestAnimationFrame(() => {
+     requestAnimationFrame(() => panel.classList.add("panel-visible"))
+   })
+   ```
 
-### React 是怎么调度的
+2. **在 idle 回调里改页面**：要等下一帧才渲染，需要改就在里面再调 rAF
+3. **重要任务放 idle 不设 `timeout`**：浏览器一直忙就一直不执行
+4. **直接用 `requestIdleCallback` 不检测**：Safari 支持得晚，要降级
 
-React 的调度器为了能在一帧里多次让出主线程，主要用 `MessageChannel` 来安排任务，而不是 `requestIdleCallback`：后者的调用时机不稳定，部分浏览器也不支持。
+   ```js
+   const requestIdle =
+     window.requestIdleCallback ??
+     ((callback) => {
+       const start = Date.now()
+       return setTimeout(() => {
+         callback({ didTimeout: false, timeRemaining: () => Math.max(0, 50 - (Date.now() - start)) })
+       }, 1)
+     })
+   ```
 
-## 小结
+5. **以为后台标签页的动画会继续跑**：rAF 会暂停，切回来第一帧时间差很大，按时间算的动画会直接跳到结束
 
-- `requestAnimationFrame` 在每次绘制前执行，频率跟随屏幕刷新率，后台暂停
-- 动画进度按经过的时间计算，只改 `transform` 和 `opacity`
-- 用 rAF 合并 `scroll` 这类高频事件；双 rAF 用来等初始样式绘制完
-- `requestIdleCallback` 在空闲时执行低优先级任务，要设置 `timeout`、做好降级
-- 长任务拆成小块，用 `scheduler.yield` 或 `setTimeout` 让出主线程
+## 速查
+
+| 想做什么 | 写法 |
+| --- | --- |
+| 动画循环 | 回调里再调 `requestAnimationFrame` |
+| 动画进度 | `(time - start) / duration` |
+| 合并 scroll 处理 | rAF + `ticking` 标记 |
+| 等初始样式画出来 | 双 rAF |
+| 低优先级任务 | `requestIdleCallback` + `timeout` |
+| 拆长任务 | `scheduler.yield()` / `setTimeout(0)` |
+| 大量计算 | Web Worker |

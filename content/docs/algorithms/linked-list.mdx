@@ -1,265 +1,75 @@
-链表由一个个节点串起来，每个节点存一个值和指向下一个节点的指针。它和数组正好互补：数组随机访问快、插入删除慢；链表插入删除快、随机访问慢。链表题的套路很固定：虚拟头节点、快慢指针、反转。
-
-## 节点和链表
+**链表的节点通过指针串起来：插入删除 O(1)，按位置访问 O(n)，和数组正好互补。**
 
 ```js
 class ListNode {
-  constructor(value, next = null) {
-    this.value = value
+  constructor(val, next = null) {
+    this.val = val
     this.next = next
   }
 }
-
-// 测试时方便地创建和查看链表
-const fromArray = (values) => values.reduceRight((next, value) => new ListNode(value, next), null)
-
-function toArray(head) {
-  const result = []
-  for (let node = head; node; node = node.next) result.push(node.value)
-  return result
-}
-
-const head = fromArray([1, 2, 3]) // 1 → 2 → 3 → null
 ```
 
-## 实现一个链表
-
-```js filename="linked-list.js"
-export class LinkedList {
-  head = null
-  tail = null // 保存尾节点，在末尾添加就是 O(1)
-  size = 0
-
-  prepend(value) {
-    this.head = new ListNode(value, this.head)
-    if (!this.tail) this.tail = this.head
-    this.size++
-  }
-
-  append(value) {
-    const node = new ListNode(value)
-    if (this.tail) this.tail.next = node
-    else this.head = node
-    this.tail = node
-    this.size++
-  }
-
-  insertAt(index, value) {
-    if (index <= 0) return this.prepend(value)
-    if (index >= this.size) return this.append(value)
-    let prev = this.head
-    for (let i = 0; i < index - 1; i++) prev = prev.next // 走到要插入位置的前一个
-    prev.next = new ListNode(value, prev.next)
-    this.size++
-  }
-
-  remove(value) {
-    const dummy = new ListNode(null, this.head)
-    let prev = dummy
-    while (prev.next) {
-      if (prev.next.value === value) {
-        if (prev.next === this.tail) this.tail = prev === dummy ? null : prev
-        prev.next = prev.next.next
-        this.size--
-        break
-      }
-      prev = prev.next
-    }
-    this.head = dummy.next
-  }
-
-  *[Symbol.iterator]() {
-    for (let node = this.head; node; node = node.next) yield node.value
-  }
-}
-```
-
-```js
-const list = new LinkedList()
-list.append(1)
-list.append(3)
-list.insertAt(1, 2)
-;[...list] // [1, 2, 3]
-```
-
-实现了 `Symbol.iterator`，就能用展开和 `for...of`，见 [迭代器和生成器](/docs/javascript/iterators-and-generators)。
-
-## 和数组的对比
-
-| 操作 | 数组 | 单链表 |
+| | 数组 | 链表 |
 | --- | --- | --- |
-| 按下标访问 | O(1) | O(n)，要从头走过去 |
-| 在头部插入、删除 | O(n) | O(1) |
-| 在已知节点后插入、删除 | O(n) | O(1) |
-| 在末尾添加 | 均摊 O(1) | 有尾指针时 O(1) |
-| 查找某个值 | O(n) | O(n) |
-| 内存 | 连续，缓存友好 | 分散，每个节点额外存一个指针 |
-
-在 JS 里，绝大多数场景直接用数组就好。链表的价值在于：需要频繁在中间增删、或者已经持有某个节点的引用时。
+| 按下标访问 | O(1) | O(n) |
+| 头部插入删除 | O(n) | O(1) |
+| 已知节点后插入 | O(n) | O(1) |
 
 ## 虚拟头节点
 
-删除或插入可能发生在头节点上，每次都要单独处理“是不是头节点”。在前面加一个虚拟节点，所有节点就都有前一个节点了：
+**可能删掉或改变头节点时，先在前面加一个假节点**，所有节点就能统一处理：
 
 ```js
-// 删除链表里所有值等于 target 的节点
-function removeAll(head, target) {
-  const dummy = new ListNode(null, head)
-  let prev = dummy
-  while (prev.next) {
-    if (prev.next.value === target) prev.next = prev.next.next
-    else prev = prev.next
+function removeAll(head, val) {
+  const dummy = new ListNode(0, head)
+  let cur = dummy
+  while (cur.next) {
+    if (cur.next.val === val) cur.next = cur.next.next
+    else cur = cur.next
   }
-  return dummy.next // 新的头节点
+  return dummy.next
 }
 ```
 
-只要题目可能改变头节点，就先加一个虚拟头节点。
-
 ## 反转链表
 
-最高频的链表题。
-
-### 迭代
-
-用三个指针，逐个把 `next` 指向前一个节点：
+三个指针，每次把当前节点的 `next` 指向前一个：
 
 ```js
 function reverse(head) {
   let prev = null
-  let current = head
-  while (current) {
-    const next = current.next // 先记住下一个，否则改完指针就找不到了
-    current.next = prev
-    prev = current
-    current = next
+  let cur = head
+  while (cur) {
+    const next = cur.next
+    cur.next = prev
+    prev = cur
+    cur = next
   }
   return prev
 }
 ```
 
-```text
-null ← 1    2 → 3 → null      prev = 1，current = 2
-null ← 1 ← 2    3 → null      prev = 2，current = 3
-null ← 1 ← 2 ← 3              prev = 3，返回它
-```
-
-### 递归
-
-相信 `reverseRecursive(head.next)` 能把后面的部分反转好，并返回新的头；然后只需要把 `head` 接到反转后部分的末尾：
-
-```js
-function reverseRecursive(head) {
-  if (!head || !head.next) return head
-  const newHead = reverseRecursive(head.next)
-  head.next.next = head // head.next 现在是反转后部分的最后一个节点
-  head.next = null
-  return newHead
-}
-```
-
-链表很长时递归会栈溢出，迭代更稳妥。
-
-### 反转一部分
-
-反转第 left 到第 right 个节点（从 1 开始数）：
-
-```js
-function reverseBetween(head, left, right) {
-  const dummy = new ListNode(null, head)
-  let before = dummy
-  for (let i = 1; i < left; i++) before = before.next // 走到要反转部分的前一个
-
-  const start = before.next
-  let prev = null
-  let current = start
-  for (let i = left; i <= right; i++) {
-    const next = current.next
-    current.next = prev
-    prev = current
-    current = next
-  }
-  before.next = prev // 接上反转后的头
-  start.next = current // 原来的第一个变成了最后一个，接上后面的部分
-  return dummy.next
-}
-```
-
 ## 快慢指针
 
-两个指针从头出发，慢的每次走一步，快的每次走两步。
+快指针一次走两步，慢指针一次走一步：
 
-### 找中间节点
-
-```js
-function middle(head) {
-  let slow = head
-  let fast = head
-  while (fast && fast.next) {
-    slow = slow.next
-    fast = fast.next.next
-  }
-  return slow // 偶数个节点时返回中间偏后的那个
-}
-```
-
-### 判断有没有环
+| 用途 | 做法 |
+| --- | --- |
+| 找中点 | 快指针到头时，慢指针在中间 |
+| 判断有没有环 | 有环的话两者一定会相遇 |
+| 找环的入口 | 相遇后一个回到头，两个都一次一步，再相遇就是入口 |
+| 倒数第 n 个 | 快指针先走 n 步，再一起走 |
 
 ```js
 function hasCycle(head) {
   let slow = head
   let fast = head
-  while (fast && fast.next) {
+  while (fast?.next) {
     slow = slow.next
     fast = fast.next.next
-    if (slow === fast) return true // 快的追上了慢的
+    if (slow === fast) return true
   }
   return false
-}
-```
-
-有环时，快指针进入环后一定会追上慢指针：每走一步两者的距离缩小 1。也可以用一个 `Set` 记录走过的节点，但要 O(n) 的空间。
-
-### 找到环的入口
-
-```js
-function detectCycle(head) {
-  let slow = head
-  let fast = head
-  while (fast && fast.next) {
-    slow = slow.next
-    fast = fast.next.next
-    if (slow === fast) {
-      let p = head
-      while (p !== slow) {
-        p = p.next
-        slow = slow.next
-      }
-      return p // 相遇的地方就是入口
-    }
-  }
-  return null
-}
-```
-
-为什么：设头到入口的距离是 a，入口到相遇点是 b，相遇点再走到入口是 c。相遇时慢指针走了 a + b，快指针走了 a + b + k(b + c)，快指针的路程是慢指针的两倍，所以 a = (k - 1)(b + c) + c。也就是说，从头出发走 a 步，和从相遇点出发走 a 步，会在入口相遇。
-
-### 删除倒数第 n 个节点
-
-让快指针先走 n + 1 步，然后两个一起走。快指针到末尾时，慢指针正好在要删除的节点前面：
-
-```js
-function removeNthFromEnd(head, n) {
-  const dummy = new ListNode(null, head)
-  let fast = dummy
-  let slow = dummy
-  for (let i = 0; i <= n; i++) fast = fast.next
-  while (fast) {
-    fast = fast.next
-    slow = slow.next
-  }
-  slow.next = slow.next.next
-  return dummy.next
 }
 ```
 
@@ -267,67 +77,32 @@ function removeNthFromEnd(head, n) {
 
 ```js
 function mergeTwo(a, b) {
-  const dummy = new ListNode(null)
+  const dummy = new ListNode(0)
   let tail = dummy
   while (a && b) {
-    if (a.value <= b.value) {
-      tail.next = a
-      a = a.next
-    } else {
-      tail.next = b
-      b = b.next
-    }
+    if (a.val <= b.val) [tail.next, a] = [a, a.next]
+    else [tail.next, b] = [b, b.next]
     tail = tail.next
   }
-  tail.next = a ?? b // 剩下的直接接上
+  tail.next = a ?? b
   return dummy.next
 }
 ```
 
-在此基础上可以做链表的归并排序：用快慢指针找中点分成两半，分别排序再合并。合并 k 个有序链表用堆，见 [堆和优先队列](/docs/algorithms/heap)。
-
 ## 双向链表
 
-每个节点同时有 `prev` 和 `next`：
-
-```js
-class DoublyNode {
-  constructor(value) {
-    this.value = value
-    this.prev = null
-    this.next = null
-  }
-}
-
-// 已知节点，O(1) 把它从链表里摘下来
-function unlink(node) {
-  node.prev.next = node.next
-  node.next.prev = node.prev
-}
-```
-
-单链表删除一个节点要先找到它前面的节点；双向链表持有节点本身就能 O(1) 删除。LRU 缓存的经典实现就是“哈希表 + 双向链表”：哈希表 O(1) 找到节点，双向链表 O(1) 把它移到头部或者删掉末尾。JS 的 `Map` 本身就保持插入顺序，所以也可以只用一个 `Map` 实现，见 [手写常用工具函数](/docs/javascript/handwritten-utils)。 按访问次数淘汰的 LFU 缓存见 [LFU、布隆过滤器和跳表](/docs/algorithms/lfu-bloom-skiplist)。
+每个节点有 `prev` 和 `next`，**拿到节点就能 O(1) 删除**。LRU 缓存就是“哈希表 + 双向链表”。JS 的 `Map` 保持插入顺序，也能直接实现 LRU。
 
 ## 前端里的链表
 
-- **React Fiber**：每个 Fiber 节点用 `child`、`sibling`、`return` 三个指针连接，把组件树变成一种可以随时暂停、继续遍历的链表结构
-- **React Hooks**：一个组件里的多个 Hook，按调用顺序以链表的形式挂在 Fiber 上。这就是 Hooks 不能写在条件语句里的原因：顺序一变，链表就对不上了
-- **原型链**：每个对象通过原型指针连到下一个对象，查找属性就是沿着链表往下走，见 [原型和 class](/docs/javascript/prototype-and-class)
+React 的 Fiber 树用 `child`、`sibling`、`return` 指针串起来；一个组件的多个 Hook 也是一条链表，所以 Hook 不能写在条件里。
 
-## 常见问题
+## 速查
 
-### 链表题总是出错怎么办
-
-- 先在纸上画出节点和指针，每一步改了哪个指针都画出来
-- 修改 `next` 之前，先把后面还要用到的节点保存下来
-- 可能改变头节点就用虚拟头节点
-- 检查空链表、只有一个节点、操作头尾这几种边界情况
-
-## 小结
-
-- 链表插入删除 O(1)、随机访问 O(n)，和数组互补
-- 可能改变头节点时，用虚拟头节点统一处理
-- 反转链表：迭代用三个指针，递归相信子问题已经反转好
-- 快慢指针：找中点、判断环、找环入口、找倒数第 n 个
-- 双向链表可以 O(1) 删除已知节点，是 LRU 缓存的基础
-- React 的 Fiber 和 Hooks 都用到了链表
+| 题型 | 技巧 |
+| --- | --- |
+| 可能改头节点 | 虚拟头节点 |
+| 反转 | 三指针 |
+| 中点、环、倒数第 n 个 | 快慢指针 |
+| 合并有序链表 | 虚拟头 + 双指针 |
+| 链表题总出错 | 画图，注意先保存 `next` |

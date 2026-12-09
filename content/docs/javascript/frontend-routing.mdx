@@ -1,31 +1,27 @@
-[BOM：window、location 和 history](/docs/javascript/bom) 讲了前端路由的基本原理：用 `pushState` 改地址、监听 `popstate`、拦截链接的点击。这一篇在它的基础上，把一个真正可用的路由器要处理的问题都过一遍：路径参数怎么匹配、守卫和重定向、懒加载、快速切换时的竞态、滚动位置、焦点和标题，以及服务器要怎么配合。React Router、Vue Router、Next.js 的路由做的就是这些事。
-
-## 路由器要做的事
+**前端路由 = 拦截站内链接 + `pushState` 改地址 + 监听 `popstate`。真正可用的路由器还要处理参数匹配、守卫、懒加载、竞态、滚动、焦点，以及让服务器把所有路径都返回入口页面。**
 
 | 问题 | 例子 |
 | --- | --- |
-| 匹配 | `/users/42` 对应用户详情页，`42` 是参数 |
-| 导航 | 点击链接、调用 `navigate()`、浏览器的前进后退 |
-| 守卫 | 没登录就跳到登录页；表单没保存时确认是否离开 |
-| 加载 | 按需加载页面的代码；加载页面需要的数据 |
-| 竞态 | 快速连续点了两个链接，旧页面的数据晚回来，不能覆盖新页面 |
-| 体验 | 恢复滚动位置、更新标题、移动焦点 |
-| 部署 | 刷新任何一个地址，服务器都要返回入口页面 |
+| 匹配 | `/users/42` 对应详情页，`42` 是参数 |
+| 导航 | 点链接、调 `navigate()`、前进后退 |
+| 守卫 | 没登录跳登录页；没保存确认离开 |
+| 加载 | 按需加载页面代码和数据 |
+| 竞态 | 快速点两个链接，旧数据晚回来不能覆盖新页面 |
+| 体验 | 恢复滚动、更新标题、移动焦点 |
+| 部署 | 刷新任何地址，服务器都要返回入口页面 |
 
 ## 匹配路径
 
-### 动态参数
-
-把 `/users/:id` 这样的写法转成正则表达式，冒号开头的部分是参数，加 `?` 表示可以省略：
+**把 `/users/:id` 转成正则**，冒号开头是参数，加 `?` 可省略：
 
 ```js filename="router/match.js"
 export function compile(pattern) {
   const keys = []
   const source = pattern.replace(/\/:(\w+)(\?)?/g, (_, key, optional) => {
     keys.push(key)
-    return optional ? "(?:/([^/]+))?" : "/([^/]+)" // 一个参数匹配一段，不能跨过斜杠
+    return optional ? "(?:/([^/]+))?" : "/([^/]+)" // 一个参数只匹配一段
   })
-  const regex = new RegExp(`^${source}/?$`) // 末尾的斜杠可有可无
+  const regex = new RegExp(`^${source}/?$`)
 
   return (pathname) => {
     const match = regex.exec(pathname)
@@ -40,29 +36,17 @@ export function compile(pattern) {
 ```
 
 ```js
-compile("/users/:id")("/users/42")               // { id: "42" }
-compile("/users/:id")("/users/42/edit")          // null：多了一段，不匹配
-compile("/posts/:year/:slug?")("/posts/2026")    // { year: "2026" }
-compile("/docs/:tech")("/docs/%E7%BD%91%E7%BB%9C") // { tech: "网络" }：地址里的中文是编码过的
+compile("/users/:id")("/users/42")                 // { id: "42" }
+compile("/users/:id")("/users/42/edit")            // null
+compile("/posts/:year/:slug?")("/posts/2026")      // { year: "2026" }
+compile("/docs/:tech")("/docs/%E7%BD%91%E7%BB%9C") // { tech: "网络" }
 ```
 
-参数要用 `decodeURIComponent` 解码，地址的编码规则见 [HTTP 报文、方法和状态码](/docs/network/http-messages)。查询参数和 `#` 后面的部分不参与路径匹配，用 `URLSearchParams` 单独读取。
+参数要 `decodeURIComponent`；查询参数和 `#` 不参与匹配，用 `URLSearchParams` 单独读。较新的浏览器有内置的 `URLPattern`。
 
-正则的写法见 [正则表达式](/docs/javascript/regex)。较新的浏览器还内置了 `URLPattern`，`new URLPattern({ pathname: "/users/:id" }).exec(url)` 能做同样的事，使用前要检查兼容性。
+**优先级**：静态段（`/users/new`）> 动态参数（`/users/:id`）> 通配（`/users/*`、404）。自己写至少要按这个顺序排。
 
-### 匹配的优先级
-
-`/users/new` 和 `/users/:id` 都能匹配 `/users/new`。路由按书写顺序匹配时，结果取决于谁写在前面，很容易出错。成熟的路由库会给路由打分，与顺序无关：
-
-1. 静态的段优先：`/users/new` 比 `/users/:id` 更具体
-2. 其次是动态参数：`/users/:id`
-3. 最后是通配：`/users/*`、整个应用兜底的 404 页面
-
-自己写的时候，至少要把静态路由放在动态路由前面、把通配放在最后。
-
-## 一个更完整的路由器
-
-在 BOM 那一篇的迷你路由的基础上，加上参数、守卫、懒加载和竞态处理：
+## 一个完整的路由器
 
 ```js filename="router/index.js"
 import { compile } from "./match.js"
@@ -74,17 +58,17 @@ const routes = [
   { path: "/old-profile", redirect: "/users/me" },
 ].map((route) => ({ ...route, match: compile(route.path) }))
 
-let controller = null // 当前这次导航的“取消开关”
+let controller = null // 当前导航的取消开关
 
 export async function navigate(to, { replace = false } = {}) {
   const url = new URL(to, location.href)
-  saveScroll() // 离开前记下当前页面的滚动位置
+  saveScroll()
   history[replace ? "replaceState" : "pushState"]({ scrollY: 0 }, "", url)
   await render(url)
 }
 
 async function render(url) {
-  controller?.abort() // 上一次导航还没完成就取消掉
+  controller?.abort() // 上一次还没完成就取消
   controller = new AbortController()
   const { signal } = controller
 
@@ -92,7 +76,7 @@ async function render(url) {
   if (!found) return show(notFound())
   const { route, params } = found
 
-  if (route.redirect) return navigate(route.redirect, { replace: true }) // 重定向用 replace，后退时不会回到旧地址
+  if (route.redirect) return navigate(route.redirect, { replace: true })
   if (route.auth && !isLoggedIn()) {
     const back = encodeURIComponent(url.pathname + url.search)
     return navigate(`/login?redirect=${back}`, { replace: true })
@@ -100,9 +84,9 @@ async function render(url) {
 
   showLoading()
   try {
-    const page = await route.load() // 按需加载页面的代码
-    const data = await page.loader?.({ params, query: url.searchParams, signal }) // 加载数据，可以被取消
-    if (signal.aborted) return // 用户已经去了别的页面，结果作废
+    const page = await route.load()
+    const data = await page.loader?.({ params, query: url.searchParams, signal })
+    if (signal.aborted) return // 用户已经去了别的页面
     show(page.render({ params, data }))
     document.title = page.title?.(data) ?? "我的应用"
     afterNavigate()
@@ -120,11 +104,10 @@ function findRoute(pathname) {
   return null
 }
 
-// 拦截站内链接的点击
 document.addEventListener("click", (event) => {
   const link = event.target.closest("a[href]")
   if (!link || link.target === "_blank" || link.hasAttribute("download")) return
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return // 想在新标签页打开
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
   const url = new URL(link.href)
   if (url.origin !== location.origin) return // 外部链接交给浏览器
   event.preventDefault()
@@ -135,178 +118,136 @@ window.addEventListener("popstate", () => render(new URL(location.href)))
 render(new URL(location.href))
 ```
 
-页面模块各自导出 `loader`、`render` 和 `title`，`show`、`showLoading` 这些负责把内容放到页面上，这里省略了。下面逐个说明几个关键的设计。
+页面模块各自导出 `loader`、`render`、`title`；`show`、`showLoading` 这些省略了。
 
-### 竞态：只认最后一次导航
+**竞态：只认最后一次导航。** 每次导航新建 `AbortController`，开始时 `abort()` 上一个；已经回来来不及取消的，渲染前检查 `signal.aborted`。
 
-用户点了“用户 A”，数据还没回来又点了“用户 B”。如果 A 的数据比 B 的晚到，页面就会显示 A 的内容，地址栏却是 B。解决办法是每次导航都新建一个 `AbortController`：
-
-- 新的导航开始时，`abort()` 上一个，正在进行的请求会被取消
-- 请求已经完成、来不及取消的，在渲染前检查 `signal.aborted`，作废就直接丢掉
-
-和搜索框取消上一次请求是同一个思路，见 [网络请求](/docs/javascript/fetch)。
-
-### 懒加载和预加载
-
-每个页面的代码用 `import()` 动态加载，打包工具会把它拆成单独的文件，首屏只需要下载当前页面的代码，见 [ES Module 的加载过程](/docs/javascript/module-loading)。
-
-代价是点击之后才开始下载，会慢一点。可以**提前加载**：鼠标悬停在链接上、或者链接进入可视区域时，就先调用一次 `route.load()`，模块会被缓存，真正点击时就是现成的。Next.js 的 `Link` 默认就会在链接进入视口时预加载。
+**懒加载和预加载**：每个页面用 `import()` 拆成单独文件。点击后才下载会慢一点，所以鼠标悬停或链接进入视口时先调一次 `route.load()`。Next.js 的 `Link` 默认就会预加载。
 
 ## 守卫
 
-### 登录检查和重定向
+**重定向都用 `replace`**，后退时不应该回到“正在跳转”的中间地址。
 
-上面的代码里，没登录访问需要登录的页面时，跳到 `/login?redirect=原来的地址`，登录成功后再跳回去：
+**登录后跳回原地址，要防开放重定向：**
 
 ```js
 const redirect = new URLSearchParams(location.search).get("redirect")
-// 只允许跳回站内的地址，防止被利用成钓鱼链接的跳板（开放重定向）
 const safe = redirect?.startsWith("/") && !redirect.startsWith("//") ? redirect : "/"
 navigate(safe, { replace: true })
 ```
 
-重定向都用 `replace`：用户点后退时，不应该回到那个“正在跳转”的中间地址。
+**离开前确认：**
 
-**前端的守卫只是体验，不是安全措施。** 用户可以改代码、直接调接口，真正的权限检查必须在服务端，接口没权限就返回 `401` 或 `403`。
-
-### 离开前确认
-
-表单没保存就离开，分两种情况：
-
-- **离开整个网站**（关闭标签页、刷新、输入别的地址）：只能用 `beforeunload` 事件，浏览器会弹出自己的确认框，文字不能自定义
-- **在应用内切换页面**：在 `navigate` 里先问一下当前页面能不能离开；但用户点的是浏览器的**后退按钮**时，`popstate` 触发时地址已经变了，要拦截只能再 `pushState` 回去，非常别扭。这正是下面的 Navigation API 想解决的问题之一
+- 离开整个网站（关标签、刷新）：只能用 `beforeunload`，文字不能改
+- 应用内切换：在 `navigate` 里先问当前页面；但后退按钮触发 `popstate` 时地址已经变了，只能再 `pushState` 回去，很别扭
 
 ```js
 window.addEventListener("beforeunload", (event) => {
-  if (hasUnsavedChanges()) event.preventDefault() // 浏览器显示“确定要离开吗”
+  if (hasUnsavedChanges()) event.preventDefault()
 })
 ```
 
-## 滚动位置
+## 滚动和焦点
 
-浏览器原生的页面跳转会自动处理滚动：新页面从顶部开始，后退时回到原来的位置。单页应用接管了导航，这些就要自己做：
+**单页应用接管了导航，滚动要自己管：**
 
 ```js
-history.scrollRestoration = "manual" // 关掉浏览器自己的恢复，由路由器来管
+history.scrollRestoration = "manual"
 
 function saveScroll() {
-  // 把当前的滚动位置存进当前这条历史记录
   history.replaceState({ ...history.state, scrollY: window.scrollY }, "")
 }
 
 function afterNavigate() {
   const { hash } = location
-  if (hash) {
-    document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView() // 有锚点就滚到锚点
-  } else {
-    window.scrollTo(0, history.state?.scrollY ?? 0) // 后退时有记录就恢复，新页面是 0
-  }
+  if (hash) document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView()
+  else window.scrollTo(0, history.state?.scrollY ?? 0)
 }
 ```
 
-上面的 `saveScroll` 只在调用 `navigate` 时执行。用户点浏览器的后退按钮时，`popstate` 触发时已经换到了另一条记录，来不及保存。更稳妥的做法是在 `scroll` 事件里（加上节流）随时把位置写进当前记录。
+- 要在**内容渲染完之后**恢复，页面还短时滚不到
+- `saveScroll` 只在 `navigate` 时执行，点后退按钮时来不及保存。更稳的是在 `scroll` 事件里（加节流）随时写进当前记录
+- 列表页返回后要回到原位，还得缓存列表数据，否则重新请求后高度变了
 
-还有一点是要在**内容渲染完之后**再恢复：数据还没加载、页面还很短的时候滚动，浏览器滚不到那么远。列表页常见的“返回后回到原来的位置”，还需要把列表的数据也缓存起来，否则返回时重新请求，页面高度变了，位置也就对不上了。
-
-## 标题、焦点和读屏软件
-
-原生的页面跳转，读屏软件会读出新页面的标题，键盘的焦点也会回到页面开头。单页应用换内容时这些都不会发生，视障用户可能根本不知道页面已经变了。每次导航后：
-
-- 更新 `document.title`
-- 把焦点移到新页面的主标题或者主内容区域上，元素要加 `tabindex="-1"` 才能用代码聚焦
-- 或者用一个 `aria-live` 区域播报“已进入：用户详情”
+**更新标题、移动焦点，读屏软件才知道页面变了：**
 
 ```js
 function focusMain() {
   const heading = document.querySelector("main h1")
-  heading?.setAttribute("tabindex", "-1")
-  heading?.focus({ preventScroll: true }) // 不要因为聚焦而打乱刚恢复的滚动位置
+  heading?.setAttribute("tabindex", "-1") // 才能用代码聚焦
+  heading?.focus({ preventScroll: true })
 }
 ```
 
-## Navigation API
+也可以用 `aria-live` 区域播报“已进入：用户详情”。
 
-自己拦截点击、监听 `popstate` 有不少漏洞：表单提交、`location.href = ...`、后退按钮都要分别处理，后退还拦截不了。新的 Navigation API 用一个 `navigate` 事件统一接管**所有**同源的导航：
+## 服务器配合
+
+**history 模式下刷新 `/users/42`，浏览器会向服务器请求这个路径。** 服务器要把找不到文件的请求都返回入口页面：
+
+```nginx filename="nginx.conf"
+location / {
+  try_files $uri $uri/ /index.html;
+}
+```
+
+这样不存在的地址也返回 `200`，404 由前端显示，对搜索引擎不够好，需要 SEO 用服务端渲染框架。静态资源用绝对路径（`/assets/app.js`），不然深层地址下相对路径会解析错。
+
+| 对比项 | hash 模式 | history 模式 |
+| --- | --- | --- |
+| 地址 | `/#/users/42` | `/users/42` |
+| 服务器配置 | 不需要 | 要回退到入口页面 |
+| 页面内锚点 | 被路由占用 | 正常 |
+| SEO 和分享 | 差 | 好 |
+| 适合 | 没法配服务器的场景 | 大部分项目 |
+
+## 常见误区
+
+1. **把前端守卫当安全措施**：用户能改代码、直接调接口，权限要在服务端检查，没权限返回 `401`、`403`
+2. **部署后刷新 404**：服务器没配回退到入口页面
+3. **切换后页面停在中间**：浏览器不会自动滚，导航完成后 `scrollTo(0, 0)`
+4. **`/users/1` 到 `/users/2` 页面不更新**：框架复用了同一个组件，只在挂载时请求的数据不会再请求。React 里把参数放进 effect 依赖
+5. **`/users/:id` 写在 `/users/new` 前面**：`new` 被当成 id
+6. **拦截了所有链接点击**：按住 Cmd/Ctrl、`target="_blank"`、`download`、外部链接都要放行
+
+## 进阶
+
+**Navigation API** 用一个 `navigate` 事件接管所有同源导航，不用再拦截点击和监听 `popstate`：
 
 ```js
 navigation.addEventListener("navigate", (event) => {
-  // 跨域的、下载、只改了 hash 的，交给浏览器默认处理
   if (!event.canIntercept || event.downloadRequest || event.hashChange) return
-
   const url = new URL(event.destination.url)
   event.intercept({
     async handler() {
-      await renderRoute(url, event.signal) // event.signal：又发生了新的导航时会被取消
+      await renderRoute(url, event.signal) // 有新导航时 signal 会被取消
     },
   })
 })
 ```
 
-- 不需要再拦截链接的点击，也不需要监听 `popstate`
-- 内置了取消信号，处理竞态更简单
-- 在 `handler` 完成之前，浏览器的标签页会显示加载中的状态，导航失败也有对应的事件
-- `navigation.entries()` 能拿到当前标签页的所有历史记录，`history` 做不到
+内置取消信号；`handler` 完成前标签页显示加载中；`navigation.entries()` 能拿到所有历史记录。Chromium 支持最早，用前检查兼容性，不支持回退到 `pushState`。
 
-Chromium 内核的浏览器支持得最早，其他浏览器的支持还在跟进，使用前要检查兼容性，不支持时回退到 `pushState` 的方案。
+**框架里的路由：**
 
-## 服务器的配合
-
-### history 模式要返回入口页面
-
-直接在地址栏打开 `/users/42`，或者在这个页面刷新，浏览器会向服务器请求这个路径。静态部署的单页应用只有一个 `index.html`，服务器要把所有“找不到文件”的请求都返回它，由前端路由接管：
-
-```nginx filename="nginx.conf"
-location / {
-  try_files $uri $uri/ /index.html; # 先找真实的文件，找不到就返回 index.html
-}
-```
-
-这样做之后，不存在的地址也会返回 `200` 和入口页面，404 要由前端的路由显示。对搜索引擎来说这不够好，需要 SEO 的网站最好用服务端渲染的框架，让服务器真正知道每个地址是否存在。静态资源要用绝对路径引用（`/assets/app.js`），否则在 `/users/42` 这样的深层地址下，相对路径会解析错。
-
-### hash 模式和 history 模式
-
-| 对比项 | hash 模式 | history 模式 |
+| 框架 | 定义方式 | 特点 |
 | --- | --- | --- |
-| 地址 | `/#/users/42` | `/users/42` |
-| 服务器配置 | 不需要，`#` 后面不发给服务器 | 要把所有路径都返回入口页面 |
-| 页面内的锚点 | 被路由占用了，不能再用 `#` 跳到某个位置 | 正常使用 |
-| 搜索引擎和分享 | 差 | 好 |
-| 适合 | 没法配置服务器的场景，比如部分静态托管、内嵌在客户端里的页面 | 大部分项目 |
+| React Router | 配置或组件 | 嵌套路由 + `Outlet`，路由级 `loader` |
+| Vue Router | 配置 | `beforeEach` 等守卫，`scrollBehavior` |
+| Next.js App Router | 文件夹即路由 `app/users/[id]/page.tsx` | 嵌套 `layout`，服务端组件取数据，`Link` 预加载 |
 
-## 框架里的路由
+**嵌套路由**：`/settings/profile` 和 `/settings/security` 共用“设置”外壳，切换时只换里面，外壳不重新渲染、不丢状态。这个文档站的 `app/docs/[tech]/[slug]/page.tsx` 就是 Next.js 的文件路由。
 
-| 框架 | 路由的定义方式 | 特点 |
-| --- | --- | --- |
-| React Router | 用配置或组件声明路由表 | 嵌套路由和 `Outlet`，每个路由可以有自己的 `loader` 预先加载数据 |
-| Vue Router | 用配置声明路由表 | `beforeEach` 等全局和组件内的守卫，`scrollBehavior` 控制滚动 |
-| Next.js App Router | 文件夹就是路由，`app/users/[id]/page.tsx` | 嵌套的 `layout`，服务端组件里直接获取数据，`Link` 自动预加载 |
+## 速查
 
-**嵌套路由**是框架都会提供的能力：`/settings/profile` 和 `/settings/security` 共用一个“设置”的外壳（侧边栏、标题），切换时只有里面的部分变化，外壳不会重新渲染，也不会丢失状态。外层路由渲染外壳，在里面留一个位置（`Outlet`、`<router-view>`、`children`）给子路由。
-
-这个文档站用的就是 Next.js 的文件路由：`app/docs/[tech]/[slug]/page.tsx` 对应 `/docs/network/tcp-connection` 这样的地址。
-
-## 常见问题
-
-### 部署后刷新页面 404
-
-history 模式下服务器没有配置回退到入口页面，见上面的 nginx 配置。各个静态托管平台也都有对应的“单页应用”设置。
-
-### 路由切换后页面停在中间，没有回到顶部
-
-单页应用接管了导航，浏览器不会自动滚动。在导航完成、内容渲染后调用 `window.scrollTo(0, 0)`，或者用框架提供的滚动恢复功能。
-
-### 同一个路由只是参数变了，页面不更新
-
-从 `/users/1` 到 `/users/2`，用的是同一个组件，框架会复用它而不是重新创建，只在创建时执行的逻辑（比如只在挂载时请求数据）就不会再执行。要让数据请求依赖参数，参数变了重新请求，React 里把参数放进 `useEffect` 的依赖数组，见 [useEffect](/docs/react/use-effect)。
-
-## 小结
-
-- 路由器要处理匹配、导航、守卫、加载、竞态、滚动、可访问性和服务器配置
-- 路径参数可以转成正则来匹配，参数要解码；静态路由优先于动态参数，通配放最后
-- 每次导航新建一个 `AbortController`，取消上一次的请求，渲染前检查是否已经作废
-- 页面代码用 `import()` 懒加载，悬停或进入视口时预加载
-- 守卫只是体验，权限要在服务端检查；重定向用 `replace`，登录后跳回要防开放重定向
-- 关掉 `scrollRestoration`，把滚动位置存进 `history.state`，内容渲染后再恢复
-- 导航后更新标题、移动焦点，读屏软件才知道页面变了
-- Navigation API 统一接管所有导航，内置取消信号，兼容性还要检查
-- history 模式要让服务器把所有路径回退到入口页面；没法配置服务器时用 hash 模式
+| 想做什么 | 写法 |
+| --- | --- |
+| 匹配参数 | `/users/:id` 转正则，参数解码 |
+| 防竞态 | 每次导航新 `AbortController` |
+| 懒加载页面 | `load: () => import(...)` |
+| 预加载 | 悬停或进入视口时 `load()` |
+| 重定向 | `replace: true` |
+| 登录回跳 | 只允许 `/` 开头且不是 `//` |
+| 滚动恢复 | `scrollRestoration = "manual"` + `history.state` |
+| 可访问性 | 更新 `document.title`，聚焦主标题 |
+| 刷新 404 | `try_files $uri $uri/ /index.html` |

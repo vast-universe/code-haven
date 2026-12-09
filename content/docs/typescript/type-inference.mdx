@@ -1,0 +1,123 @@
+**大部分类型不用写，编译器会自动推断。**只在推断不出来、或者推断得不对时才写。
+
+```ts
+let count = 0             // number
+const title = "首页"       // "首页"
+const tags = ["ts", "js"] // string[]
+const user = { name: "小明", age: 18 } // { name: string; age: number }
+
+count = "1" // 报错：Type 'string' is not assignable to type 'number'.
+```
+
+## 什么时候要写类型
+
+| 位置 | 要不要写 |
+| --- | --- |
+| 函数参数 | 要写 |
+| 函数返回值 | 一般不用；导出的公共函数建议写 |
+| 有初始值的变量 | 不用 |
+| 空数组、空对象、初始为 `null` | 要写 |
+| 回调的参数 | 不用，会从上下文推断 |
+
+```ts
+const ids: number[] = [] // 空数组推断不出元素类型
+
+;[1, 2].map((n) => n.toFixed()) // n 自动是 number
+```
+
+## let 会被拓宽
+
+**`const` 推断成具体的值，`let` 和对象属性会被拓宽成 `string`、`number`。**
+
+```ts
+const a = "GET" // "GET"
+let b = "GET"   // string
+```
+
+这是新手最常遇到的报错：
+
+```ts
+function request(url: string, method: "GET" | "POST") {}
+
+const config = { url: "/api", method: "GET" } // method 被推断成 string
+request(config.url, config.method) // 报错：Argument of type 'string' is not assignable to parameter of type '"GET" | "POST"'.
+```
+
+改法：加上 `as const`，或者给变量写上类型。
+
+```ts
+function request(url: string, method: "GET" | "POST") {}
+
+const c1 = { url: "/api", method: "GET" } as const
+request(c1.url, c1.method)
+```
+
+## as const
+
+**`as const` 让所有值保持最具体的类型，并且变成只读。**
+
+最常用的场景：用一个数组同时得到运行时的值和类型。
+
+```ts
+const ROLES = ["admin", "editor", "viewer"] as const
+
+type Role = (typeof ROLES)[number] // "admin" | "editor" | "viewer"
+```
+
+改数组，类型就自动跟着变。
+
+## as：类型断言
+
+**`as` 是告诉编译器“相信我”，它不做任何检查。**
+
+```ts
+const input = document.querySelector("#email") as HTMLInputElement
+input.value
+```
+
+只在你确定比编译器知道得多时用。**不要用 `as` 处理接口返回的数据**，那等于没检查。
+
+`as` 也不允许乱转：
+
+```ts
+const n = "hello" as number // 报错：Conversion of type 'string' to type 'number' may be a mistake because neither type sufficiently overlaps with the other.
+```
+
+## !：非空断言
+
+```ts
+const app = document.getElementById("app")! // 去掉 null
+```
+
+和 `as` 一样不检查，写错了运行时报错。能判断就判断：
+
+```ts
+const app = document.getElementById("app")
+if (!app) throw new Error("找不到 #app")
+```
+
+## satisfies
+
+**`satisfies` 检查值是否符合类型，但保留推断出来的具体类型。**
+
+```ts
+type Routes = Record<string, string>
+
+const r1: Routes = { home: "/" }
+r1.hoem // 拼错了也发现不了：类型变成了 Record<string, string>
+
+const r2 = { home: "/" } satisfies Routes
+r2.hoem // 报错：Property 'hoem' does not exist on type '{ home: string; }'.
+```
+
+配置、路由表、主题这类写死的数据，用 `satisfies` 最合适。
+
+## 速查
+
+| 写法 | 检查吗 | 最终类型 |
+| --- | --- | --- |
+| `const x: T = v` | 检查 | `T` |
+| `const x = v as T` | 几乎不检查 | `T` |
+| `const x = v satisfies T` | 检查 | `v` 的具体类型 |
+| `const x = v as const` | 不涉及 | 最具体的只读类型 |
+| `x!` | 不检查 | 去掉 `null`、`undefined` |

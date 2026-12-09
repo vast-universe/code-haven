@@ -1,472 +1,88 @@
-排序是最基础的算法，也是很多算法的前置步骤：排好序之后，才能二分查找、双指针、合并区间。日常开发直接用 `arr.sort` 就行，但理解几种经典排序的思路，能学到分治、堆这些通用的方法，面试也经常要求手写。
+**面试写快速排序或归并排序，项目里直接用 `sort`。**
 
-## 一览
-
-| 算法 | 平均时间 | 最坏时间 | 额外空间 | 稳定 | 特点 |
+| 算法 | 平均 | 最坏 | 额外空间 | 稳定 | 特点 |
 | --- | --- | --- | --- | --- | --- |
-| 冒泡排序 | O(n²) | O(n²) | O(1) | 是 | 最简单，几乎只用于教学 |
-| 选择排序 | O(n²) | O(n²) | O(1) | 否 | 交换次数最少 |
-| 插入排序 | O(n²) | O(n²) | O(1) | 是 | 数据量小或基本有序时很快 |
-| 希尔排序 | 约 O(n^1.3)，取决于增量序列 | O(n²) | O(1) | 否 | 分组的插入排序，代码短、不用额外空间 |
-| 归并排序 | O(n log n) | O(n log n) | O(n) | 是 | 稳定，适合链表和外部排序 |
-| 快速排序 | O(n log n) | O(n²) | O(log n) | 否 | 实际最快之一，要随机选基准 |
-| 堆排序 | O(n log n) | O(n log n) | O(1) | 否 | 不需要额外空间 |
-| 计数排序 | O(n + k) | O(n + k) | O(k) | 是 | 只适合范围不大的整数，k 是取值范围 |
-| 桶排序 | O(n + k) | O(n²) | O(n + k) | 取决于桶内的排序 | 数据分布均匀时很快，k 是桶的数量 |
-| 基数排序 | O(d × (n + r)) | O(d × (n + r)) | O(n + r) | 是 | 按位排序，d 是位数，r 是每一位的取值个数 |
+| 冒泡、选择 | O(n²) | O(n²) | O(1) | 冒泡稳定 | 教学用 |
+| 插入 | O(n²) | O(n²) | O(1) | 稳定 | 数据少或基本有序时很快 |
+| 归并 | O(n log n) | O(n log n) | O(n) | 稳定 | 稳定、可预测 |
+| 快速 | O(n log n) | O(n²) | O(log n) | 不稳定 | 实际最快之一 |
+| 堆 | O(n log n) | O(n log n) | O(1) | 不稳定 | 不用额外空间 |
+| 计数 | O(n + k) | O(n + k) | O(k) | 稳定 | 只适合小范围整数 |
 
-基于比较的排序，最坏情况下至少需要 O(n log n) 次比较，这是理论上的下限。计数排序、基数排序不靠比较，才能突破这个下限，但对数据有要求。
-
-## 稳定性
-
-**稳定**指：值相同的元素，排序后保持原来的先后顺序。
-
-```js
-const users = [
-  { name: "小明", age: 20 },
-  { name: "小红", age: 18 },
-  { name: "小刚", age: 20 },
-]
-users.sort((a, b) => a.age - b.age)
-// 稳定排序：小红、小明、小刚（小明仍然在小刚前面）
-```
-
-稳定性在“多次排序”时很重要：先按姓名排、再按年龄排，稳定排序能保证年龄相同的人仍然按姓名排列。表格里点击多个列排序就依赖这一点。
-
-## 简单的 O(n²) 排序
-
-下面的实现都先复制一份，不修改传入的数组。
-
-### 冒泡排序
-
-每一轮把相邻的两个比较，大的往后换，一轮下来最大的就“冒”到了最后：
-
-```js
-function bubbleSort(input) {
-  const a = [...input]
-  for (let end = a.length - 1; end > 0; end--) {
-    let swapped = false
-    for (let i = 0; i < end; i++) {
-      if (a[i] > a[i + 1]) {
-        ;[a[i], a[i + 1]] = [a[i + 1], a[i]]
-        swapped = true
-      }
-    }
-    if (!swapped) break // 这一轮没有交换，说明已经有序了
-  }
-  return a
-}
-```
-
-### 选择排序
-
-每一轮从剩下的元素里找出最小的，放到前面：
-
-```js
-function selectionSort(input) {
-  const a = [...input]
-  for (let i = 0; i < a.length - 1; i++) {
-    let min = i
-    for (let j = i + 1; j < a.length; j++) {
-      if (a[j] < a[min]) min = j
-    }
-    if (min !== i) [a[i], a[min]] = [a[min], a[i]]
-  }
-  return a
-}
-```
-
-跨距离的交换会打乱相同元素的顺序，所以不稳定。
-
-### 插入排序
-
-像整理手里的扑克牌：把每个新元素插到前面已经排好的部分里合适的位置：
-
-```js
-function insertionSort(input) {
-  const a = [...input]
-  for (let i = 1; i < a.length; i++) {
-    const current = a[i]
-    let j = i - 1
-    while (j >= 0 && a[j] > current) {
-      a[j + 1] = a[j] // 比 current 大的往后挪
-      j--
-    }
-    a[j + 1] = current
-  }
-  return a
-}
-```
-
-数组基本有序时，内层循环几乎不用动，接近 O(n)。所以很多排序实现在子数组很小（十几个元素）时会切换成插入排序。
-
-### 希尔排序
-
-插入排序在数据基本有序时很快，但每次只能把元素往前挪一位：一个很小的数排在最后，要一步步挪到最前面。希尔排序先让元素**跳着挪**：
-
-1. 选一个间隔 gap，把下标相差 gap 的元素看成一组，每组各自做插入排序
-2. 缩小 gap，再排一遍；gap 越小，数组越接近有序
-3. 最后 gap 为 1，就是一次普通的插入排序，但这时数组已经基本有序，很快就能完成
-
-```js
-function shellSort(nums) {
-  const arr = [...nums]
-  for (let gap = arr.length >> 1; gap > 0; gap >>= 1) {
-    // 和插入排序一样，只是每次往前比较的是 gap 之前的元素
-    for (let i = gap; i < arr.length; i++) {
-      const current = arr[i]
-      let j = i - gap
-      while (j >= 0 && arr[j] > current) {
-        arr[j + gap] = arr[j]
-        j -= gap
-      }
-      arr[j + gap] = current
-    }
-  }
-  return arr
-}
-
-shellSort([8, 3, 5, 1, 9, 2]) // [1, 2, 3, 5, 8, 9]
-```
-
-复杂度取决于 gap 的序列：每次减半的序列最坏是 O(n²)；用 1、4、13、40……（每次乘 3 加 1）这样的序列，最坏是 O(n^1.5)，实际表现大约 O(n^1.3)。分组时相同的值可能跳到彼此前面，所以不稳定。
-
-它代码短、不用额外空间、比 O(n²) 的排序快得多，嵌入式环境里会用到。但在大部分场景下，不如快速排序和归并排序。
+**稳定**：相等的元素排序后保持原来的先后顺序。表格多列排序依赖它。
 
 ## 归并排序
 
-分治：把数组分成两半，分别排好序，再把两个有序数组合并起来。
+分成两半各自排好，再合并：
 
 ```js
-function mergeSort(a) {
-  if (a.length <= 1) return a
-  const mid = a.length >> 1
-  const left = mergeSort(a.slice(0, mid))
-  const right = mergeSort(a.slice(mid))
-
+function mergeSort(arr) {
+  if (arr.length <= 1) return arr
+  const mid = arr.length >> 1
+  const left = mergeSort(arr.slice(0, mid))
+  const right = mergeSort(arr.slice(mid))
   const result = []
   let i = 0
   let j = 0
   while (i < left.length && j < right.length) {
-    // 相等时取左边的，保证稳定
-    result.push(left[i] <= right[j] ? left[i++] : right[j++])
+    result.push(left[i] <= right[j] ? left[i++] : right[j++]) // <= 保证稳定
   }
-  return result.concat(left.slice(i), right.slice(j))
+  return [...result, ...left.slice(i), ...right.slice(j)]
 }
 ```
-
-```text
-[5, 2, 4, 1]
-   /       \
-[5, 2]    [4, 1]
- /  \      /  \
-[5] [2]  [4]  [1]
- \  /      \  /
-[2, 5]    [1, 4]
-   \       /
-[1, 2, 4, 5]
-```
-
-递归树有 log n 层，每一层合并的总量是 n，所以总是 O(n log n)，没有最坏情况。缺点是需要 O(n) 的额外空间。
-
-归并排序的“合并”思想用途很广：合并两个有序链表、统计逆序对、外部排序（数据太大放不进内存时，分块排好序写到磁盘，再多路归并）。
 
 ## 快速排序
 
-也是分治，但思路相反：先选一个**基准**，把比它小的放左边、比它大的放右边（分区），再分别排序两边。
-
-### 好理解的版本
+随机选一个基准，小的放左边、大的放右边，再分别排：
 
 ```js
-function quickSortSimple(a) {
-  if (a.length <= 1) return a
-  const pivot = a[Math.floor(Math.random() * a.length)]
-  const less = a.filter((x) => x < pivot)
-  const equal = a.filter((x) => x === pivot)
-  const greater = a.filter((x) => x > pivot)
-  return [...quickSortSimple(less), ...equal, ...quickSortSimple(greater)]
-}
-```
-
-代码短，思路清楚，但每次都创建新数组，占用的空间多。
-
-### 原地分区的版本
-
-```js
-function quickSort(a, lo = 0, hi = a.length - 1) {
-  if (lo >= hi) return a
-  // 随机选一个基准，换到最后
-  const pivotIndex = lo + Math.floor(Math.random() * (hi - lo + 1))
-  ;[a[pivotIndex], a[hi]] = [a[hi], a[pivotIndex]]
-  const pivot = a[hi]
-
-  let store = lo // store 左边的都比基准小
-  for (let i = lo; i < hi; i++) {
-    if (a[i] < pivot) {
-      ;[a[i], a[store]] = [a[store], a[i]]
-      store++
+function quickSort(arr, lo = 0, hi = arr.length - 1) {
+  if (lo >= hi) return arr
+  const r = lo + Math.floor(Math.random() * (hi - lo + 1))
+  ;[arr[r], arr[hi]] = [arr[hi], arr[r]]
+  const pivot = arr[hi]
+  let i = lo
+  for (let j = lo; j < hi; j++) {
+    if (arr[j] < pivot) {
+      ;[arr[i], arr[j]] = [arr[j], arr[i]]
+      i++
     }
   }
-  ;[a[store], a[hi]] = [a[hi], a[store]] // 基准放到它最终的位置
-
-  quickSort(a, lo, store - 1)
-  quickSort(a, store + 1, hi)
-  return a
-}
-```
-
-### 为什么要随机选基准
-
-如果总是选第一个或最后一个元素做基准，遇到已经排好序的数组，每次分区都只分出一个元素，递归 n 层，退化成 O(n²)，还可能栈溢出。随机选基准，让最坏情况几乎不可能出现。
-
-数组里有大量相同的值时，可以用“三路分区”：分成小于、等于、大于三段，等于的那段不再递归。
-
-### 快速选择：第 k 大的元素
-
-只需要找第 k 大，不需要整体排序：分区之后，只递归第 k 个元素所在的那一边，平均 O(n)：
-
-```js
-function findKthLargest(nums, k) {
-  const a = [...nums]
-  const target = a.length - k // 第 k 大就是升序排列后下标为 n-k 的元素
-  let lo = 0
-  let hi = a.length - 1
-  while (lo < hi) {
-    const pivotIndex = lo + Math.floor(Math.random() * (hi - lo + 1))
-    ;[a[pivotIndex], a[hi]] = [a[hi], a[pivotIndex]]
-    let store = lo
-    for (let i = lo; i < hi; i++) {
-      if (a[i] < a[hi]) {
-        ;[a[i], a[store]] = [a[store], a[i]]
-        store++
-      }
-    }
-    ;[a[store], a[hi]] = [a[hi], a[store]]
-    if (store === target) break
-    if (store < target) lo = store + 1
-    else hi = store - 1
-  }
-  return a[target]
-}
-
-findKthLargest([3, 2, 1, 5, 6, 4], 2) // 5
-```
-
-## 堆排序
-
-先把数组建成大顶堆，然后反复把堆顶（最大值）换到末尾，缩小堆的范围，再下沉：
-
-```js
-function heapSort(input) {
-  const a = [...input]
-  const n = a.length
-  const siftDown = (i, size) => {
-    while (true) {
-      const left = 2 * i + 1
-      const right = left + 1
-      let largest = i
-      if (left < size && a[left] > a[largest]) largest = left
-      if (right < size && a[right] > a[largest]) largest = right
-      if (largest === i) return
-      ;[a[i], a[largest]] = [a[largest], a[i]]
-      i = largest
-    }
-  }
-  for (let i = (n >> 1) - 1; i >= 0; i--) siftDown(i, n) // 建堆
-  for (let end = n - 1; end > 0; end--) {
-    ;[a[0], a[end]] = [a[end], a[0]] // 最大的放到最后
-    siftDown(0, end)
-  }
-  return a
-}
-```
-
-堆的原理见 [堆和优先队列](/docs/algorithms/heap)。
-
-## 计数排序
-
-数据是范围不大的整数（比如分数 0 到 100、年龄）时，直接数每个值出现了几次：
-
-```js
-function countingSort(nums, max) {
-  const count = new Array(max + 1).fill(0)
-  for (const n of nums) count[n]++
-  const result = []
-  for (let value = 0; value <= max; value++) {
-    for (let i = 0; i < count[value]; i++) result.push(value)
-  }
-  return result
-}
-
-countingSort([3, 1, 2, 3, 0, 1], 3) // [0, 1, 1, 2, 3, 3]
-```
-
-O(n + k)，比任何比较排序都快，但取值范围 k 很大时，计数数组会占用大量内存。
-
-要排的是对象（比如按分数排学生），并且要保持稳定，就不能直接数个数，而是先算出每个值排序后从哪个位置开始（对计数数组求前缀和），再**从后往前**把元素放到对应的位置上。下面的基数排序要求每一轮都稳定，用的就是这个思路（代码里用“按顺序放进桶、再按顺序取出来”实现，效果一样）。前缀和见 [数组和字符串](/docs/algorithms/arrays-and-strings)。
-
-## 桶排序
-
-计数排序给每个可能的值一个格子；值的范围很大、或者是小数时，就改成给**一段范围**一个桶：
-
-1. 根据最小值和最大值，把范围平均分成 k 个桶
-2. 每个元素按大小放进对应的桶，桶和桶之间已经有序了
-3. 每个桶内部各自排序，再按顺序拼起来
-
-```js
-function bucketSort(nums, bucketCount = 10) {
-  if (nums.length <= 1) return [...nums]
-  let min = Infinity
-  let max = -Infinity
-  for (const n of nums) {
-    if (n < min) min = n
-    if (n > max) max = n
-  }
-  if (min === max) return [...nums]
-
-  const size = (max - min) / bucketCount
-  const buckets = Array.from({ length: bucketCount }, () => [])
-  for (const n of nums) {
-    const index = Math.min(Math.floor((n - min) / size), bucketCount - 1) // 最大值放进最后一个桶
-    buckets[index].push(n)
-  }
-  return buckets.flatMap((bucket) => bucket.sort((a, b) => a - b))
-}
-
-bucketSort([0.42, 0.32, 0.23, 0.52, 0.25, 0.47, 0.51]) // [0.23, 0.25, 0.32, 0.42, 0.47, 0.51, 0.52]
-```
-
-求最大最小值没有用 `Math.max(...nums)`：数组很大时，展开成参数会超出函数参数个数的限制而报错。
-
-数据分布均匀时，每个桶里只有几个元素，总共接近 O(n)；数据都挤在一个桶里时，就退化成了桶内排序的复杂度。所以桶排序适合**分布比较均匀**的数据，比如随机生成的数、按时间均匀产生的日志。
-
-桶的思路还能解决不需要完整排序的问题。比如“排序后相邻两个数的最大差值”，要求 O(n)：把 n 个数放进 n - 1 个桶里，桶的宽度至少是平均间距，最大差值一定不会出现在同一个桶的内部，只需要比较“前一个非空桶的最大值”和“后一个非空桶的最小值”：
-
-```js
-function maximumGap(nums) {
-  const n = nums.length
-  if (n < 2) return 0
-  let min = Infinity
-  let max = -Infinity
-  for (const x of nums) {
-    if (x < min) min = x
-    if (x > max) max = x
-  }
-  if (min === max) return 0
-
-  const size = Math.max(1, Math.floor((max - min) / (n - 1)))
-  const count = Math.floor((max - min) / size) + 1
-  const low = new Array(count).fill(Infinity) // 每个桶里的最小值
-  const high = new Array(count).fill(-Infinity) // 每个桶里的最大值
-  for (const x of nums) {
-    const i = Math.floor((x - min) / size)
-    low[i] = Math.min(low[i], x)
-    high[i] = Math.max(high[i], x)
-  }
-
-  let best = 0
-  let previous = high[0]
-  for (let i = 1; i < count; i++) {
-    if (low[i] === Infinity) continue // 空桶
-    best = Math.max(best, low[i] - previous)
-    previous = high[i]
-  }
-  return best
-}
-
-maximumGap([3, 6, 9, 1]) // 3
-```
-
-## 基数排序
-
-按**每一位**来排序：先按个位排，再按十位排，再按百位排……每一轮只有 0 到 9 十种取值，用 10 个桶就行：
-
-```text
-原始：   170  45  75  90  802  24   2  66
-按个位： 170  90  802   2  24  45  75  66
-按十位： 802   2  24  45  66 170  75  90
-按百位：   2  24  45  66  75  90 170 802
-```
-
-```js
-function radixSort(nums) {
-  let arr = [...nums]
-  const max = arr.reduce((a, b) => Math.max(a, b), 0)
-  for (let exp = 1; Math.floor(max / exp) > 0; exp *= 10) {
-    const buckets = Array.from({ length: 10 }, () => [])
-    for (const n of arr) buckets[Math.floor(n / exp) % 10].push(n)
-    arr = buckets.flat() // 按桶的顺序收集，同一个桶里保持原来的顺序
-  }
+  ;[arr[i], arr[hi]] = [arr[hi], arr[i]]
+  quickSort(arr, lo, i - 1)
+  quickSort(arr, i + 1, hi)
   return arr
 }
-
-radixSort([170, 45, 75, 90, 802, 24, 2, 66]) // [2, 24, 45, 66, 75, 90, 170, 802]
 ```
 
-关键在于**每一轮都必须是稳定的**：按十位排的时候，十位相同的数要保持上一轮按个位排好的顺序，否则个位的结果就被打乱了。
+**一定要随机选基准**，否则有序的数组会退化到 O(n²)。只分区不全排，就是 O(n) 找第 k 大的**快速选择**。
 
-- 复杂度是 O(d × (n + r))，d 是最大数的位数，r 是每一位的取值个数（十进制是 10）。位数固定时就是 O(n)
-- 上面的代码只能处理非负整数。有负数时，可以先把负数和非负数分开，或者把所有数都加上一个偏移量
-- 也可以按其他进制分位，比如每次取 8 个二进制位，r 是 256，32 位整数只需要 4 轮
-- 等长的字符串（手机号、日期 `20261208`、身份证号）也能按字符从后往前做基数排序
+## 非比较排序
 
-### 三种非比较排序怎么选
+比较排序最快 O(n log n)。数据有特点时可以更快：
 
-| 排序 | 适合的数据 | 不适合的数据 |
-| --- | --- | --- |
-| 计数排序 | 取值范围小的整数，比如分数、年龄 | 范围很大或者是小数 |
-| 桶排序 | 分布均匀的数，包括小数 | 数据集中在一小段范围里 |
-| 基数排序 | 位数不多的整数、等长的字符串 | 位数很多的数、长度不一的数据 |
-
-它们都对数据有要求，通用的场景还是用比较排序。前端里需要它们的情况不多，直接用 `sort` 就行。
+- **计数排序**：数每个值出现几次，适合分数、年龄
+- **桶排序**：按范围分桶，适合分布均匀的数
+- **基数排序**：按个位、十位……逐位排，每一轮必须稳定
 
 ## JS 的 sort
 
-### 默认按字符串排序
-
 ```js
-;[10, 9, 1].sort() // [1, 10, 9]：先转成字符串，再按字符编码比较
+;[10, 9, 1].sort()               // [1, 10, 9]：默认按字符串排！
 ;[10, 9, 1].sort((a, b) => a - b) // [1, 9, 10]
+
+users.sort((a, b) => a.age - b.age || a.name.localeCompare(b.name, "zh-CN")) // 多个字段
+const sorted = list.toSorted((a, b) => a - b) // 不修改原数组
 ```
 
-排数字一定要传比较函数：返回负数表示 a 排在前面，正数表示 b 排在前面，0 表示相等。
+V8 用的是稳定的 TimSort。比较函数要前后一致，**不要用 `Math.random()` 打乱数组**，洗牌用 Fisher-Yates。
 
-### V8 用的是 TimSort
+## 速查
 
-V8 从 2018 年起使用 TimSort：它是归并排序和插入排序的结合，先找出数组里已经有序的片段，再把它们合并起来。真实数据里往往有很多已经有序的片段，所以它在实际场景下很快。ES2019 起，规范要求 `Array.prototype.sort` 必须是**稳定**的。
-
-### 多个字段排序
-
-```js
-users.sort((a, b) => a.age - b.age || a.name.localeCompare(b.name, "zh-CN"))
-```
-
-第一个字段相等时返回 0，就会接着比较第二个字段。中文按拼音排序用 `localeCompare` 或 `Intl.Collator`，见 [字符串常用方法](/docs/javascript/strings)。
-
-### 比较函数要一致
-
-比较函数必须满足：同样的两个值，每次比较的结果都一样；a 小于 b、b 小于 c，那么 a 也要小于 c。返回随机数的比较函数会让结果不可预测，打乱数组要用洗牌算法，见 [数学运算和随机数](/docs/javascript/math)。
-
-### 不修改原数组
-
-`sort` 会修改原数组，React 的 state 要用 `toSorted`，见 [数组常用方法](/docs/javascript/arrays)。
-
-## 常见问题
-
-### 面试要求手写排序，写哪个
-
-一般写快速排序或归并排序。快速排序要说出：随机选基准、原地分区、最坏 O(n²) 的原因；归并排序要说出：稳定、总是 O(n log n)、需要 O(n) 的额外空间。
-
-### 为什么快速排序比归并排序快
-
-两者都是 O(n log n)，但快速排序原地操作，访问内存是连续的，对 CPU 缓存更友好，常数更小。归并排序要频繁申请和复制额外的数组。
-
-## 小结
-
-- 简单排序 O(n²)：冒泡、选择、插入；插入排序在数据小或基本有序时很快
-- 归并排序：分成两半排好再合并，稳定，总是 O(n log n)，需要 O(n) 空间
-- 快速排序：选基准分区再递归，平均 O(n log n)，要随机选基准避免退化；快速选择能 O(n) 找第 k 大
-- 希尔排序是分组的插入排序，先让元素跳着挪，最后一轮 gap 为 1
-- 堆排序 O(n log n)、空间 O(1)、不稳定；计数排序适合范围小的整数，桶排序适合分布均匀的数据，基数排序按位排序、每一轮都要稳定
-- 基于比较的排序下限是 O(n log n)
-- JS 的 `sort` 默认按字符串排，V8 用稳定的 TimSort；多字段排序用 `||` 串联比较
+| 问题 | 答案 |
+| --- | --- |
+| 排数字 | 一定传比较函数 |
+| 快排为什么比归并快 | 原地操作，缓存友好 |
+| 快排最坏情况 | 基准总选到最值，随机选基准避免 |
+| 第 k 大 | 快速选择 O(n) 或堆 |
+| React state 排序 | `toSorted`，不改原数组 |

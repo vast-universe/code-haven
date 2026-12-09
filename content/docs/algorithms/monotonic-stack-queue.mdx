@@ -1,18 +1,16 @@
-单调栈和单调队列是普通的栈和队列，只是在放入新元素时，先把破坏单调性的元素清理掉，让里面的元素始终保持递增或递减。它们专门解决两类问题：“每个元素左边或右边第一个比它大（小）的元素是谁”，以及“滑动窗口里的最大（小）值”，都能从 O(n²) 优化到 O(n)。
+**单调栈找“左边或右边第一个更大/更小的元素”，单调队列求“滑动窗口的最大/最小值”。**每个元素只进出一次，都是 O(n)。
 
 ## 单调栈
 
-### 下一个更大的元素
-
-对于数组里的每个元素，找出它右边第一个比它大的元素，没有就是 -1：
+**放入新元素前，先弹出所有破坏单调性的元素；被弹出的那些，就在这一刻找到了答案。**
 
 ```js
+// 每个元素右边第一个更大的元素
 function nextGreater(nums) {
   const result = new Array(nums.length).fill(-1)
   const stack = [] // 存下标，对应的值从栈底到栈顶递减
   for (let i = 0; i < nums.length; i++) {
-    // 当前元素比栈顶大：栈顶的“下一个更大元素”找到了
-    while (stack.length > 0 && nums[stack.at(-1)] < nums[i]) {
+    while (stack.length && nums[i] > nums[stack.at(-1)]) {
       result[stack.pop()] = nums[i]
     }
     stack.push(i)
@@ -23,203 +21,80 @@ function nextGreater(nums) {
 nextGreater([2, 1, 2, 4, 3]) // [4, 2, 4, -1, -1]
 ```
 
-过程（栈里显示的是值）：
+| 想找 | 栈 |
+| --- | --- |
+| 右边第一个更大 | 递减栈 |
+| 右边第一个更小 | 递增栈 |
 
-```text
-i=0, 2：栈为空，入栈           栈 [2]
-i=1, 1：比 2 小，入栈           栈 [2, 1]
-i=2, 2：比 1 大，1 的答案是 2    栈 [2, 2]
-i=3, 4：比 2 大，两个 2 的答案都是 4   栈 [4]
-i=4, 3：比 4 小，入栈           栈 [4, 3]
-结束：栈里剩下的 4 和 3 没有更大的元素，是 -1
-```
+**栈里存下标**，方便算距离。“每日温度”（还要几天才变暖）就是 `i - 下标`。
 
-栈里保存的是“还没找到答案的元素”。每个元素入栈一次、出栈一次，所以是 O(n)。
-
-### 套路
-
-| 要找的 | 栈里的单调性（栈底到栈顶） | 弹出的条件 |
-| --- | --- | --- |
-| 右边第一个更大的 | 递减 | 当前元素大于栈顶 |
-| 右边第一个更小的 | 递增 | 当前元素小于栈顶 |
-| 左边第一个更大的 | 递减 | 入栈前，栈顶就是答案 |
-
-求“左边第一个”时，弹出比当前元素小的之后，栈顶就是左边第一个比它大的。
-
-### 每日温度
-
-每天的气温，要等几天才会出现更高的气温：
-
-```js
-function dailyTemperatures(temperatures) {
-  const result = new Array(temperatures.length).fill(0)
-  const stack = []
-  for (let i = 0; i < temperatures.length; i++) {
-    while (stack.length > 0 && temperatures[stack.at(-1)] < temperatures[i]) {
-      const prev = stack.pop()
-      result[prev] = i - prev // 存的是下标，所以能算出相差几天
-    }
-    stack.push(i)
-  }
-  return result
-}
-
-dailyTemperatures([73, 74, 75, 71, 69, 72, 76, 73]) // [1, 1, 4, 2, 1, 1, 0, 0]
-```
-
-栈里存下标而不是值，既能拿到值，又能算出距离。
-
-### 循环数组
-
-数组首尾相连时，遍历两遍（下标对长度取余），第二遍只用来给第一遍剩下的元素找答案：
-
-```js
-function nextGreaterCircular(nums) {
-  const n = nums.length
-  const result = new Array(n).fill(-1)
-  const stack = []
-  for (let i = 0; i < 2 * n; i++) {
-    const value = nums[i % n]
-    while (stack.length > 0 && nums[stack.at(-1)] < value) result[stack.pop()] = value
-    if (i < n) stack.push(i)
-  }
-  return result
-}
-```
+循环数组：遍历两遍（下标对 n 取余）。
 
 ## 柱状图中最大的矩形
 
-每根柱子的宽度是 1，求能勾勒出的最大矩形面积。
-
-以每根柱子的高度作为矩形的高，矩形能向左右延伸到第一个比它矮的柱子为止。所以问题变成：找每根柱子左边和右边第一个更矮的柱子，正好是单调栈：
+**每根柱子能向左右延伸到第一个比它矮的柱子。**用递增栈，弹出一根柱子时，左右边界都知道了：
 
 ```js
-function largestRectangleArea(heights) {
-  const h = [...heights, 0] // 末尾加一个 0，让栈里所有柱子最后都被弹出计算
-  const stack = [] // 存下标，高度递增
+function largestRectangle(heights) {
+  const stack = []
   let best = 0
+  const h = [...heights, 0] // 末尾加 0，把栈里剩下的都弹出来
   for (let i = 0; i < h.length; i++) {
-    while (stack.length > 0 && h[stack.at(-1)] >= h[i]) {
+    while (stack.length && h[i] < h[stack.at(-1)]) {
       const height = h[stack.pop()]
-      // 右边界是 i（第一个更矮的），左边界是新的栈顶（左边第一个更矮的）
-      const left = stack.length > 0 ? stack.at(-1) + 1 : 0
-      best = Math.max(best, height * (i - left))
+      const left = stack.length ? stack.at(-1) : -1
+      best = Math.max(best, height * (i - left - 1))
     }
     stack.push(i)
   }
   return best
 }
-
-largestRectangleArea([2, 1, 5, 6, 2, 3]) // 10：高 5 和 6 的两根，宽 2 高 5
 ```
-
-一根柱子被弹出时，让它弹出的当前柱子就是它右边第一个更矮的，它下面的那个栈元素就是左边第一个更矮的。
-
-“由 0 和 1 组成的矩阵里最大的全 1 矩形”，可以逐行把每一列连续的 1 的个数看成柱子的高度，每一行做一次这道题。
 
 ## 接雨水
 
-每根柱子宽度为 1，下雨后能接多少水：
-
-### 用双指针计算
-
-每个位置能接的水 = 左右两边最高柱子中较矮的那个，减去自己的高度。用两个指针从两边往中间走，较矮的一边可以直接算出结果：
+双指针最简单：每个位置的水 = min(左边最高, 右边最高) − 自己的高度。
 
 ```js
-function trap(heights) {
-  let left = 0
-  let right = heights.length - 1
-  let leftMax = 0
-  let rightMax = 0
-  let water = 0
-  while (left < right) {
-    if (heights[left] < heights[right]) {
-      leftMax = Math.max(leftMax, heights[left])
-      water += leftMax - heights[left] // 右边一定有比 leftMax 更高的，所以由 leftMax 决定
-      left++
+function trap(h) {
+  let l = 0, r = h.length - 1, leftMax = 0, rightMax = 0, water = 0
+  while (l < r) {
+    if (h[l] < h[r]) {
+      leftMax = Math.max(leftMax, h[l])
+      water += leftMax - h[l++]
     } else {
-      rightMax = Math.max(rightMax, heights[right])
-      water += rightMax - heights[right]
-      right--
+      rightMax = Math.max(rightMax, h[r])
+      water += rightMax - h[r--]
     }
-  }
-  return water
-}
-
-trap([0, 1, 0, 2, 1, 0, 1, 3, 2, 1, 2, 1]) // 6
-```
-
-### 用单调栈按层计算
-
-按“一层层”计算：遇到比栈顶高的柱子，说明栈顶这里形成了一个凹槽：
-
-```js
-function trapWithStack(heights) {
-  const stack = []
-  let water = 0
-  for (let i = 0; i < heights.length; i++) {
-    while (stack.length > 0 && heights[stack.at(-1)] < heights[i]) {
-      const bottom = heights[stack.pop()]
-      if (stack.length === 0) break // 左边没有墙，接不住水
-      const leftIndex = stack.at(-1)
-      const width = i - leftIndex - 1
-      const height = Math.min(heights[leftIndex], heights[i]) - bottom
-      water += width * height
-    }
-    stack.push(i)
   }
   return water
 }
 ```
 
-两种方法都是 O(n)。双指针的空间是 O(1)，更推荐。
+## 单调队列：滑动窗口最大值
 
-## 单调队列
-
-### 滑动窗口最大值
-
-长度为 k 的窗口从左往右滑动，求每个位置窗口里的最大值。用一个双端队列存下标，对应的值从队头到队尾**递减**：
+**队尾删掉比新元素小的（它们不可能再当最大值了），队头删掉滑出窗口的，队头就是当前最大值。**
 
 ```js
 function maxSlidingWindow(nums, k) {
-  const deque = [] // 存下标
-  let head = 0 // 用 head 下标代替从队头删除
+  const deque = [] // 存下标，值递减
   const result = []
   for (let i = 0; i < nums.length; i++) {
-    // 1. 新元素进来，把队尾比它小的都删掉：它们比新元素老、又比它小，永远不可能是最大值了
-    while (deque.length > head && nums[deque.at(-1)] <= nums[i]) deque.pop()
+    while (deque.length && nums[deque.at(-1)] <= nums[i]) deque.pop()
     deque.push(i)
-    // 2. 队头已经滑出窗口，删掉
-    if (deque[head] <= i - k) head++
-    // 3. 窗口形成后，队头就是最大值
-    if (i >= k - 1) result.push(nums[deque[head]])
+    if (deque[0] <= i - k) deque.shift() // 窗口最多 k 个，这里的 shift 代价很小
+    if (i >= k - 1) result.push(nums[deque[0]])
   }
   return result
 }
-
-maxSlidingWindow([1, 3, -1, -3, 5, 3, 6, 7], 3) // [3, 3, 5, 5, 6, 7]
 ```
 
-关键的想法是：一个元素如果“比后来的元素老，又比它小”，那它在以后的任何窗口里都不可能成为最大值，可以直接丢掉。所以队列里留下的都是“有可能成为最大值”的元素，而且自然是递减的。
+## 速查
 
-每个元素进队一次、出队一次，O(n)。用堆也能做，但要 O(n log k)。
-
-### 单调队列优化动态规划
-
-形如 `dp[i] = max(dp[j]) + 某个值`、而 j 的取值范围是一个滑动的区间时，可以用单调队列在 O(1) 时间内拿到区间里的最大值，把 O(n × k) 的动态规划优化到 O(n)。比如“每次最多跳 k 步，经过的格子分数之和最大是多少”。
-
-## 什么时候想到它们
-
-- “下一个更大”“上一个更小”“第一个比它大的在哪里”：单调栈
-- 以某个元素为最小值（或最大值）能延伸多远：单调栈，比如柱状图最大矩形
-- 滑动窗口的最大值、最小值：单调队列
-- 暴力解法是“对每个元素，往左或往右扫描直到遇到某个条件”：大概率能用单调栈优化
-
-## 小结
-
-- 单调栈：放入新元素前，弹出破坏单调性的元素；被弹出的元素在这一刻找到了答案
-- 找右边第一个更大的用递减栈，更小的用递增栈；栈里存下标，方便算距离
-- 柱状图最大矩形：每根柱子能延伸到左右第一个更矮的柱子
-- 接雨水：双指针 O(1) 空间，或者单调栈按层计算
-- 单调队列：队尾删掉比新元素小的，队头删掉滑出窗口的，队头就是窗口最大值
-- 每个元素进出一次，都是 O(n)
+| 题目特征 | 用 |
+| --- | --- |
+| 下一个更大 / 更小 | 单调栈 |
+| 还要等几天 | 单调栈存下标 |
+| 最大矩形 | 递增栈 |
+| 接雨水 | 双指针 |
+| 窗口最大值 | 单调队列 |

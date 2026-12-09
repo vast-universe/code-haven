@@ -1,240 +1,72 @@
-[CDN、反向代理和负载均衡](/docs/network/cdn-and-proxy) 讲的是站在服务器前面的代理。这一篇讲站在**客户端**这边的：公司网络的出口代理、抓包工具、SOCKS 代理、VPN 和 SSH 隧道。前端开发时遇到的“装依赖超时”“开了代理 localhost 打不开”“手机抓不到包”，都和它们有关。
+**代理是让别人替你发请求；隧道是把一种流量原样包进另一种连接里。**开发中“装依赖超时”“开了代理 localhost 打不开”都和它们有关。
 
-## 代理和隧道
+## HTTP 代理和 HTTPS
 
-- **代理**：客户端不直接连服务器，而是把请求交给代理，由代理代为访问，再把结果交回来
-- **隧道**：把一种协议的数据，**原封不动地包在**另一种协议里传输。中间的设备只看到外层的协议，看不到里面装的是什么
-
-HTTP 代理处理 HTTPS 请求时用的 `CONNECT`，就是在 HTTP 代理里开了一条隧道；VPN 则是把整个 IP 数据包包起来的隧道。
-
-## HTTP 代理
-
-### 普通的 HTTP 请求
-
-给浏览器或命令行设置了 HTTP 代理后，客户端连的是**代理的地址和端口**，请求行里写的是**完整的 URL**，而不只是路径：
-
-```http
-GET http://example.com/api/users?page=1 HTTP/1.1
-Host: example.com
-Proxy-Authorization: Basic dXNlcjpwYXNz
-```
-
-代理读出目标地址，自己去连 `example.com`，把响应转发回来。这时代理能看到、也能修改请求和响应的全部内容。
-
-| 头部或状态码 | 作用 |
-| --- | --- |
-| `Proxy-Authorization` | 发给代理的凭证，和发给服务器的 `Authorization` 分开 |
-| `407 Proxy Authentication Required` | 代理要求认证，响应里带着 `Proxy-Authenticate` |
-| `Via` | 代理在转发时加上，表示经过了哪些代理 |
-| `X-Forwarded-For` | 代理把客户端的 IP 告诉后面的服务器，见 [CDN、反向代理和负载均衡](/docs/network/cdn-and-proxy) |
-
-`Proxy-Authorization` 和 `Proxy-Connection` 这类只给代理看的头，代理不应该转发给服务器。
-
-### HTTPS 请求：CONNECT 隧道
-
-HTTPS 的内容是加密的，代理看不懂，也就没法按上面的方式转发。所以客户端先让代理建立一条通往目标的 TCP 隧道：
-
-```http
-CONNECT example.com:443 HTTP/1.1
-Host: example.com:443
-```
-
-```http
-HTTP/1.1 200 Connection Established
-```
-
-之后，代理只是在客户端和服务器之间**原样搬运字节**。客户端在这条隧道里和服务器做 TLS 握手、发 HTTPS 请求，代理全程看不到内容：
-
-```text
-客户端 ──CONNECT──→ 代理 ──TCP──→ example.com:443
-客户端 ════════════ TLS 加密的数据，代理只负责转发 ════════════ 服务器
-```
-
-代理能知道的只有：你要连哪个域名和端口（`CONNECT` 里写着，TLS 握手的 SNI 里也有）、什么时间、传了多少字节。所以公司的代理可以按域名放行或拦截 HTTPS 网站，但看不到具体访问了哪个页面，见 [TLS 握手的细节](/docs/network/tls-in-depth)。
-
-很多代理只允许 `CONNECT` 到 443 端口，防止被用来连任意的服务。`wss://` 的 WebSocket 经过代理时，走的也是 `CONNECT` 隧道，见 [WebSocket 协议](/docs/network/websocket)。
-
-### 抓包工具：主动做中间人
-
-Charles、Proxyman、mitmproxy、Fiddler 这类抓包工具本身就是一个 HTTP 代理。为了看到 HTTPS 的内容，它们收到 `CONNECT` 后不建隧道，而是**自己和客户端做 TLS 握手**，临时为目标域名签发一张证书；再以客户端的身份，和真正的服务器另做一次 TLS 握手。
-
-```text
-客户端 ══TLS（抓包工具签的证书）══ 抓包工具 ══TLS（服务器真正的证书）══ 服务器
-```
-
-这张临时的证书由抓包工具自己的根证书签发，所以要先在电脑或手机上**安装并信任**这个根证书，否则浏览器会报证书错误。这正说明了 HTTPS 的安全性：只要你不主动信任，中间人就伪造不了证书，见 [HTTPS 的原理](/docs/network/https)。
-
-有些 App 做了**证书固定**（只认自己服务器的那张证书或公钥），即使信任了抓包工具的根证书也抓不到。Android 7 以后的 App 默认也不信任用户自己安装的证书。抓手机请求的步骤见 [网络调试工具](/docs/network/network-tools)。
-
-## SOCKS5 代理
-
-### 和 HTTP 代理的区别
-
-SOCKS 代理不理解 HTTP，它只负责转发 TCP 连接（以及 UDP 数据）。客户端告诉它“帮我连到某个地址的某个端口”，之后就原样转发字节，相当于对**任何协议**都只做 `CONNECT`：
-
-1. 客户端连上代理，告诉它自己支持哪些认证方式（不认证、用户名密码等）
-2. 代理选一种，需要的话进行认证
-3. 客户端发出连接请求：命令（连接、绑定、UDP 转发）、目标地址（IPv4、IPv6 或者**域名**）、端口
-4. 代理连上目标，回复成功，之后双向转发
-
-| 对比项 | HTTP 代理 | SOCKS5 代理 |
+| 请求 | 代理怎么做 | 能看到内容吗 |
 | --- | --- | --- |
-| 理解的协议 | HTTP，能看到和修改 HTTP 请求 | 不关心上层协议 |
-| 能代理什么 | HTTP；HTTPS 和其他 TCP 协议要用 `CONNECT` | 任何 TCP，以及 UDP |
-| 能不能缓存、过滤内容 | 能（对普通 HTTP） | 不能 |
-| 常见用途 | 公司出口代理、抓包工具 | SSH 动态转发、数据库客户端、需要代理非 HTTP 协议的程序 |
+| 普通 HTTP | 读出完整 URL，替你请求 | 能 |
+| HTTPS | 收到 `CONNECT example.com:443`，打通一条隧道，原样搬运字节 | 不能，只知道域名 |
 
-### 谁来解析域名
+**抓包工具（Charles、Proxyman）能看到 HTTPS**，是因为它不建隧道，而是自己冒充服务器，前提是你在设备上信任了它的根证书。
 
-客户端可以自己先把域名解析成 IP 再交给代理，也可以把域名直接交给代理去解析。用 curl 时：
+## SOCKS5
+
+不理解 HTTP，只负责转发 TCP 和 UDP，所以能代理任何协议。
 
 ```bash filename="终端"
-curl -x socks5://127.0.0.1:1080 https://example.com    # 本机解析域名，再把 IP 交给代理
-curl -x socks5h://127.0.0.1:1080 https://example.com   # 把域名交给代理解析
+curl -x socks5h://127.0.0.1:1080 https://example.com
 ```
 
-本机解析时，DNS 查询不经过代理，会直接发给本地的 DNS 服务器，这叫 **DNS 泄漏**：别人虽然看不到你传了什么，却能从 DNS 查询里看到你访问了哪些域名；本地的 DNS 也可能解析不了只有代理那边的网络才认识的内网域名。所以一般用 `socks5h`。DNS 见 [DNS 域名解析](/docs/network/dns)。
+用 `socks5h` 而不是 `socks5`：让代理去解析域名，避免 DNS 泄漏。
 
 ## 怎么让程序走代理
 
-### 浏览器和系统
-
-浏览器一般跟随操作系统的代理设置，有三种方式：
-
-- **手动设置**：分别填 HTTP、HTTPS、SOCKS 代理的地址，再填一个“不走代理”的列表
-- **PAC 文件**：一个 JS 文件，里面的 `FindProxyForURL` 函数根据每个请求的地址，决定走哪个代理
-- **自动发现（WPAD）**：系统在局域网里自动查找 PAC 文件。它曾经被用来发动攻击（在局域网里冒充 PAC 的地址），不需要时最好关掉
-
-```js filename="proxy.pac"
-function FindProxyForURL(url, host) {
-  // 本机和内网直连
-  if (isPlainHostName(host) || shExpMatch(host, "*.internal.example.com") || isInNet(dnsResolve(host), "10.0.0.0", "255.0.0.0")) {
-    return "DIRECT"
-  }
-  // 其他的走代理，代理不可用时直连
-  return "PROXY proxy.example.com:8080; DIRECT"
-}
-```
-
-### 命令行和 Node.js
-
-命令行工具一般读取环境变量：
+| 程序 | 方式 |
+| --- | --- |
+| 浏览器 | 跟随系统代理，或 PAC 文件 |
+| curl、git、npm 等命令行 | 环境变量 |
+| Node.js 的 `fetch` | **默认不读环境变量**，要另外设置 |
 
 ```bash filename="终端"
 export HTTP_PROXY=http://127.0.0.1:7890
-export HTTPS_PROXY=http://127.0.0.1:7890     # HTTPS 请求用的代理，地址一般还是 http:// 开头
-export NO_PROXY=localhost,127.0.0.1,.internal.example.com
-export ALL_PROXY=socks5h://127.0.0.1:7890     # 部分工具支持，作为兜底
+export HTTPS_PROXY=http://127.0.0.1:7890
+export NO_PROXY=localhost,127.0.0.1
 ```
 
-- `HTTPS_PROXY` 的意思是“访问 HTTPS 网站时用的代理”，不是“代理本身要用 HTTPS 连接”，所以值通常是 `http://`
-- 不同的工具对大小写的支持不一样，有的只认小写的 `http_proxy`，保险起见大小写都设置
-- `NO_PROXY` 里一定要加上 `localhost` 和 `127.0.0.1`，否则访问本地服务也会被发给代理
-- `npm`、`pnpm`、`git` 也有自己的代理配置（比如 `npm config set proxy`、`git config http.proxy`），和环境变量同时存在时以各自的配置为准
+`NO_PROXY` 一定要加 `localhost`，否则访问本地服务也会被发给代理。
 
-**Node.js 内置的 `fetch` 默认不读这些环境变量**，所以经常出现“curl 能通，Node 脚本超时”。解决办法：
+Node.js 里可以用 undici：
 
-- 较新的 Node.js（24 及以上）可以设置环境变量 `NODE_USE_ENV_PROXY=1`，让内置的 `fetch` 读取 `HTTP_PROXY` 等变量，具体支持的范围以所用版本的文档为准
-- 用 `undici` 提供的 `EnvHttpProxyAgent` 或 `ProxyAgent`，通过 `setGlobalDispatcher` 设置成全局的代理
-
-```js filename="scripts/with-proxy.mjs"
+```js
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici"
-
-setGlobalDispatcher(new EnvHttpProxyAgent()) // 读取 HTTP_PROXY、HTTPS_PROXY、NO_PROXY
-
-const res = await fetch("https://registry.npmjs.org/react")
-console.log(res.status)
+setGlobalDispatcher(new EnvHttpProxyAgent())
 ```
-
-### 透明代理
-
-透明代理不需要客户端做任何设置：网关或路由器直接把经过的流量重定向到代理程序。对普通的 HTTP，它能从 `Host` 头知道目标；对 HTTPS，它从 TLS 握手的 SNI 里读出域名。公司网络、酒店和机场的 Wi-Fi 认证页面，都常用这种方式。
 
 ## VPN
 
-### 和代理的区别
+**代理是程序自己选择走不走，VPN 是整台设备的流量都走。**它建一块虚拟网卡，按路由表把 IP 包加密装进隧道。
 
-代理工作在应用层，**每个程序自己决定**要不要走代理，不支持代理设置的程序就不受影响。VPN 工作在**网络层**：它在系统里创建一块虚拟网卡，再通过路由表，把发往某些地址的 **IP 数据包**都交给这块虚拟网卡。所有程序、所有协议（TCP、UDP、ICMP）的流量都会经过它。
+- **全局**：所有流量都走 VPN
+- **分流**：只有公司内网的流量走 VPN
 
-```text
-程序 → TCP/IP → 虚拟网卡 → VPN 客户端把整个 IP 包加密，装进一个 UDP 或 TCP 包
-     → 真实网卡 → …… → VPN 服务器解开，取出原来的 IP 包，转发到目标网络
-```
-
-这就是隧道：原来的 IP 包被完整地装在了另一个包里。在目标网络看来，你的电脑就像是直接接在那个网络里，有一个那边的内网 IP。
-
-### 常见的 VPN 协议
-
-| 协议 | 特点 |
-| --- | --- |
-| IPsec | 历史悠久，工作在网络层，操作系统大多自带支持，常用于公司之间的网络互联 |
-| OpenVPN | 基于 TLS，可以跑在 TCP 或 UDP 上，配置灵活 |
-| WireGuard | 基于 UDP，代码很少，使用现代的加密算法，连接建立快，已经进入 Linux 内核 |
-| 基于 TLS 的 SSL VPN | 跑在 443 端口上，容易穿过防火墙，很多公司的远程办公 VPN 用它 |
-
-### 全局和分流
-
-- **全局**：所有流量都走 VPN。把默认路由（`0.0.0.0/0`）指向虚拟网卡
-- **分流**（split tunneling）：只有发往公司内网（比如 `10.0.0.0/8`）的流量走 VPN，其他的直接上网。只给特定的网段添加路由
-
-靠的都是路由表的最长前缀匹配，见 [IP 地址、子网和 NAT](/docs/network/ip-address)。分流时还要注意 DNS：内网域名要交给公司的 DNS 服务器解析，否则域名解析不出来。
-
-### VPN 带来的问题
-
-- **MTU 变小**：外面又套了一层头部，能装的数据就少了。路径 MTU 发现出问题时，会出现“能连上、小请求正常、大响应卡住”，见 [IP 地址、子网和 NAT](/docs/network/ip-address) 里的分片和 MTU
-- **TCP 套 TCP**：VPN 跑在 TCP 上、里面又是 TCP 时，丢包后内外两层都会重传，网络差时会非常卡。所以 VPN 更倾向于用 UDP 做外层
-- **局域网访问不了**：全局模式下，访问局域网里的设备（打印机、手机上的调试服务）的流量也可能被发进隧道
+开了 VPN 后大响应卡住，多半是 MTU 变小了。
 
 ## SSH 隧道
 
-SSH 除了远程登录，还能把端口转发到别的地方，这在开发中非常实用：
-
 ```bash filename="终端"
-# 本地转发：访问本机的 5433，相当于在服务器上访问 db.internal:5432
-ssh -L 5433:db.internal:5432 user@jump.example.com
-
-# 远程转发：让服务器上的 8080 指向本机的 3000，把本地的开发服务器暴露给服务器
-ssh -R 8080:localhost:3000 user@server.example.com
-
-# 动态转发：在本机 1080 端口开一个 SOCKS5 代理，所有流量从服务器出去
-ssh -D 1080 user@server.example.com
+ssh -L 5433:db.internal:5432 user@jump   # 本地 5433 → 内网数据库
+ssh -R 8080:localhost:3000 user@server   # 服务器 8080 → 本地开发服务
+ssh -D 1080 user@server                  # 本地开一个 SOCKS5 代理
 ```
 
-- **本地转发**：数据库、Redis 只在内网能访问，通过一台能登录的跳板机，在本机就能连上
-- **远程转发**：本机没有公网 IP，借服务器把本地服务暴露出去
-- **动态转发**：临时得到一个 SOCKS5 代理，浏览器配置 `socks5h://127.0.0.1:1080`，就能以服务器的身份访问网站
+ngrok、Cloudflare Tunnel 这类内网穿透工具是同样的思路，调试支付回调、Webhook 时很方便。
 
-ngrok、Cloudflare Tunnel 这类“内网穿透”工具是同样的思路：本机主动连出到它们的服务器，再由它们把公网上的请求通过这条连接转回本机。调试第三方的回调（支付、Webhook）、让别人临时访问本地的页面时很方便。因为连接是从里往外建立的，所以不需要公网 IP，也能穿过 NAT，见 [IP 地址、子网和 NAT](/docs/network/ip-address)。
+## 速查
 
-## 对比
-
-| 方式 | 工作在 | 影响范围 | 能看到内容吗 | 典型用途 |
-| --- | --- | --- | --- | --- |
-| HTTP 代理 | 应用层 | 配置了代理的程序 | 普通 HTTP 能，HTTPS 不能 | 公司出口、访问控制 |
-| 抓包代理 | 应用层 | 配置了代理、并信任其根证书的设备 | 能，它是主动的中间人 | 调试接口 |
-| SOCKS5 | 应用层和传输层之间 | 配置了代理的程序 | 不能 | 代理任意 TCP、UDP 协议 |
-| VPN | 网络层 | 整台设备，按路由表决定 | 不能（除非 VPN 服务器那一端） | 远程办公、连接内网 |
-| SSH 转发 | 应用层的隧道 | 指定的端口 | 不能 | 访问内网的数据库、临时代理 |
-
-## 常见问题
-
-### 开了代理，localhost 的开发服务器打不开
-
-请求被发给了代理，代理那边的 localhost 当然没有你的服务。把 `localhost`、`127.0.0.1` 和局域网的网段加进“不走代理”的列表，命令行里设置 `NO_PROXY`。
-
-### 浏览器能打开，npm install 或 Node 脚本超时
-
-浏览器用的是系统代理，命令行和 Node.js 不会自动用。按上面的方法设置环境变量或者 npm 的代理配置；Node.js 的 `fetch` 还要额外开启。反过来，如果设置了一个已经不能用的代理，也会导致超时，可以先 `env | grep -i proxy` 看看当前设置了什么。
-
-### 用了代理或 VPN 就安全了吗
-
-它们只是改变了“谁能看到你的流量”：从本地网络和运营商，变成了代理或 VPN 的提供者。数据内容的安全还是要靠 HTTPS。使用不可信的代理，并且信任了它的根证书，等于把所有 HTTPS 的内容都交了出去。
-
-## 小结
-
-- HTTP 代理处理普通请求时，请求行里写完整的 URL，代理能看到全部内容；需要认证时返回 `407`
-- HTTPS 通过 `CONNECT` 建立隧道，代理只能看到域名和端口；抓包工具是主动的中间人，要信任它的根证书
-- SOCKS5 不理解上层协议，可以代理任意 TCP 和 UDP；用 `socks5h` 让代理解析域名，避免 DNS 泄漏
-- 浏览器跟随系统代理或 PAC 文件；命令行读 `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY`；Node.js 的 `fetch` 默认不读，要另外设置
-- VPN 工作在网络层，用虚拟网卡和路由表把 IP 包装进隧道；分流靠路由，要注意 MTU 和 DNS
-- SSH 的本地、远程、动态转发和内网穿透工具，都是开发中访问内网、暴露本地服务的常用手段
+| 问题 | 办法 |
+| --- | --- |
+| 开了代理 localhost 打不开 | `NO_PROXY` 加上 `localhost,127.0.0.1` |
+| 浏览器能开，npm/Node 超时 | 命令行和 Node 不读系统代理，设置环境变量 |
+| 手机抓不到 HTTPS | 手机上安装并信任抓包工具的根证书 |
+| 连内网数据库 | `ssh -L` |
+| 让别人访问本地页面 | `ssh -R` 或内网穿透工具 |

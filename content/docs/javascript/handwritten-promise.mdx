@@ -1,14 +1,14 @@
-自己实现一遍 Promise，是理解它最好的方式：为什么状态只能变一次、为什么 `then` 能链式调用、为什么回调是微任务。
+**手写 Promise 要满足五条规则：状态只变一次；`then` 回调在微任务里执行；`then` 返回新 Promise，回调返回值决定它的结果；返回值是 thenable 就跟随它；没传回调就把结果原样往下传。**
 
-下面按 Promises/A+ 规范的核心规则来实现，省略了一些边界情况。用法见 [Promise](/docs/javascript/promise)。
+按 Promises/A+ 规范的核心规则实现，省略了一些边界情况。
 
-## 要实现的规则
-
-1. 有三种状态，只能从 pending 变成 fulfilled 或 rejected，而且只变一次
-2. `then` 的回调要异步执行，而且是微任务
-3. `then` 返回一个新的 Promise，回调的返回值决定它的结果
-4. 回调返回的如果是 Promise，或者带 `then` 方法的对象（thenable），要等它完成
-5. 没传对应的回调时，结果原样往下传
+| 规则 | 代码里怎么做 |
+| --- | --- |
+| 状态只变一次 | `#settle` 开头检查是否 pending，`called` 防重复调用 |
+| 回调是微任务 | `#run` 里用 `queueMicrotask` |
+| 链式调用 | `then` 每次返回新的 `MyPromise` |
+| 跟随 thenable | `#resolve` 里调用对方的 `then` |
+| 错误穿透 | 没传回调时原样 resolve / reject |
 
 ## 完整代码
 
@@ -20,10 +20,10 @@ const REJECTED = "rejected"
 export class MyPromise {
   #state = PENDING
   #value = undefined
-  #handlers = [] // pending 时注册的 then 回调
+  #handlers = [] // pending 时注册的回调
 
   constructor(executor) {
-    let called = false // resolve、reject 只有第一次调用有效
+    let called = false // resolve、reject 只有第一次有效
     const resolve = (value) => {
       if (called) return
       called = true
@@ -37,15 +37,13 @@ export class MyPromise {
     try {
       executor(resolve, reject)
     } catch (err) {
-      reject(err) // 执行器里抛错，等于 reject
+      reject(err) // 执行器里抛错等于 reject
     }
   }
 
-  // 规则 4：resolve 一个 Promise 或 thenable 时，跟随它的结果
+  // resolve 一个 Promise 或 thenable 时，跟随它的结果
   #resolve(value) {
-    if (value === this) {
-      return this.#settle(REJECTED, new TypeError("不能 resolve 自己"))
-    }
+    if (value === this) return this.#settle(REJECTED, new TypeError("不能 resolve 自己"))
     if (value !== null && (typeof value === "object" || typeof value === "function")) {
       let then
       try {
@@ -81,7 +79,7 @@ export class MyPromise {
     this.#settle(FULFILLED, value)
   }
 
-  // 规则 1：改变状态，只能改一次
+  // 改状态，只能改一次
   #settle(state, value) {
     if (this.#state !== PENDING) return
     this.#state = state
@@ -90,13 +88,13 @@ export class MyPromise {
     this.#handlers = []
   }
 
-  // 规则 2、3、5：在微任务里执行回调，用返回值决定下一个 Promise 的结果
+  // 微任务里执行回调，返回值决定下一个 Promise
   #run({ onFulfilled, onRejected, resolve, reject }) {
     queueMicrotask(() => {
       const callback = this.#state === FULFILLED ? onFulfilled : onRejected
       if (typeof callback !== "function") {
         if (this.#state === FULFILLED) resolve(this.#value)
-        else reject(this.#value)
+        else reject(this.#value) // 没传回调：原样往下传
         return
       }
       try {
@@ -145,7 +143,7 @@ export class MyPromise {
       if (items.length === 0) return resolve(results)
       items.forEach((item, index) => {
         MyPromise.resolve(item).then((value) => {
-          results[index] = value // 按原来的顺序放，而不是完成的顺序
+          results[index] = value // 按原顺序放，不是完成顺序
           count += 1
           if (count === items.length) resolve(results)
         }, reject)
@@ -155,33 +153,13 @@ export class MyPromise {
 
   static race(iterable) {
     return new MyPromise((resolve, reject) => {
-      for (const item of iterable) {
-        MyPromise.resolve(item).then(resolve, reject)
-      }
+      for (const item of iterable) MyPromise.resolve(item).then(resolve, reject)
     })
   }
 }
 ```
 
-## 关键点解释
-
-### 为什么状态只变一次
-
-`#settle` 开头判断，不是 pending 就直接返回；构造函数里的 `called` 保证 `resolve`、`reject` 只有第一次调用有效。
-
-### 为什么能链式调用
-
-`then` 每次都创建一个新的 `MyPromise` 返回。回调执行后，用它的返回值去 resolve 这个新 Promise；回调抛错就 reject 它。下一个 `then` 注册在新 Promise 上，自然就等着上一步的结果。
-
-### 为什么错误能穿透到最后的 catch
-
-中间的 `then` 没传 `onRejected` 时，按规则 5 把错误原样 reject 给下一个 Promise，一直传到有 `onRejected` 的地方，也就是 `catch`。
-
-### 为什么回调是微任务
-
-`#run` 用 `queueMicrotask` 执行回调。即使 Promise 已经完成了，`then` 的回调也不会同步执行，而是排在当前同步代码之后，见 [事件循环](/docs/javascript/event-loop)。
-
-## 验证一下
+## 验证
 
 ```js
 console.log(1)
@@ -201,67 +179,68 @@ new MyPromise((resolve) => resolve(2))
 
 console.log(4)
 
-// 立刻输出：1 4 2
+// 立刻：1 4 2
 // 100 毫秒后：3、捕获：出错、结束
 ```
 
 ```js
 const slow = new MyPromise((resolve) => setTimeout(() => resolve(3), 50))
-
 MyPromise.all([1, MyPromise.resolve(2), slow]).then(console.log) // [1, 2, 3]
 ```
 
-## 用生成器实现 async/await
+## 常见误区
 
-`async` / `await` 可以看成“生成器 + Promise + 自动执行器”：`await` 相当于 `yield` 出一个 Promise，执行器等它完成后，再用结果调用 `next` 继续往下走。
+1. **`then` 回调同步执行**：Promise 已经完成时也要排进微任务
+2. **`then` 返回 `this`**：不能链式传值，必须返回新的 Promise
+3. **不处理 thenable**：回调返回 Promise 时，下一个 `then` 拿到的是 Promise 对象而不是它的结果
+4. **`all` 按完成顺序放结果**：要按下标放
+5. **`all` 传空数组永远不结束**：要直接 resolve 空数组
+
+## 进阶
+
+**用生成器实现 async/await**：`await` 相当于 `yield` 出一个 Promise，执行器等它完成后用结果调 `next`，失败就调 `throw`：
 
 ```js filename="run-async.js"
 export function runAsync(genFn) {
   return function (...args) {
     const gen = genFn.apply(this, args)
-
     return new Promise((resolve, reject) => {
       function step(method, arg) {
         let result
         try {
-          result = gen[method](arg) // 继续执行到下一个 yield
+          result = gen[method](arg)
         } catch (err) {
-          return reject(err) // 生成器里抛错，等于 async 函数失败
+          return reject(err)
         }
-        if (result.done) return resolve(result.value) // 执行完了，return 的值就是结果
+        if (result.done) return resolve(result.value)
         Promise.resolve(result.value).then(
-          (value) => step("next", value), // 成功：把结果当成 yield 的返回值
-          (err) => step("throw", err), // 失败：在 yield 的位置抛出，能被 try/catch 捕获
+          (value) => step("next", value),
+          (err) => step("throw", err), // 在 yield 处抛出，能被 try/catch 捕获
         )
       }
       step("next")
     })
   }
 }
-```
 
-```js
 const loadUser = runAsync(function* (id) {
-  const res = yield fetch(`/api/users/${id}`) // 相当于 await
+  const res = yield fetch(`/api/users/${id}`)
   return yield res.json()
 })
-
-loadUser(1).then(console.log)
 ```
 
-早期的 co 库就是这么做的。Babel 把 `async` 函数编译成旧语法时，生成的代码也是这个思路。生成器本身见 [迭代器和生成器](/docs/javascript/iterators-and-generators)。
+早期的 co 库、Babel 编译 `async` 函数，都是这个思路。
 
-## 和原生 Promise 的差别
+**和原生的差别**：原生跟随另一个 Promise 时会多排两轮微任务，输出顺序题的结果可能不同；原生还有 `allSettled`、`any`、`withResolvers`，可以按同样思路补上；没处理的失败原生会报 `Uncaught (in promise)`，这里没实现。
 
-- 原生 Promise 跟随另一个 Promise 时，会多排几个微任务，所以在一些输出顺序题里，结果会和这个实现不一样
-- 原生还有 `allSettled`、`any`、`withResolvers` 等方法，可以按同样的思路自己补上
-- 失败了没有被处理时，原生会报 `Uncaught (in promise)`，这里没有实现
+## 速查
 
-## 小结
-
-- 状态只变一次：改状态前检查是否还是 pending
-- 链式调用：`then` 返回新 Promise，用回调的返回值去 resolve 它
-- 结果是 Promise 或 thenable 时，调用它的 `then` 来跟随结果
-- 没传回调时结果原样往下传，所以错误能穿透到 `catch`
-- 回调用 `queueMicrotask` 放进微任务
-- `async` / `await` 可以用生成器加自动执行器实现
+| 方法 | 实现要点 |
+| --- | --- |
+| 构造函数 | `try` 执行 executor，抛错就 reject |
+| `then` | 返回新 Promise；pending 存回调，否则直接 `#run` |
+| `catch` | `then(undefined, fn)` |
+| `finally` | 两个分支都执行 `onFinally`，再传原结果 |
+| `resolve` | 已是 MyPromise 就原样返回 |
+| `all` | 计数 + 按下标放，任一失败就 reject |
+| `race` | 每个都 `then(resolve, reject)` |

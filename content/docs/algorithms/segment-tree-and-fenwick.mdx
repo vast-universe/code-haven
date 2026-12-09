@@ -1,354 +1,91 @@
-数组上有两种操作：**修改**某个位置的值，**查询**某个区间的和（或最大值、最小值）。两种操作混在一起、次数都很多时，普通数组和前缀和都不够快。树状数组和线段树能让两种操作都在 O(log n) 时间里完成。前端里虚拟列表的高度计算就能用到它们。
+**数组要频繁“改一个值”又要频繁“查区间和”时，用树状数组或线段树，两种操作都是 O(log n)。**
 
-## 问题
-
-| 做法 | 修改一个值 | 查询区间和 |
+| 做法 | 改一个值 | 查区间和 |
 | --- | --- | --- |
-| 普通数组 | O(1) | O(n)，要一个个加起来 |
-| 前缀和数组 | O(n)，后面的前缀和都要改 | O(1) |
+| 普通数组 | O(1) | O(n) |
+| 前缀和 | O(n) | O(1) |
 | 树状数组、线段树 | O(log n) | O(log n) |
 
-只查询、不修改，用前缀和就够了，见 [数组和字符串](/docs/algorithms/arrays-and-strings)。修改和查询都很多时（比如各进行 10 万次），O(n) 的那一边就会成为瓶颈，总共是 10¹⁰ 次操作；换成 O(log n)，只要几百万次。
+只查不改，用前缀和就够了。
 
 ## 树状数组
 
-### lowbit
-
-树状数组（Fenwick Tree）的核心是 lowbit：一个数的二进制里最低位的 1 所代表的值，`i & -i`，见 [位运算](/docs/algorithms/bit-manipulation)。
-
-```text
-i       二进制    lowbit(i)
-1       0001      1
-2       0010      2
-3       0011      1
-4       0100      4
-6       0110      2
-8       1000      8
-```
-
-### 每个格子管一段
-
-树状数组的下标从 **1** 开始。`tree[i]` 存的是原数组里 `(i - lowbit(i), i]` 这一段的和，也就是以 i 结尾、长度为 lowbit(i) 的一段：
-
-```text
-tree[1] = a[1]
-tree[2] = a[1] + a[2]
-tree[3] = a[3]
-tree[4] = a[1] + a[2] + a[3] + a[4]
-tree[5] = a[5]
-tree[6] = a[5] + a[6]
-tree[7] = a[7]
-tree[8] = a[1] + …… + a[8]
-```
-
-- **求前 i 个的和**：从 i 开始，加上 `tree[i]`，然后 `i -= lowbit(i)`，跳到前一段，直到 i 为 0。比如前 7 个的和 = `tree[7] + tree[6] + tree[4]`
-- **修改第 i 个**：所有包含第 i 个元素的格子都要改。从 i 开始，`i += lowbit(i)`，一直到超出范围。比如修改第 3 个，要改 `tree[3]`、`tree[4]`、`tree[8]`
-
-每跳一次，lowbit 至少翻一倍（或者去掉一个 1），所以两种操作都最多跳 log n 次。
-
-### 实现
+**代码最短，适合区间和与计数。**下标从 1 开始，靠 `i & -i`（最低位的 1）跳跃：
 
 ```js filename="fenwick-tree.js"
 export class FenwickTree {
   constructor(n) {
-    this.tree = new Array(n + 1).fill(0) // 下标 0 不用
+    this.tree = new Array(n + 1).fill(0)
   }
-
-  /** 用一个数组初始化，O(n) */
-  static from(nums) {
-    const ft = new FenwickTree(nums.length)
-    const tree = ft.tree
-    for (let i = 1; i <= nums.length; i++) {
-      tree[i] += nums[i - 1]
-      const parent = i + (i & -i)
-      if (parent < tree.length) tree[parent] += tree[i] // 把自己的和加到上一层
-    }
-    return ft
-  }
-
-  /** 第 i 个元素加上 delta，i 从 1 开始 */
   add(i, delta) {
-    for (; i < this.tree.length; i += i & -i) this.tree[i] += delta
+    for (; i < this.tree.length; i += i & -i) this.tree[i] += delta // 往后跳
   }
-
-  /** 前 i 个元素的和 */
   sum(i) {
-    let result = 0
-    for (; i > 0; i -= i & -i) result += this.tree[i]
-    return result
+    let s = 0
+    for (; i > 0; i -= i & -i) s += this.tree[i] // 往前跳
+    return s
   }
-
-  /** 第 l 到第 r 个元素的和 */
   rangeSum(l, r) {
     return this.sum(r) - this.sum(l - 1)
   }
 }
-
-const ft = FenwickTree.from([3, 1, 4, 1, 5, 9, 2, 6])
-ft.sum(4)          // 9：3 + 1 + 4 + 1
-ft.rangeSum(3, 6)  // 19：4 + 1 + 5 + 9
-ft.add(3, 10)      // 第 3 个元素从 4 变成 14
-ft.rangeSum(3, 6)  // 29
 ```
 
-代码非常短，核心只有两个 for 循环。它只支持“加上一个值”，要把某个位置**改成**某个值，就加上新值和旧值的差，旧值要自己另外存一份。
-
-### 用它统计逆序对
-
-树状数组还能当成一个“计数器”：`tree` 的下标是数值，存的是这个数值出现了几次，前缀和就是“比某个数小的数有几个”。
-
-“计算右侧小于当前元素的个数”：从右往左遍历，每个数先查询“已经出现过的、比它小的数有几个”，再把自己加进去：
-
-```js
-function countSmaller(nums) {
-  // 离散化：数值可能很大或者是负数，换成 1 开始的名次
-  const sorted = [...new Set(nums)].sort((a, b) => a - b)
-  const rank = new Map(sorted.map((value, i) => [value, i + 1]))
-
-  const counter = new FenwickTree(sorted.length)
-  const result = new Array(nums.length)
-  for (let i = nums.length - 1; i >= 0; i--) {
-    const r = rank.get(nums[i])
-    result[i] = counter.sum(r - 1) // 右边比它小的数有几个
-    counter.add(r, 1)
-  }
-  return result
-}
-
-countSmaller([5, 2, 6, 1]) // [2, 1, 1, 0]
-```
-
-O(n log n)。把每一项加起来就是逆序对的总数，和 [分治](/docs/algorithms/divide-and-conquer) 里用归并排序的做法殊途同归。**离散化**是这类题的常用技巧：只关心大小关系、不关心具体数值时，把数值换成名次，数组就不用开得很大。
-
-### 树状数组的局限
-
-树状数组擅长的是**能相减**的运算：区间和 = 前 r 个的和 - 前 l-1 个的和。区间最大值、最小值不能这样相减，用树状数组就很别扭，这时用线段树。
+**当计数器用**：下标是数值，存出现次数，`sum(x - 1)` 就是“比 x 小的有几个”。数值很大时先把它们换成排名（离散化）。
 
 ## 线段树
 
-### 结构
-
-线段树是一棵二叉树：根节点管整个数组，每个节点把自己管的区间对半分给两个孩子，叶子节点管单个元素。每个节点存着自己那段区间的和（或最大值）：
-
-```text
-                  [0,7] 31
-              /              \
-        [0,3] 9              [4,7] 22
-        /     \              /      \
-   [0,1] 4  [2,3] 5     [4,5] 14  [6,7] 8
-    /  \     /  \        /  \      /  \
-   3    1   4    1      5    9    2    6
-```
-
-查询任意一个区间，最多只会用到 O(log n) 个节点；修改一个元素，只要更新从叶子到根的一条路径。
-
-### 用数组存
-
-和 [堆](/docs/algorithms/heap) 一样，不用真的建节点：根节点的下标是 1，节点 i 的左孩子是 `2i`，右孩子是 `2i + 1`。数组开 `4n` 就一定够用。
-
-### 实现：单点修改、区间求和
+**每个节点管一段区间，存这段的和（或最大值）。**能处理区间最值、区间修改，比树状数组更通用。
 
 ```js filename="segment-tree.js"
-export class SumSegmentTree {
+export class SegmentTree {
   constructor(nums) {
     this.n = nums.length
     this.tree = new Array(4 * this.n).fill(0)
-    if (this.n > 0) this.build(nums, 1, 0, this.n - 1)
+    this.build(nums, 1, 0, this.n - 1)
   }
-
-  // node 管的区间是 [l, r]
   build(nums, node, l, r) {
     if (l === r) {
       this.tree[node] = nums[l]
       return
     }
-    const mid = (l + r) >> 1
-    this.build(nums, node * 2, l, mid)
-    this.build(nums, node * 2 + 1, mid + 1, r)
-    this.tree[node] = this.tree[node * 2] + this.tree[node * 2 + 1] // 合并两个孩子
+    const m = (l + r) >> 1
+    this.build(nums, node * 2, l, m)
+    this.build(nums, node * 2 + 1, m + 1, r)
+    this.tree[node] = this.tree[node * 2] + this.tree[node * 2 + 1]
   }
-
-  /** 把第 i 个元素改成 value，i 从 0 开始 */
   update(i, value, node = 1, l = 0, r = this.n - 1) {
     if (l === r) {
       this.tree[node] = value
       return
     }
-    const mid = (l + r) >> 1
-    if (i <= mid) this.update(i, value, node * 2, l, mid)
-    else this.update(i, value, node * 2 + 1, mid + 1, r)
+    const m = (l + r) >> 1
+    if (i <= m) this.update(i, value, node * 2, l, m)
+    else this.update(i, value, node * 2 + 1, m + 1, r)
     this.tree[node] = this.tree[node * 2] + this.tree[node * 2 + 1]
   }
-
-  /** [ql, qr] 的和 */
   query(ql, qr, node = 1, l = 0, r = this.n - 1) {
-    if (qr < l || r < ql) return 0 // 完全不相交
-    if (ql <= l && r <= qr) return this.tree[node] // 完全包含，直接用这个节点的值
-    const mid = (l + r) >> 1
-    return this.query(ql, qr, node * 2, l, mid) + this.query(ql, qr, node * 2 + 1, mid + 1, r)
+    if (qr < l || r < ql) return 0               // 不相交
+    if (ql <= l && r <= qr) return this.tree[node] // 完全包含
+    const m = (l + r) >> 1                         // 部分相交，往下拆
+    return this.query(ql, qr, node * 2, l, m) + this.query(ql, qr, node * 2 + 1, m + 1, r)
   }
-}
-
-const st = new SumSegmentTree([3, 1, 4, 1, 5, 9, 2, 6])
-st.query(2, 5)  // 19
-st.update(2, 14)
-st.query(2, 5)  // 29
-```
-
-查询的三种情况是线段树的核心：完全不相交就返回 0；完全包含就直接用；部分相交就往下拆。
-
-把代码里的“相加”换成 `Math.max`，不相交时返回 `-Infinity`，就变成了区间最大值。只要一种运算满足**结合律**（先合并哪两段都一样），就能放进线段树：和、最大值、最小值、最大公约数，甚至是 [分治](/docs/algorithms/divide-and-conquer) 里“区间的最大子数组和”这样复杂的信息。
-
-### 区间修改和懒标记
-
-如果要把一整段区间都加上一个数，逐个修改是 O(n log n)。**懒标记**的思路是：修改时遇到被完全包含的节点，只更新这个节点的值，在它身上记一个“下面的孩子都还欠着 +delta”，不再往下走；以后真正需要访问它的孩子时，再把欠的值传下去：
-
-```js filename="lazy-segment-tree.js"
-export class LazySegmentTree {
-  #sum
-  #lazy
-
-  constructor(nums) {
-    this.n = nums.length
-    this.#sum = new Array(4 * this.n).fill(0)
-    this.#lazy = new Array(4 * this.n).fill(0) // 这个节点的孩子还欠着多少没加
-    if (this.n > 0) this.#build(nums, 1, 0, this.n - 1)
-  }
-
-  #build(nums, node, l, r) {
-    if (l === r) {
-      this.#sum[node] = nums[l]
-      return
-    }
-    const mid = (l + r) >> 1
-    this.#build(nums, node * 2, l, mid)
-    this.#build(nums, node * 2 + 1, mid + 1, r)
-    this.#sum[node] = this.#sum[node * 2] + this.#sum[node * 2 + 1]
-  }
-
-  // 给整个节点加上 delta：区间里有 r - l + 1 个数，和就增加这么多倍
-  #apply(node, l, r, delta) {
-    this.#sum[node] += delta * (r - l + 1)
-    this.#lazy[node] += delta
-  }
-
-  // 要访问孩子之前，先把欠的值传下去
-  #pushDown(node, l, r) {
-    if (this.#lazy[node] === 0) return
-    const mid = (l + r) >> 1
-    this.#apply(node * 2, l, mid, this.#lazy[node])
-    this.#apply(node * 2 + 1, mid + 1, r, this.#lazy[node])
-    this.#lazy[node] = 0
-  }
-
-  /** [ql, qr] 里的每个数都加上 delta */
-  add(ql, qr, delta, node = 1, l = 0, r = this.n - 1) {
-    if (qr < l || r < ql) return
-    if (ql <= l && r <= qr) {
-      this.#apply(node, l, r, delta) // 完全包含：打上标记就停
-      return
-    }
-    this.#pushDown(node, l, r)
-    const mid = (l + r) >> 1
-    this.add(ql, qr, delta, node * 2, l, mid)
-    this.add(ql, qr, delta, node * 2 + 1, mid + 1, r)
-    this.#sum[node] = this.#sum[node * 2] + this.#sum[node * 2 + 1]
-  }
-
-  /** [ql, qr] 的和 */
-  query(ql, qr, node = 1, l = 0, r = this.n - 1) {
-    if (qr < l || r < ql) return 0
-    if (ql <= l && r <= qr) return this.#sum[node]
-    this.#pushDown(node, l, r)
-    const mid = (l + r) >> 1
-    return this.query(ql, qr, node * 2, l, mid) + this.query(ql, qr, node * 2 + 1, mid + 1, r)
-  }
-}
-
-const lst = new LazySegmentTree([1, 2, 3, 4, 5])
-lst.add(1, 3, 10)  // [1, 12, 13, 14, 5]
-lst.query(0, 4)    // 45
-lst.query(2, 2)    // 13
-```
-
-区间修改和区间查询都是 O(log n)。和单点修改的版本相比，只多了 `#apply` 和 `#pushDown` 两个方法。
-
-## 前端里的例子：高度不固定的虚拟列表
-
-虚拟列表只渲染可视区域里的元素。元素高度不固定时，要解决两个问题：
-
-- 第 i 个元素的顶部在哪里：前 i 个元素的高度之和
-- 滚动到 `scrollTop` 时，第一个可见的是哪个元素：找到前缀和刚好超过 `scrollTop` 的位置
-
-元素一开始用预估的高度，渲染出来后测量到真实高度，再修改。如果用普通的前缀和数组，每测量一个元素，后面所有的前缀和都要改；用树状数组，修改和查询都是 O(log n)。
-
-“找到前缀和超过某个值的位置”可以直接在树状数组上二分，不需要套一层二分查找。从最大的 2 的幂开始往下试，能跳就跳：
-
-```js
-// 加到 FenwickTree 类里：前缀和不超过 target 的元素最多有几个
-// 返回值正好是 target 所在的那个元素的下标（从 0 开始）
-lowerBound(target) {
-  const n = this.tree.length - 1
-  let step = 1
-  while (step * 2 <= n) step *= 2
-  let pos = 0
-  for (; step > 0; step >>= 1) {
-    if (pos + step <= n && this.tree[pos + step] <= target) {
-      pos += step
-      target -= this.tree[pos]
-    }
-  }
-  return pos
 }
 ```
 
-```js
-const ESTIMATED = 50
-const heights = FenwickTree.from(new Array(items.length).fill(ESTIMATED))
+- 把相加换成 `Math.max`，就是区间最大值
+- **区间整体加一个数**用懒标记：完全包含时只在节点上记一笔，用到孩子时再往下传
 
-// 第 index 个元素渲染后，测量到了真实的高度
-function onMeasured(index, actual, previous) {
-  heights.add(index + 1, actual - previous) // 树状数组的下标从 1 开始
-}
+## 前端里的例子
 
-const topOf = (index) => heights.sum(index) // 前 index 个元素的高度之和
-const totalHeight = () => heights.sum(items.length) // 撑开滚动条的总高度
+**高度不固定的虚拟列表**：每测量到一项的真实高度就要更新，又要根据滚动位置找第一个可见项。用树状数组维护高度的前缀和，两种操作都是 O(log n)。
 
-function visibleRange(scrollTop, viewportHeight) {
-  const start = heights.lowerBound(scrollTop)
-  const end = heights.lowerBound(scrollTop + viewportHeight)
-  return [start, Math.min(end, items.length - 1)]
-}
-```
+## 速查
 
-一万条数据时，两种做法的差别还不明显；十万条以上、并且一边滚动一边测量时，树状数组能明显减少计算量。虚拟列表的其他部分见 [前端里的算法](/docs/algorithms/frontend-algorithms)。
-
-## 怎么选
-
-| 结构 | 修改 | 查询 | 适合 | 代码量 |
-| --- | --- | --- | --- | --- |
-| 前缀和 | O(n) | O(1) | 不修改，只查询 | 几行 |
-| 差分数组 | 区间加 O(1) | 要先还原，O(n) | 先做完所有修改，最后统一查询 | 几行 |
-| 树状数组 | O(log n) | O(log n) | 单点修改、前缀和与区间和、计数 | 十几行 |
-| 线段树 | O(log n) | O(log n) | 区间最值、区间修改、要维护复杂的区间信息 | 几十行 |
-
-能用树状数组就用树状数组，代码短、常数小、不容易写错；需要区间最值、区间修改，或者要合并的信息比较复杂时，再用线段树。差分数组见 [数组和字符串](/docs/algorithms/arrays-and-strings)。
-
-## 常见问题
-
-### 线段树的数组为什么要开 4n
-
-线段树的高度是 ⌈log₂ n⌉ + 1，按满二叉树算，节点的下标最大接近 2 的 (⌈log₂ n⌉ + 1) 次方，最坏情况下接近 4n。开 2n 在 n 不是 2 的幂时会越界。
-
-### 树状数组的下标为什么从 1 开始
-
-lowbit(0) 是 0，`i += i & -i` 和 `i -= i & -i` 在 i 为 0 时都不会移动，会陷入死循环。所以下标 0 空着不用，外部传进来的下标要加 1。
-
-## 小结
-
-- 修改和查询都很多时，前缀和与普通数组各有一边是 O(n)，树状数组和线段树都是 O(log n)
-- 树状数组的 `tree[i]` 管长度为 lowbit(i) 的一段；查询往前跳 `i -= lowbit(i)`，修改往后跳 `i += lowbit(i)`；下标从 1 开始
-- 树状数组适合能相减的运算，也常当作计数器统计逆序对，配合离散化
-- 线段树的每个节点管一段区间，查询分不相交、完全包含、部分相交三种情况；任何满足结合律的运算都能用
-- 区间修改用懒标记：完全包含时只打标记，访问孩子之前再传下去
-- 高度不固定的虚拟列表可以用树状数组维护高度的前缀和，并在树上二分找到第一个可见元素
+| 需求 | 用 |
+| --- | --- |
+| 只查询不修改 | 前缀和 |
+| 单点修改 + 区间和 | 树状数组 |
+| 区间最值、区间修改 | 线段树 |
+| 右侧比我小的有几个 | 树状数组当计数器 |
+| 线段树数组开多大 | 4n |

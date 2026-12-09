@@ -1,0 +1,121 @@
+**一句话：实例化就是把 `T` 替换成具体的类型；结果会缓存，有深度上限；条件类型的“拆开联合”就发生在这一步。**
+
+源码：`tsc/internal/checker/checker.go` 的 `instantiateType`，映射器在 `checker/mapper.go`。
+
+## 替换 T
+
+`function first<T>(list: T[]): T` 里的 `T` 本身也是一个类型对象。确定 `T` 是 `number`，就是造一个新签名，把所有的 `T` 换成 `number`。负责“把谁换成谁”的叫**映射器**（`TypeMapper`）。
+
+```text
+映射器：T → number
+first 的签名：(list: T[]) => T
+实例化之后：  (list: number[]) => number
+```
+
+## 三个优化
+
+**1. 没有 T 就跳过。**`instantiateTypeWithAlias` 开头先问 `couldContainTypeVariables`：`string`、`{ id: number }` 里根本没有类型参数，原样返回。
+
+**2. 相同的只建一次。**用 7.1 的 API 看编号：
+
+```text
+type Box<T> = { value: T }
+let a: Box<string>   编号 105
+let b: Box<string>   编号 105  ← 同一个对象
+let c: Box<number>   编号 106
+```
+
+**3. 对象类型用到才算。**一个有一百个属性的泛型接口，只访问一个属性，就只算这一个（`resolveStructuredTypeMembers` 在第一次访问成员时才执行）。
+
+## 深度上限
+
+**嵌套深度到 100，或者一条语句里总次数到 500 万，就报 `Type instantiation is excessively deep and possibly infinite`：**
+
+```go filename="tsc/internal/checker/checker.go"
+if c.instantiationDepth == 100 || c.instantiationCount >= 5_000_000 {
+	// We have reached 100 recursive type instantiations, or 5M type instantiations caused by the same statement
+	// or expression. ...
+	c.error(c.currentNode, diagnostics.Type_instantiation_is_excessively_deep_and_possibly_infinite)
+	return c.errorType
+}
+```
+
+这就是这个常见报错的来源。
+
+## 条件类型
+
+### 拆开联合发生在这里
+
+写下条件类型时，编译器就记下了：**被检查的是不是裸的类型参数**（`isDistributive: checkType.flags&TypeFlagsTypeParameter != 0`）。实例化时（`getConditionalTypeInstantiation`）：
+
+```text
+如果是裸的 T，并且 T 被换成了联合或 never：
+  对每个成员分别算，再合并
+否则：
+  整体算一次
+```
+
+这直接解释了三件事：
+
+- `[T] extends [...]` 检查的是元组，不是裸的 `T`，所以不拆
+- `boolean` 是 `false | true`，所以会被拆
+- `never` 是空联合，拆完什么都没有，结果还是 `never`
+
+### 还不能算的就先放着
+
+```ts
+function f<T>(value: T) {
+  type R = T extends string ? 1 : 2
+  const r: R = 3 // 报错：Type '3' is not assignable to type 'R'.
+}
+```
+
+在泛型函数内部 `T` 还没确定，条件类型原样保留，等调用时再算。所以函数实现里返回条件类型要用断言。
+
+## 递归：尽量写成尾递归
+
+**递归调用就是整个分支时（尾递归），`getConditionalType` 把它展开成循环，不增加深度，最多循环 1000 次。**
+
+```ts no-check
+// 尾递归
+type BuildTail<N extends number, Acc extends unknown[] = []> =
+  Acc["length"] extends N ? Acc : BuildTail<N, [...Acc, 0]>
+
+// 非尾递归：递归调用包在元组里
+type BuildNoTail<N extends number, Acc extends unknown[] = []> =
+  Acc["length"] extends N ? [] : [0, ...BuildNoTail<N, [...Acc, 0]>]
+```
+
+用 7.0.2 实测的上限（和 5.x 一样）：
+
+| 写法 | 最多 |
+| --- | --- |
+| 尾递归 | 999 层 |
+| 非尾递归 | 47 层 |
+
+非尾递归每一层都让实例化嵌套得更深，很快就碰到 100 的深度上限。**写递归的工具类型时，把中间结果放进一个累加参数里（上面的 `Acc`），让递归调用成为整个分支。**
+
+## 映射类型
+
+同态映射 `{ [K in keyof T]: ... }` 实例化时（`instantiateMappedType`）会先看 `T` 是什么：
+
+- 数组、元组：结果还是数组、元组
+- 联合：每个成员分别映射
+- 普通对象：属性用到才算
+
+## 误区
+
+1. **以为 `[T] extends [U]` 只是写法不同**：它让条件类型不再拆开联合
+2. **在泛型函数里直接返回条件类型**：`T` 没确定时条件类型不会算，返回值要断言
+3. **递归类型报“过深”就加层数**：上限是写死的，要改成尾递归
+
+## 速查
+
+| 问题 | 答案 |
+| --- | --- |
+| 实例化 | 用映射器把 `T` 换成具体类型，`instantiateType` |
+| 优化 | 没有类型参数就跳过；相同的只建一次；对象成员用到才算 |
+| 上限 | 深度 100 或总次数 500 万，报 `excessively deep` |
+| 什么时候拆联合 | 检查的是裸的类型参数，且被换成联合或 `never` |
+| 泛型函数里的条件类型 | 保持未计算，等调用时再算 |
+| 递归层数 | 尾递归 999，非尾递归 47 |

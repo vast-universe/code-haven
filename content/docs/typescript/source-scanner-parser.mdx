@@ -1,0 +1,131 @@
+**一句话：扫描器把字符串切成一个个 token，解析器把 token 组装成一棵语法树。**
+
+```text
+"const total = price * 2"
+        │ 扫描器
+        ▼
+const  total  =  price  *  2
+        │ 解析器
+        ▼
+VariableStatement
+└── VariableDeclaration
+    ├── Identifier "total"
+    └── BinaryExpression
+        ├── Identifier "price"
+        ├── AsteriskToken
+        └── NumericLiteral "2"
+```
+
+源码：`tsc/internal/scanner/scanner.go`（2919 行）、`tsc/internal/parser/parser.go`（6828 行）。
+
+## 扫描器
+
+用 7.1 的 API 扫描 `const total: number = price * 2; // 合计`，去掉空格后得到：
+
+```text
+ConstKeyword  Identifier  ColonToken  NumberKeyword  EqualsToken
+Identifier  AsteriskToken  NumericLiteral  SemicolonToken  SingleLineCommentTrivia
+```
+
+- 每个 token 都有一个种类，叫 `SyntaxKind`
+- 空格和注释叫 **trivia**，不进入语法树，但位置会保留
+- 扫描器只管切，不管语法对不对。入口是 `Scan()`，每调一次返回下一个 token
+
+### 有歧义的字符先简单切
+
+`>>` 可能是右移，也可能是 `Array<Array<number>>` 的两个结尾。**扫描器先切成两个 `>`**，解析器确定是右移时，再调用 `ReScanGreaterThanToken` 合并：
+
+```text
+扫描 "x >> 1"：  Identifier  GreaterThanToken  GreaterThanToken  ...
+重新扫描之后：   GreaterThanGreaterThanToken
+```
+
+`/`（除号还是正则）也一样，对应 `ReScanSlashToken`。
+
+## 解析器
+
+**手写的递归下降：每种语法对应一个 `parseXxx` 函数，遇到子结构就调用对应的函数。**
+
+```text
+parseStatement
+└── parseVariableStatement
+    └── parseVariableDeclaration
+        ├── parseIdentifier
+        ├── parseTypeAnnotation
+        └── parseExpression
+```
+
+类型标注 `: number` 在语法树里也是普通节点，发射时把它删掉，就完成了类型擦除。
+
+### 先试再退
+
+`(a, b) => a + b` 和 `(a, b)` 开头一样。`tryParseParenthesizedArrowFunctionExpression` 先快速判断，结果有三种：
+
+| 判断结果 | 做法 |
+| --- | --- |
+| 肯定是箭头函数 | 直接按箭头函数解析 |
+| 肯定不是 | 放弃，当普通表达式 |
+| 说不准 | `mark()` 记下位置，试着解析，失败就 `rewind()` 退回去 |
+
+`lookAhead` 也是这样实现的：记位置、往后看、退回来。
+
+### 节点的位置
+
+```text
+const total = price * 2
+BinaryExpression：pos = 13，getStart() = 14
+```
+
+**`pos` 包含前面的空格，`getStart()` 才是真正的开头。**写工具时取位置要用 `getStart()`。
+
+## 出错了也不停
+
+编辑器里的代码经常是写了一半的，所以解析器**遇到错误会补一个空节点，继续往下解析**（`createMissingIdentifier`、`createMissingList`）。
+
+```ts no-check
+const a = ;
+const b = 1
+```
+
+只报一个 `Expression expected.`，缺的表达式用一个长度为 0 的空节点补上，下一行照常解析。所以补全、跳转在代码写错时也能用。
+
+但补的时候可能猜错。少写一个右括号：
+
+```ts no-check
+function f(a, b {
+  return a
+}
+const ok = 1
+```
+
+解析器把后面的代码都当成了参数，7.0.2 报了 7 个错。**遇到一串语法错误，只看第一个。**
+
+## 改了一个字，要重新解析多少
+
+**7.0 只按整个文件重新解析，没有增量解析。**源码里原来做增量解析的位置留着 `// !!! incremental parsing` 的标记，还没移植。
+
+但没改的文件不会重新解析：语言服务按**文件内容的哈希**缓存语法树（`project/parsecache.go`），内容没变就直接拿缓存。Go 版解析很快，本站 850 个文件全部解析一共 0.05 秒，只重解析一个文件更不明显。
+
+## 误区
+
+1. **用 `pos` 当节点开头**：会把前面的空格、注释算进去，要用 `getStart()`
+2. **一串语法错误逐个修**：后面的大多是第一个错误引起的，修完第一个往往全好了
+3. **以为编辑器每敲一个字都是增量解析**：7.0 是整个文件重新解析，只是很快
+
+## 进阶：JS 文件里的 JSDoc
+
+`.js` 文件里写 `/** @type {string} */`，类型在注释里。7.0 新增了 `parser/reparser.go`：**把 JSDoc 里的类型重新解析成普通的 TS 类型节点**，挂到对应的声明上。后面的检查器就不用区分 TS 和 JS，按同一套规则处理。
+
+这也是 7.0 对 JS 文件更严格的原因：以前很多 JSDoc 的特殊写法（比如单独一个 `?` 当类型）不再支持。
+
+## 速查
+
+| 问题 | 答案 |
+| --- | --- |
+| 扫描器做什么 | 切 token，空格、注释是 trivia |
+| 有歧义的 `>>`、`/` | 先简单切，解析器需要时调用 `ReScan...` 重扫 |
+| 解析器怎么写的 | 手写递归下降，一种语法一个 `parseXxx` |
+| 有歧义的语法 | `mark()` 试着解析，失败 `rewind()` |
+| 节点的开头 | 用 `getStart()`，`pos` 含前面的空格 |
+| 语法错误 | 补空节点继续解析，只看第一个错误 |
+| 增量解析 | 7.0 没有，整个文件重解析；没改的文件按哈希复用 |

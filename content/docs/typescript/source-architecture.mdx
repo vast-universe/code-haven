@@ -1,0 +1,124 @@
+**一句话：TypeScript 7 用 Go 重写了编译器，但还是那五个阶段；变化在于解析、绑定、发射按文件并行，类型检查分给几个检查器同时做。**
+
+```text
+源代码
+  │ 1. 扫描器：切成 token           ┐
+  │ 2. 解析器：组装成语法树          ├ 每个文件互不影响，并行
+  │ 3. 绑定器：符号和控制流图        ┘
+  │ 4. 检查器：算类型、找错误         默认 4 个检查器分着做
+  │ 5. 发射器：删类型，输出 JS        每个文件互不影响，并行
+  ▼
+.js  .d.ts  .map
+```
+
+## 源码在哪
+
+[microsoft/TypeScript](https://github.com/microsoft/TypeScript)，本系列以 tag `v7.0.2`（2026 年 8 月的稳定版）为准。代码在 `tsc/internal/` 下，一个目录是一个 Go 包：
+
+| 目录 | 内容 | 主要文件（行数） |
+| --- | --- | --- |
+| `scanner` | 扫描器 | `scanner.go`（2919） |
+| `parser` | 解析器 | `parser.go`（6828） |
+| `binder` | 绑定器 | `binder.go`（2796） |
+| `checker` | 检查器 | `checker.go`（3.2 万）、`relater.go`、`flow.go`、`inference.go` |
+| `transformers`、`printer` | 转换器、打印成代码 | `printer.go`（6281） |
+| `compiler` | Program、发射调度 | `program.go`、`emitter.go` |
+| `ls`、`lsp` | 语言服务、LSP 服务器 | `completions.go`、`server.go` |
+| `api` | 给 JS 调用的接口（7.1 起） | `session.go` |
+
+**Go 代码是从原来的 TS 代码逐个函数移植的，函数名基本没变。**`checker.ts` 里的 `getUnionType`，在 `checker.go` 里还叫 `getUnionType`；只有对外公开的改成了大写开头，比如 `ParseSourceFile`。所以旧的源码分析文章，换个文件名照样能对上。
+
+文中给位置用「文件 + 函数名」，在 GitHub 文件页里搜 `) 函数名(` 就能跳到定义。
+
+## 每个阶段的入口
+
+| 阶段 | 入口 | 详见 |
+| --- | --- | --- |
+| 命令行 | `tsc/cmd/tsgo/main.go` | 本篇 |
+| 扫描、解析 | `NewScanner`、`ParseSourceFile` | [扫描器和解析器](/docs/typescript/source-scanner-parser) |
+| 绑定 | `BindSourceFile` | [绑定器](/docs/typescript/source-binder) |
+| 检查 | `NewChecker`、`checkSourceFile` | [类型的表示](/docs/typescript/source-type-representation) 等四篇 |
+| 发射 | `getScriptTransformers` | [发射器和转换器](/docs/typescript/source-emitter) |
+| 编辑器 | `lsp.NewServer` | [语言服务](/docs/typescript/source-language-service) |
+
+`main.go` 很短：第一个参数是 `--lsp` 就启动语言服务器，是 `--api` 就启动给 JS 调用的服务，否则按普通的 `tsc` 编译。**命令行、编辑器、API 是同一个可执行文件。**
+
+## 为什么快了 10 倍
+
+**两个原因：原生代码，加上多线程共享内存。**官方给的数据，VS Code 仓库的完整构建从 125.7 秒降到 10.6 秒。
+
+并行分两种：
+
+1. **解析、绑定、发射**：每个文件互不影响，一个文件一个任务，有多少核用多少核
+2. **类型检查**：文件之间互相依赖，没法完全拆开。做法是建几个检查器，**按顺序把文件轮流分给它们**（第 i 个文件给第 `i % 检查器个数` 个），每个检查器各算各的
+
+```go filename="tsc/internal/compiler/checkerpool.go"
+checkerCount := 4
+if program.SingleThreaded() {
+	checkerCount = 1
+} else if c := program.Options().Checkers; c != nil {
+	checkerCount = *c
+}
+```
+
+| 参数 | 作用 |
+| --- | --- |
+| `--checkers 8` | 用 8 个检查器，大项目更快，内存更多 |
+| `--singleThreaded` | 全部单线程，排查问题、和 6.0 比较时用 |
+
+每个检查器都有自己的类型缓存，**同一个类型在不同检查器里是不同的对象**。这带来一个后果：联合类型不能再按“创建顺序”排序，否则开几个检查器结果就不一样。见 [类型的表示](/docs/typescript/source-type-representation)。
+
+## 为什么 esbuild 也快
+
+**它只做第 1、2、5 步，跳过了类型检查。**单个文件就能处理，代价是不检查类型，要另外跑 `tsc --noEmit`。
+
+## Program：把文件组织起来
+
+`tsc` 的核心是 `NewProgram`（`compiler/program.go`）：
+
+1. 从入口文件开始解析
+2. 找到所有 `import`，解析出对应的文件，接着解析它们（并行）
+3. 加上标准库的 `lib.*.d.ts`
+
+所以 `include` 只是起点，被导入的文件都会被拉进来。一个只有一行代码的文件，`tsc --listFiles` 也会列出 83 个文件，几乎都是标准库。
+
+**检查器是懒惰的**：第一次需要类型时才创建检查器，而且只算被问到的部分。编辑器打开大项目还能流畅，靠的就是这个。
+
+## 模块解析
+
+`import "./user"` 指向哪个文件，取决于 `moduleResolution`（`module/resolver.go`），用 7.0.2 实测：
+
+| 写法 | `bundler` | `nodenext`（ESM） |
+| --- | --- | --- |
+| `"./user"` | 找到 `user.ts` | 报错，要写 `./user.js` |
+| `"./user.js"` | 找到 `user.ts` | 找到 `user.ts` |
+| `"./user.ts"` | 要开 `allowImportingTsExtensions` | 同左 |
+| `"dayjs"` | 去 `node_modules` 找 | 同左 |
+
+`node`（`node10`）和 `classic` 在 7.0 里已经删掉了。想看完整过程，运行 `tsc --traceResolution`。
+
+## 怎么读源码
+
+1. **从报错倒着找**：在 `tsc/internal/diagnostics/diagnostics_generated.go` 里搜报错的英文原文，得到一个变量名，比如 `Type_instantiation_is_excessively_deep_and_possibly_infinite`，再到 `tsc/internal/checker` 里搜它，看在什么条件下报
+2. **打印中间结果**：用 7.1 的 API 拿到语法树、类型，见 [动手用编译器 API](/docs/typescript/source-compiler-api)
+3. **看耗时**：`tsc --extendedDiagnostics` 打印每个阶段花了多久
+
+本站项目实测：850 个文件（大多是依赖里的声明文件），检查用了 0.07 秒。
+
+## 误区
+
+1. **“Go 版是重新设计的”**：不是，是逐个函数移植的，五个阶段和主要算法都没变。官方保证在 6.0 下没有错误的代码，7.0 结果一样
+2. **“升级到 7 就能用 Compiler API”**：7.0 没有稳定的 API。typescript-eslint 这类要调用编译器的工具，暂时装 `@typescript/typescript6` 继续用 6.0；新 API 从 7.1 开始提供
+3. **“6.0 是过渡版，可以跳过”**：7.0 沿用了 6.0 的新默认值，6.0 标为废弃的选项在 7.0 里直接报错。先升 6.0 把警告清掉，再升 7.0 最省事
+
+## 速查
+
+| 问题 | 答案 |
+| --- | --- |
+| 源码位置 | `microsoft/TypeScript` 的 `tsc/internal/`，tag `v7.0.2` |
+| 五个阶段 | 扫描、解析、绑定、检查、发射 |
+| 哪些并行 | 解析、绑定、发射按文件；检查分给多个检查器，默认 4 个 |
+| 调整并行 | `--checkers N`、`--singleThreaded` |
+| 一个可执行文件 | 普通编译、`--lsp` 语言服务器、`--api` 给 JS 调用 |
+| 从报错找源码 | `diagnostics_generated.go` 搜原文，得到变量名再搜 |
+| 看耗时 | `tsc --extendedDiagnostics` |

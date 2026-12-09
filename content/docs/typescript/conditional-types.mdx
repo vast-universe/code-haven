@@ -1,0 +1,119 @@
+**条件类型就是类型版的三元表达式：`T` 能赋值给 `U` 就得到 `X`，否则得到 `Y`。**
+
+```ts
+type IsString<T> = T extends string ? true : false
+
+type A = IsString<"hello"> // true
+type B = IsString<42>      // false
+```
+
+
+## 传入联合类型会被拆开
+
+**传入联合类型时，会对每个成员分别计算，再合并结果。**
+
+```ts
+type IsString<T> = T extends string ? true : false
+
+type C = IsString<"a" | 1> // boolean，也就是 true | false
+```
+
+利用这一点可以过滤联合类型，内置的 `Exclude` 就是这样写的：
+
+```ts
+type MyExclude<T, U> = T extends U ? never : T
+
+type R = MyExclude<"a" | "b" | "c", "a"> // "b" | "c"
+```
+
+不想被拆开时，用方括号包起来：
+
+```ts
+type ToArray<T> = T extends unknown ? T[] : never
+type ToArrayAll<T> = [T] extends [unknown] ? T[] : never
+
+type A = ToArray<string | number>    // string[] | number[]
+type B = ToArrayAll<string | number> // (string | number)[]
+```
+
+**判断是不是 `never`，一定要用方括号：**
+
+```ts
+type IsNeverWrong<T> = T extends never ? true : false
+type IsNever<T> = [T] extends [never] ? true : false
+
+type A = IsNeverWrong<never> // never，错了
+type B = IsNever<never>      // true
+```
+
+## infer：取出一部分
+
+**`infer` 就是模式匹配：套上模板，把某个位置的类型取出来。**
+
+```ts
+type ReturnOf<F> = F extends (...args: never[]) => infer R ? R : never
+type ElementOf<T> = T extends readonly (infer E)[] ? E : never
+type Unwrap<T> = T extends Promise<infer V> ? V : T
+
+type A = ReturnOf<() => string>     // string
+type B = ElementOf<number[]>        // number
+type C = Unwrap<Promise<boolean>>   // boolean
+```
+
+取元组的第一项和最后一项：
+
+```ts
+type First<T extends readonly unknown[]> = T extends readonly [infer F, ...unknown[]] ? F : never
+type Last<T extends readonly unknown[]> = T extends readonly [...unknown[], infer L] ? L : never
+
+type F = First<[1, 2, 3]> // 1
+type L = Last<[1, 2, 3]>  // 3
+```
+
+## 递归
+
+```ts
+type Flatten<T> = T extends readonly (infer E)[] ? Flatten<E> : T
+
+type F = Flatten<number[][][]> // number
+```
+
+递归有层数上限，超了会报 `Type instantiation is excessively deep`。**尽量写成尾递归**（递归调用就是整个分支），能到 1000 层左右；递归调用包在元组里时，几十层就到头了。原因见 [泛型实例化和条件类型](/docs/typescript/source-instantiation)。
+
+## 在函数里用的限制
+
+按参数决定返回类型，对调用方很好用：
+
+```ts
+type ResultOf<F extends "json" | "text"> = F extends "json" ? object : string
+
+declare function read<F extends "json" | "text">(format: F): ResultOf<F>
+
+const a = read("json") // object
+const b = read("text") // string
+```
+
+但**实现**这个函数时，`return` 具体的值会报错，因为编译器没法在函数内部算出条件类型。用 `as ResultOf<F>` 断言，或者改用函数重载。
+
+## 业务代码里用内置的就够了
+
+| 需求 | 用 |
+| --- | --- |
+| 从联合里去掉某些成员 | `Exclude` |
+| 去掉 null 和 undefined | `NonNullable` |
+| 函数的返回值、参数 | `ReturnType`、`Parameters` |
+| Promise 里的值 | `Awaited` |
+
+自己写条件类型，主要是在写库和通用组件的时候。
+
+## 速查
+
+| 想做什么 | 写法 |
+| --- | --- |
+| 条件判断 | `T extends U ? X : Y` |
+| 过滤联合 | `T extends U ? never : T` |
+| 不拆开联合 | `[T] extends [U]` |
+| 判断 never | `[T] extends [never]` |
+| 取返回值 | `T extends (...args: never[]) => infer R ? R : never` |
+| 取数组元素 | `T extends readonly (infer E)[] ? E : never` |
+| 取 Promise 的值 | `Awaited<T>` |

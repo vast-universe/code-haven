@@ -1,36 +1,31 @@
-手写代码题汇总。前面的文章已经实现过的，下表直接给出链接；表格下面是还没写过的高频手写题。建议先自己写一遍，再点开对照答案。
+手写代码题汇总。前面文章实现过的见下表，表格下面是其余的高频题。先自己写一遍，再点开对照。
 
 ## 已实现的手写题
 
 | 题目 | 在哪里 |
 | --- | --- |
-| 防抖、节流 | [函数和闭包](/docs/javascript/functions-and-closures) |
-| call、apply、bind | [手写 call、bind、new 和深拷贝](/docs/javascript/handwritten-basics) |
-| new、instanceof | [手写 call、bind、new 和深拷贝](/docs/javascript/handwritten-basics) |
-| 深拷贝（处理循环引用） | [手写 call、bind、new 和深拷贝](/docs/javascript/handwritten-basics) |
-| Promise、Promise.all、Promise.race | [手写 Promise](/docs/javascript/handwritten-promise) |
-| 用生成器实现 async/await | [手写 Promise](/docs/javascript/handwritten-promise) |
-| 柯里化、缓存函数结果 | [手写常用工具函数](/docs/javascript/handwritten-utils) |
-| 发布订阅（EventEmitter） | [手写常用工具函数](/docs/javascript/handwritten-utils) |
-| 数组拉平 | [手写常用工具函数](/docs/javascript/handwritten-utils) |
-| 并发控制、失败重试 | [手写常用工具函数](/docs/javascript/handwritten-utils) |
-| LRU 缓存 | [手写常用工具函数](/docs/javascript/handwritten-utils) |
-| 简易响应式（Proxy） | [Proxy 和 Reflect](/docs/javascript/proxy-and-reflect) |
+| 防抖、节流、once | [函数和闭包](/docs/javascript/functions-and-closures) |
+| call、apply、bind、new、instanceof、深拷贝 | [手写 call、bind、new 和深拷贝](/docs/javascript/handwritten-basics) |
+| Promise、all、race、用生成器实现 async | [手写 Promise](/docs/javascript/handwritten-promise) |
+| 柯里化、缓存、发布订阅、拉平、并发控制、重试、LRU | [手写常用工具函数](/docs/javascript/handwritten-utils) |
+| 简易响应式 | [Proxy 和 Reflect](/docs/javascript/proxy-and-reflect) |
 | 深度冻结 | [属性描述符和对象冻结](/docs/javascript/property-descriptors) |
+| 洗牌 | [数学运算和随机数](/docs/javascript/math) |
 | 千分位格式化 | [正则表达式](/docs/javascript/regex) |
-| 随机打乱数组（Fisher-Yates） | [数学运算和随机数](/docs/javascript/math) |
-| 简易前端路由 | [BOM](/docs/javascript/bom) |
-| 图片懒加载、等待元素出现 | [几个 Observer](/docs/javascript/observers) |
-| 带心跳和重连的 WebSocket | [实时通信](/docs/javascript/realtime) |
-| 大文件分片上传、上传进度 | [Blob、File 和文件处理](/docs/javascript/blob-and-file) |
-| Babel 插件、polyfill | [代码是怎么被编译的](/docs/javascript/compilation) |
 | 按时间计算进度的动画 | [requestAnimationFrame 和空闲调度](/docs/javascript/raf-and-idle) |
+| Babel 插件、polyfill | [代码是怎么被编译的](/docs/javascript/compilation) |
+| 简易前端路由 | [前端路由](/docs/javascript/frontend-routing) |
+| 懒加载、等待元素出现 | [几个 Observer](/docs/javascript/observers) |
+| 带心跳和重连的 WebSocket | [实时通信](/docs/javascript/realtime) |
+| 分片上传、上传进度 | [Blob、File 和文件处理](/docs/javascript/blob-and-file) |
 
-算法类的手写题（链表、树、排序、动态规划等）见数据结构和算法的 [数组、链表、栈和哈希](/docs/algorithms/interview-algo-linear)、[树、堆和图](/docs/algorithms/interview-algo-tree)、[双指针、回溯、贪心和动态规划](/docs/algorithms/interview-algo-paradigms)。
+算法类手写题见数据结构和算法的 [数组、链表、栈和哈希](/docs/algorithms/interview-algo-linear)、[树、堆和图](/docs/algorithms/interview-algo-tree)、[双指针、回溯、贪心和动态规划](/docs/algorithms/interview-algo-paradigms)。
 
 ## Promise 相关
 
 <Question title="实现 sleep，并每隔 1 秒依次打印 1、2、3" hot>
+
+**`sleep` 就是把 `setTimeout` 包成 Promise，再用 `for...of` 加 `await` 依次执行。**
 
 ```js
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -45,7 +40,7 @@ async function printEverySecond(list) {
 printEverySecond([1, 2, 3])
 ```
 
-不用 `async` 的写法：用 `reduce` 把 Promise 串起来。
+不用 `async`：用 `reduce` 把 Promise 串起来。
 
 ```js
 ;[1, 2, 3].reduce(
@@ -57,6 +52,8 @@ printEverySecond([1, 2, 3])
 </Question>
 
 <Question title="实现 Promise.allSettled" hot>
+
+**把每一项都变成“一定成功”的 Promise，成功失败都转成描述对象，再交给 `Promise.all`。**
 
 ```js
 function allSettled(iterable) {
@@ -74,11 +71,11 @@ allSettled([1, Promise.reject(new Error("x"))]).then(console.log)
 // [{ status: "fulfilled", value: 1 }, { status: "rejected", reason: Error }]
 ```
 
-思路：把每一项都变成一个“一定会成功”的 Promise，成功和失败都转换成描述对象，再交给 `Promise.all`。
-
 </Question>
 
 <Question title="红绿灯：红灯 3 秒、绿灯 2 秒、黄灯 1 秒，循环亮">
+
+**`while (true)` 里 `await sleep`，每次都让出线程，不会卡住页面。**
 
 ```js
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -98,13 +95,13 @@ async function trafficLight() {
 }
 ```
 
-`while (true)` 里有 `await`，每次都会让出线程，不会卡住页面。
-
 </Question>
 
 ## 数组和对象
 
 <Question title="实现数组的 reduce" hot>
+
+**要点：用参数个数判断有没有初始值（初始值可能就是 `undefined`）；没初始值时跳过空位取第一个元素；空数组又没初始值要报错。**
 
 ```js
 Array.prototype.myReduce = function (callback, ...rest) {
@@ -116,11 +113,8 @@ Array.prototype.myReduce = function (callback, ...rest) {
   if (rest.length > 0) {
     acc = rest[0]
   } else {
-    // 没有初始值：用第一个存在的元素作为初始值，跳过稀疏数组的空位
-    while (index < length && !(index in list)) index++
-    if (index >= length) {
-      throw new TypeError("Reduce of empty array with no initial value")
-    }
+    while (index < length && !(index in list)) index++ // 跳过稀疏数组的空位
+    if (index >= length) throw new TypeError("Reduce of empty array with no initial value")
     acc = list[index++]
   }
 
@@ -133,11 +127,11 @@ Array.prototype.myReduce = function (callback, ...rest) {
 ;[1, 2, 3].myReduce((sum, n) => sum + n, 0) // 6
 ```
 
-要点：用 `rest.length` 判断有没有传初始值，因为初始值本身可能就是 `undefined`；空数组且没有初始值要报错。
-
 </Question>
 
 <Question title="扁平数组转成树" hot>
+
+**先用 `Map` 按 id 建索引，再遍历一次挂到父节点上，O(n)。** 每个节点都用 `filter` 找子节点就变成 O(n²)。
 
 ```js
 const list = [
@@ -150,10 +144,7 @@ const list = [
 function arrayToTree(items, rootId = null) {
   const map = new Map()
   const roots = []
-
-  for (const item of items) {
-    map.set(item.id, { ...item, children: [] })
-  }
+  for (const item of items) map.set(item.id, { ...item, children: [] })
   for (const item of items) {
     const node = map.get(item.id)
     if (item.parentId === rootId) roots.push(node)
@@ -166,22 +157,19 @@ arrayToTree(list)
 // [{ id: 1, name: "前端", children: [{ id: 2, children: [{ id: 4 }] }, { id: 3 }] }]
 ```
 
-先用 `Map` 按 id 建索引，再遍历一次挂到父节点上，时间复杂度是 O(n)。如果每个节点都用 `filter` 去找子节点，就变成了 O(n²)。
-
 </Question>
 
 <Question title="深度比较两个值是否相等（isEqual）">
 
+**先 `Object.is`，再比原型、处理循环引用和特殊对象，最后递归比较所有自有键。**
+
 ```js
 function isEqual(a, b, seen = new WeakMap()) {
   if (Object.is(a, b)) return true
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
-    return false
-  }
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false
   if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false
 
-  // 处理循环引用：这一对已经在比较中了
-  if (seen.get(a) === b) return true
+  if (seen.get(a) === b) return true // 这一对已经在比较中
   seen.set(a, b)
 
   if (a instanceof Date) return a.getTime() === b.getTime()
@@ -194,37 +182,32 @@ function isEqual(a, b, seen = new WeakMap()) {
 }
 
 isEqual({ a: [1, { b: 2 }] }, { a: [1, { b: 2 }] }) // true
-isEqual({ a: 1 }, { a: 1, b: undefined }) // false
+isEqual({ a: 1 }, { a: 1, b: undefined })           // false
 ```
 
-这个版本没有处理 `Map` 和 `Set`，需要的话按条目逐个比较。
+没有处理 `Map` 和 `Set`，需要的话按条目逐个比。
 
 </Question>
 
 <Question title="解析 URL 的查询参数">
 
-能用内置 API 就用内置的：
+**能用内置的就用 `URLSearchParams`；要支持同名参数变数组，就手写：只按第一个等号拆，`+` 表示空格。**
 
 ```js
-const query = Object.fromEntries(new URL(location.href).searchParams)
+const query = Object.fromEntries(new URL(location.href).searchParams) // 同名只留最后一个
 ```
-
-但同名参数只会保留最后一个。手写一个支持数组的版本：
 
 ```js
 function parseQuery(url) {
   const result = {}
   const search = url.split("#")[0].split("?")[1] ?? ""
+  const decode = (s) => decodeURIComponent(s.replace(/\+/g, " "))
 
   for (const pair of search.split("&")) {
     if (!pair) continue
     const index = pair.indexOf("=")
-    const rawKey = index === -1 ? pair : pair.slice(0, index)
-    const rawValue = index === -1 ? "" : pair.slice(index + 1)
-    const decode = (s) => decodeURIComponent(s.replace(/\+/g, " "))
-    const key = decode(rawKey)
-    const value = decode(rawValue)
-
+    const key = decode(index === -1 ? pair : pair.slice(0, index))
+    const value = decode(index === -1 ? "" : pair.slice(index + 1))
     if (key in result) result[key] = [].concat(result[key], value)
     else result[key] = value
   }
@@ -235,13 +218,13 @@ parseQuery("https://a.com/?tag=js&tag=css&q=%E5%89%8D%E7%AB%AF&empty")
 // { tag: ["js", "css"], q: "前端", empty: "" }
 ```
 
-要点：值里可能有等号，所以只按第一个等号拆分；查询字符串里的加号表示空格。
-
 </Question>
 
 ## 函数
 
 <Question title="实现 once：函数只执行一次">
+
+**闭包里记一个 `done` 标记和第一次的结果，之后都返回它。**
 
 ```js
 function once(fn) {
@@ -269,6 +252,8 @@ init() // 不再打印，返回 42
 
 <Question title="实现一个简单的模板引擎">
 
+**`replace` 传函数做替换，`reduce` 加可选链按路径取值。** 插入用户内容到 HTML 前记得转义。
+
 ```js
 function render(template, data) {
   return template.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, path) => {
@@ -283,7 +268,5 @@ render("你好，{{ user.name }}，你有 {{ count }} 条消息", {
 })
 // "你好，小明，你有 3 条消息"
 ```
-
-用 `replace` 传函数做替换，用 `reduce` 加可选链按路径取值。插入的内容如果来自用户、又要放进 HTML，记得先转义。
 
 </Question>

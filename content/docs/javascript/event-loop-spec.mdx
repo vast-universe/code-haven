@@ -1,161 +1,106 @@
-[事件循环](/docs/javascript/event-loop) 讲了“同步代码 → 微任务 → 宏任务”这个口诀，日常判断输出顺序已经够用。这一篇按规范把细节补全：一轮事件循环到底有哪几步、微任务检查点在什么时候执行、渲染在什么时候发生、为什么 `return Promise.resolve()` 会多出两轮微任务。
+**按 HTML 规范，一轮事件循环是：取一个任务执行 → 清空微任务 → 有渲染机会就更新渲染 → 空闲时跑 idle 回调。** 另外，每个回调执行完、调用栈变空时都会清空一次微任务。
 
-规范描述的是行为模型，浏览器在不违背规范的前提下可以有自己的实现，比如任务的优先级调度。
+```text
+任务队列（一次取一个）
+  → 微任务检查点（全部清空）
+  → 更新渲染（resize、scroll、rAF、布局、ResizeObserver、IntersectionObserver、绘制）
+  → requestIdleCallback
+  → 下一轮
+```
+
+日常判断输出顺序，“同步 → 微任务 → 宏任务”就够了。这篇把规范细节补全。规范描述的是行为模型，浏览器可以有自己的调度策略。
 
 ## 两份规范的分工
 
-| 规范 | 定义了什么 |
+| 规范 | 定义什么 |
 | --- | --- |
-| ECMAScript | 语言本身：Promise、`async` 函数，以及“作业”（Job）的概念。它只说要把一个作业交给宿主排队，不管怎么排 |
-| HTML | 浏览器的事件循环：任务队列、微任务队列、什么时候渲染、定时器的规则 |
+| ECMAScript | 语言本身：Promise、`async`，以及“作业”（Job）。只说把作业交给宿主排队 |
+| HTML | 浏览器的事件循环：任务队列、微任务队列、渲染时机、定时器规则 |
 
-Promise 的回调在 ECMAScript 里是一个作业，浏览器把它放进微任务队列；Node.js 有自己的实现，见 [Node.js 的事件循环](/docs/javascript/node-event-loop)。
+Promise 回调在 ECMAScript 里是作业，浏览器把它放进微任务队列；Node.js 有自己的实现。
 
-## 一轮事件循环的步骤
+## 任务来源
 
-HTML 规范里，窗口的事件循环每一轮大致是：
+**“宏任务”在规范里叫任务，每个任务都有来源：**
 
-1. **选一个任务队列**，取出里面最早的一个任务，执行它
-2. **执行微任务检查点**：把微任务队列清空，包括清空过程中新加入的微任务
-3. **更新渲染**：如果这一轮有渲染机会，执行和渲染相关的一系列步骤
-4. 如果什么事都没有，并且还有空闲时间，执行 `requestIdleCallback` 的回调
-5. 回到第 1 步
-
-注意第 1 步只取**一个**任务，而第 2 步要把微任务**全部**清空。这就是“一个宏任务、一批微任务”的来源。
-
-## 任务来源和任务队列
-
-“宏任务”在规范里就叫任务（task）。每个任务都有一个**任务来源**：
-
-| 任务来源 | 例子 |
+| 来源 | 例子 |
 | --- | --- |
-| DOM 操作 | 某些 DOM 变化后需要异步做的事 |
-| 用户交互 | 点击、键盘、输入等事件 |
-| 网络 | `fetch`、`XMLHttpRequest` 的回调，`WebSocket` 消息 |
-| 历史遍历 | `popstate` 等 |
+| 用户交互 | 点击、键盘、输入 |
+| 网络 | `fetch` 回调、`WebSocket` 消息 |
 | 定时器 | `setTimeout`、`setInterval` |
 | 消息 | `postMessage`、`MessageChannel` |
+| 历史遍历 | `popstate` |
 
-关键点：
+- **同一来源的任务按顺序执行**
+- **不同来源谁先，规范没规定**：很多浏览器会优先处理用户输入
 
-- **同一个来源的任务，一定按顺序执行**：两个 `setTimeout` 先到期的先执行
-- **不同来源的任务，规范没有规定谁先谁后**：浏览器可以按自己的策略挑选。比如很多浏览器会优先处理用户输入，让页面响应更及时
-
-所以“`setTimeout` 和网络回调谁先执行”这类问题没有固定答案，不要写依赖这种顺序的代码。
+所以“`setTimeout` 和网络回调谁先”没有固定答案，别写依赖它的代码。
 
 ## 微任务检查点
 
-### 什么时候执行
+**每个回调执行完、调用栈为空时，都会清空一次微任务**，不只是每个任务结束后。回调包括事件监听、rAF、Observer 回调等。
 
-微任务检查点不只是在“每个任务结束后”才执行。规范规定：**每次一个回调执行完、调用栈变空时**，都要执行一次微任务检查点。
-
-这里的“回调”包括事件监听函数、`requestAnimationFrame` 回调、Observer 的回调等。所以同一个任务里，如果浏览器依次调用了好几个回调，每个回调之间都会清空一次微任务。
-
-### 用户点击和 click() 的区别
+**用户点击和代码调 `click()` 结果不一样：**
 
 ```js
 button.addEventListener("click", () => {
   Promise.resolve().then(() => console.log("微任务 1"))
   console.log("监听 1")
 })
-
 button.addEventListener("click", () => {
   Promise.resolve().then(() => console.log("微任务 2"))
   console.log("监听 2")
 })
 ```
 
-**用户真的点击**按钮时，输出：
+| 触发方式 | 输出 |
+| --- | --- |
+| 用户真的点 | 监听 1、微任务 1、监听 2、微任务 2 |
+| 代码 `button.click()` | 监听 1、监听 2、微任务 1、微任务 2 |
 
-```text
-监听 1
-微任务 1
-监听 2
-微任务 2
-```
+用户点击时浏览器逐个调用监听，每个之后栈都空了；`click()` 是在你的脚本里同步调用的，栈上还有调用它的代码，要等脚本结束才清空。测试事件逻辑时要注意。
 
-浏览器逐个调用监听函数，每个监听执行完调用栈都是空的，于是立刻清空微任务。
+**微任务有：** Promise 回调、`await` 之后的代码、`queueMicrotask`、`MutationObserver` 回调。
 
-**在代码里调用 `button.click()`** 时，输出：
+## 更新渲染
 
-```text
-监听 1
-监听 2
-微任务 1
-微任务 2
-```
+**不是每轮都渲染。** 屏幕需要新一帧时（60Hz 约每 16.7ms）才有渲染机会；页面在后台或没变化也可以跳过。所以一个任务里改一百次样式，屏幕上只出现最后的结果。
 
-`button.click()` 是在你的脚本里同步调用的，两个监听执行完时，调用栈上还有调用 `click()` 的那段脚本，栈不为空，微任务要等这段脚本执行完才清空。
+**有渲染机会时的顺序：**
 
-这会带来实际的差别：比如在第一个监听里用 `await` 之后再调用 `event.preventDefault()`，用户点击时已经来不及了（事件已经派发完了），用代码触发时却可能“看起来有效”。测试事件处理逻辑时要注意这一点。
-
-### 哪些是微任务
-
-- Promise 的 `then`、`catch`、`finally` 回调
-- `await` 之后的代码
-- `queueMicrotask` 的回调
-- `MutationObserver` 的回调，见 [几个 Observer](/docs/javascript/observers)
-
-## 更新渲染这一步
-
-### 渲染机会
-
-浏览器不会每一轮都渲染。只有到了屏幕需要新的一帧的时候（比如 60Hz 屏幕大约每 16.7 毫秒一次），才算有“渲染机会”。页面在后台、或者这一帧什么都没变，浏览器也可以跳过渲染。
-
-所以一个任务里改了一百次样式，屏幕上也只会出现最后的结果：中间的状态根本没有被渲染。
-
-### 渲染前后要做的事
-
-有渲染机会时，按规范大致的顺序执行：
-
-1. 处理窗口尺寸变化，触发 `resize` 事件
-2. 处理滚动，触发 `scroll` 事件
-3. 检查媒体查询的变化，触发 `matchMedia` 的 `change` 事件
-4. 更新 CSS 动画、Web Animations，触发相关事件
-5. 处理全屏的变化
-6. **执行 `requestAnimationFrame` 的回调**
+1. `resize` 事件
+2. `scroll` 事件
+3. 媒体查询 `change`
+4. 更新 CSS 动画、Web Animations
+5. 全屏变化
+6. **`requestAnimationFrame` 回调**
 7. 样式计算、布局
-8. **执行 `ResizeObserver` 的回调**；回调里又改了尺寸，就重新计算布局，再检查一次
-9. **执行 `IntersectionObserver` 的观察步骤**
-10. 绘制，把结果交给合成线程
+8. **`ResizeObserver` 回调**（改了尺寸就再布局、再检查）
+9. **`IntersectionObserver` 观察**
+10. 绘制，交给合成线程
 
-几个直接的推论：
+推论：
 
-- `scroll`、`resize` 事件每帧最多触发一次，本身已经和渲染节奏对齐
-- `requestAnimationFrame` 的回调在布局之前执行，在里面改样式，这一帧就能画出来
-- `ResizeObserver` 在布局之后执行，所以能拿到准确的尺寸；在回调里改尺寸会导致同一帧里再布局一次
-- 每个回调之后都有微任务检查点，所以 rAF 回调里的 `Promise.then` 也在绘制之前执行
+- `scroll`、`resize` 每帧最多一次，已经和渲染对齐
+- rAF 在布局前执行，里面改样式这一帧就能画出来
+- `ResizeObserver` 在布局后，拿到的尺寸准确；回调里改尺寸会同帧再布局
+- rAF 回调里的 `Promise.then` 也在绘制前执行
 
-## Promise 在规范里的步骤
+## Promise 的轮次
 
-### then 的回调什么时候入队
+**`then` 的回调永远不同步执行：** Promise 还在等待就记进反应列表，完成时把回调作为微任务入队；已经完成就立刻入队。
 
-```js
-const p = new Promise((resolve) => setTimeout(resolve, 1000))
-p.then(callback)
-```
+**用 Promise 或 thenable 去 resolve 另一个 Promise，多两轮微任务**（规范里的 NewPromiseResolveThenableJob）：
 
-- 调用 `then` 时，如果 `p` 还在等待，就把回调记到 `p` 的反应列表里，什么都不入队
-- `p` 完成时，把反应列表里的每个回调**作为一个微任务**放进队列
-- 如果调用 `then` 时 `p` 已经完成了，就立刻把回调放进微任务队列
-
-所以 `then` 的回调永远不会同步执行，哪怕 Promise 早就完成了。
-
-### resolve 一个 Promise 为什么多两轮
-
-用一个 Promise（或任何带 `then` 方法的对象）去 resolve 另一个 Promise 时，规范规定要排一个专门的作业 NewPromiseResolveThenableJob：
-
-1. 第一轮微任务：执行这个作业，调用内层 Promise 的 `then`，注册“完成后通知外层”
-2. 第二轮微任务：内层 Promise 已经完成，执行刚注册的回调，外层 Promise 才完成
-3. 第三轮微任务：外层 Promise 的 `then` 回调执行
-
-相比直接 resolve 一个普通值，多了两轮。这就是经典题里 `return Promise.resolve(4)` 让 `4` 排到 `3` 后面的原因：
+1. 第一轮：调内层的 `then`，注册“完成后通知外层”
+2. 第二轮：内层已完成，执行回调，外层才完成
+3. 第三轮：外层的 `then` 回调执行
 
 ```js
 Promise.resolve()
   .then(() => {
     console.log(0)
-    return Promise.resolve(4) // 返回 Promise：多两轮
+    return Promise.resolve(4) // 多两轮
   })
   .then((res) => console.log(res))
 
@@ -168,66 +113,42 @@ Promise.resolve()
 // 0 1 2 3 4 5
 ```
 
-完整的分析见 [异步和事件循环](/docs/javascript/interview-async) 里的输出顺序题。
+**`await` 原生 Promise 只用一轮**：它直接用这个 Promise，不再包一层。ES2019 之前要三轮，所以一些旧文章的结果和现在不一样。`await` 自定义 thenable 仍多两轮。
 
-### await 用了几轮
+**`async` 函数 `return` 一个 Promise 也多两轮。** `return await` 轮次更少，`try` 能接住错误，调用栈更完整。
 
-`await value` 在规范里大致等于：
+## 常见误区
 
-1. 用 `PromiseResolve` 把 `value` 变成 Promise：如果它**已经是原生 Promise**，直接用它，不再包一层
-2. 在这个 Promise 上注册“完成后恢复函数执行”的回调
-3. 暂停函数，把执行上下文从调用栈上移下来
+1. **以为一个任务里改了很多次样式就会渲染很多次**：只渲染最终结果
+2. **微任务里不停创建微任务**：永远到不了渲染，页面卡死，比长任务更隐蔽
+3. **依赖不同来源任务的先后**：规范没规定
+4. **用旧文章的 `await` 轮次推结果**：ES2019 之后少了两轮
 
-所以 `await` 一个已经完成的原生 Promise，函数在**下一轮微任务**就恢复了，只用一轮。ES2019 之前的规范会多包一层 Promise，要三轮，这就是一些旧文章里输出顺序和现在不一样的原因。
+## 进阶
 
-`await` 一个自定义的 thenable 对象，仍然要走 NewPromiseResolveThenableJob，多两轮。
+**定时器规则：**
 
-### async 函数返回一个 Promise
+- 延迟小于 0 按 0
+- 嵌套超过 5 层后，最小延迟 4 毫秒
+- 时间到只是入队，还要等前面的任务
+- 后台标签页通常最多每秒一次；Chrome 对隐藏较久的页面会合并到每分钟一次（有音频等例外）
 
-```js
-async function getData() {
-  return fetchSomething() // 返回的是一个 Promise
-}
-```
+和屏幕同步用 rAF；要精确时间就记开始时间，用 `performance.now()` 算实际经过多久。
 
-`async` 函数的 `return` 相当于用返回值去 resolve 函数自己的那个 Promise。返回值是 Promise 时，同样要多两轮微任务。`return await fetchSomething()` 反而会少一些轮次，而且出错时 `try` / `catch` 能捕获到、调用栈也更完整，所以在 `try` 块里返回 Promise 时，建议写 `return await`。
+**其他事件循环**：每个 Worker 有自己的事件循环，没有“更新渲染”；同源能互相访问的窗口共用一个事件循环，跨站 iframe 在另一个进程，有自己的。
 
-## 定时器的规则
+**React 调度器为什么用 `MessageChannel`**：它要在一帧里多次让出主线程又不想等太久。消息是普通任务，执行完就有机会处理输入和渲染，`requestIdleCallback` 太不确定。
 
-HTML 规范对 `setTimeout` 和 `setInterval` 有几条规定：
+## 速查
 
-- 延迟小于 0 按 0 处理
-- **嵌套超过 5 层**之后（定时器回调里又设置定时器，反复嵌套），最小延迟被限制为 4 毫秒
-- 时间到了只是把任务放进队列，还要等前面的任务执行完
-
-浏览器还会额外节流：
-
-- 后台标签页里的定时器，通常最多每秒执行一次
-- Chrome 对隐藏了较长时间的页面，会进一步把定时器合并到每分钟执行一次（有音频播放等情况除外）
-
-需要和屏幕同步用 `requestAnimationFrame`；需要精确的时间，记录开始时间，用 `performance.now()` 计算实际经过了多久。
-
-## 其他事件循环
-
-- 每个 Worker 有自己独立的事件循环，没有“更新渲染”这一步
-- 同源、可以互相访问的窗口（比如页面和它用 `window.open` 打开的同源页面）共用一个事件循环；跨站的 iframe 在另一个进程里，有自己的事件循环，见 [浏览器的多进程架构](/docs/javascript/browser-architecture)
-
-## 常见问题
-
-### 微任务里不断创建微任务
-
-微任务检查点要把队列清空才结束，在微任务里不停地创建新的微任务，就永远到不了渲染那一步，页面会卡死。这和长任务的效果一样，只是更隐蔽。
-
-### 为什么 React 不用 requestIdleCallback
-
-React 的调度器需要在一帧里多次让出主线程、又不想等太久，所以主要用 `MessageChannel` 来安排任务。消息是一个普通的任务，执行完就会有机会处理用户输入和渲染，见 [requestAnimationFrame 和空闲调度](/docs/javascript/raf-and-idle)。
-
-## 小结
-
-- ECMAScript 定义作业，HTML 定义事件循环；Promise 回调由浏览器放进微任务队列
-- 每轮：执行一个任务 → 清空微任务 → 有渲染机会就更新渲染 → 空闲时执行 idle 回调
-- 同一来源的任务按顺序，不同来源的任务没有规定的先后
-- 每个回调执行完、调用栈为空时都会清空微任务：用户点击时监听之间会清空，代码调用 `click()` 时不会
-- 渲染步骤里依次是 `resize`、`scroll`、动画、rAF、布局、ResizeObserver、IntersectionObserver、绘制
-- resolve 一个 thenable 多两轮微任务；`await` 原生 Promise 只用一轮
-- 定时器嵌套超过 5 层最小 4 毫秒，后台页面会被进一步节流
+| 问题 | 答案 |
+| --- | --- |
+| 每轮取几个任务 | 一个 |
+| 微任务什么时候清空 | 每个回调后栈为空时 |
+| 同来源任务 | 按顺序 |
+| 不同来源 | 没有规定 |
+| rAF 时机 | 渲染步骤里、布局之前 |
+| ResizeObserver 时机 | 布局之后 |
+| resolve 一个 Promise | 多两轮微任务 |
+| `await` 原生 Promise | 一轮 |
+| 定时器嵌套 5 层后 | 最少 4ms |

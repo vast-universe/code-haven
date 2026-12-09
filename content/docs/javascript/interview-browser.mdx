@@ -1,103 +1,82 @@
-浏览器原理、DOM 事件、存储、内存、性能和安全相关的面试题。
-
-<Callout title="网络相关的题目">
-  HTTP、缓存、跨域、HTTPS、TCP 等网络题目有更完整的一套，见计算机网络的 [网络基础和 TCP](/docs/network/interview-network-basics)、[HTTP 和 HTTPS](/docs/network/interview-http)、[跨域、安全和性能](/docs/network/interview-network-practice)。
-</Callout>
+浏览器原理、事件、存储、内存、性能和安全的面试题。HTTP、缓存、跨域、TCP 的完整题目见计算机网络的 [网络基础和 TCP](/docs/network/interview-network-basics)、[HTTP 和 HTTPS](/docs/network/interview-http)、[跨域、安全和性能](/docs/network/interview-network-practice)。
 
 ## 渲染和加载
 
 <Question title="从输入 URL 到页面显示，发生了什么？" hot>
 
-1. **解析 URL**，先查浏览器缓存，有可用的强缓存就直接用
-2. **DNS 解析**：把域名解析成 IP，依次查浏览器、系统、DNS 服务器的缓存
-3. **建立连接**：TCP 三次握手，HTTPS 还要 TLS 握手；HTTP/3 用基于 UDP 的 QUIC
-4. **发送请求、接收响应**：服务器返回 HTML，可能是 200，也可能是 304（协商缓存命中）
-5. **解析和渲染**：解析 HTML 生成 DOM，解析 CSS 生成 CSSOM，合成渲染树，然后布局、绘制、合成，显示到屏幕上
-6. **加载其他资源**：解析过程中遇到 CSS、JS、图片再分别请求，`script` 可能阻塞解析
+**查缓存 → DNS → 建连接 → 请求响应 → 解析渲染 → 加载其他资源。**
 
-渲染部分详见 [浏览器渲染原理](/docs/javascript/browser-rendering)。进程之间怎么配合见 [浏览器的多进程架构](/docs/javascript/browser-architecture)。
+1. 解析 URL，有可用的强缓存直接用
+2. DNS：浏览器、系统、DNS 服务器逐级查
+3. TCP 三次握手，HTTPS 再加 TLS；HTTP/3 用基于 UDP 的 QUIC
+4. 收到 HTML，200 或 304
+5. 解析 HTML 得 DOM、CSS 得 CSSOM，样式、布局、绘制、合成，显示到屏幕
+6. 解析中遇到 CSS、JS、图片再请求，普通 `script` 会阻塞解析
 
 </Question>
 
 <Question title="强缓存和协商缓存有什么区别？" hot>
 
-- **强缓存**：在有效期内直接用本地缓存，不发请求。由响应头 `Cache-Control: max-age=秒数` 控制，旧的 `Expires` 优先级更低
-- **协商缓存**：过了有效期，带上标识问服务器“有没有变”。没变返回 304，浏览器继续用缓存；变了返回 200 和新内容
-  - `ETag` 配合请求头 `If-None-Match`：按内容的标识比较，更准确
-  - `Last-Modified` 配合 `If-Modified-Since`：按修改时间比较，精度只到秒
+**强缓存有效期内不发请求；协商缓存带标识问服务器，没变返回 304。**
 
-常见的做法：带哈希的静态文件（如 `app.3f9a.js`）设很长的强缓存，HTML 用协商缓存，这样发版后能立刻拿到新文件。
+- 强缓存：`Cache-Control: max-age=秒数`，旧的 `Expires` 优先级更低
+- 协商缓存：`ETag` + `If-None-Match`（按内容，更准）；`Last-Modified` + `If-Modified-Since`（按时间，精度到秒）
+
+带哈希的静态文件设长强缓存，HTML 用协商缓存，发版后立刻能拿到新文件。
 
 </Question>
 
 <Question title="什么是重排和重绘？怎么减少？" hot>
 
-- **重排**：元素的几何信息变了（宽高、位置、增删元素、字号），要重新计算布局，代价最大
-- **重绘**：只是外观变了（颜色、背景、阴影），不用重新布局
-- 改 `transform`、`opacity` 只需要合成，最便宜
+**重排是几何信息变了要重新布局，代价最大；重绘是只改外观；改 `transform`、`opacity` 只要合成，最便宜。**
 
-减少的办法：
-
-- 不要交替读写布局属性（`offsetHeight`、`getBoundingClientRect` 等），先统一读再统一写
-- 批量修改样式时切换 class，批量插入元素用 `DocumentFragment`
+- 不交替读写布局属性（`offsetHeight`、`getBoundingClientRect`），先读完再统一写
+- 批量改样式切换 class，批量插入用 `DocumentFragment`
 - 动画只改 `transform` 和 `opacity`
-- 频繁变化的元素脱离文档流，或者用 `will-change` 提升为单独的图层
+- 频繁变化的元素用 `will-change` 提升为单独图层
 
 </Question>
 
 <Question title="script 标签的 defer 和 async 有什么区别？" hot>
 
-两者都不会在下载时阻塞 HTML 解析，区别在执行时机：
+**都不阻塞下载时的解析；`defer` 等解析完按顺序执行，`async` 下载完立刻执行、谁先下完谁先。**
 
-- `defer`：等 HTML 解析完再执行，多个 `defer` 按书写顺序执行，在 `DOMContentLoaded` 之前
-- `async`：下载完立刻执行，执行时会暂停解析，多个 `async` 谁先下载完谁先执行
-
-依赖 DOM 或互相依赖的脚本用 `defer`；独立的第三方脚本（统计、广告）用 `async`。`type="module"` 默认和 `defer` 一样。
+- `defer`：在 `DOMContentLoaded` 之前，适合依赖 DOM、互相依赖的脚本
+- `async`：执行时会暂停解析，适合统计、广告这类独立脚本
+- `type="module"` 默认同 `defer`
 
 </Question>
 
 <Question title="DOMContentLoaded 和 load 有什么区别？">
 
-- `DOMContentLoaded`：HTML 解析完成、`defer` 脚本执行完就触发，不等图片和 iframe
-- `load`：页面上所有资源（图片、样式、iframe）都加载完才触发
-
-操作 DOM 只要等 `DOMContentLoaded`。
+**`DOMContentLoaded` 是 HTML 解析完、`defer` 脚本执行完；`load` 要等图片、样式、iframe 全部加载完。** 操作 DOM 只要等前者。
 
 </Question>
 
 <Question title="浏览器有哪些进程？为什么要多进程？" hot>
 
-以 Chrome 为例：
+**浏览器进程管界面和权限，渲染进程管网页内容并在沙箱里，GPU 进程负责显示，还有网络、存储服务。多进程换来稳定和安全，代价是内存。**
 
-- **浏览器进程**：地址栏等界面，管理其他进程，处理导航和需要高权限的操作
-- **渲染进程**：解析 HTML、CSS，执行 JS，布局和绘制；运行在沙箱里，不能直接访问文件和网络
-- **GPU 进程**：合成画面并显示
-- **网络服务、存储服务**，以及音视频、扩展等进程
-
-多进程的好处是稳定和安全：一个页面崩溃或卡死不影响其他页面；渲染进程被攻破也被沙箱限制。代价是内存占用更大。
-
-渲染进程按**站点**（协议加可注册域名）分配，跨站的 iframe 也在单独的进程里，这叫站点隔离，用来防御 Spectre 这类读取同进程内存的攻击。详见 [浏览器的多进程架构](/docs/javascript/browser-architecture)。
+- 一个页面崩溃或卡死不影响其他页面
+- 渲染进程被攻破也受沙箱限制
+- 渲染进程按**站点**（协议 + 可注册域名）分配，跨站 iframe 也单独进程，这叫站点隔离，防 Spectre 这类读同进程内存的攻击
 
 </Question>
 
 <Question title="为什么 transform 动画比改 top、left 更流畅？" hot>
 
-改 `top`、`left` 会触发重新布局、绘制，这些都在主线程上完成，主线程一忙动画就卡。
-
-`transform` 和 `opacity` 只改变图层的位置和透明度，元素在单独的合成图层上时，**合成线程**自己就能完成这一帧，不需要重新布局和绘制，主线程在执行长任务时也不受影响。
-
-但图层不是越多越好，每个图层都占 GPU 内存，`will-change` 只加在真正要做动画的元素上。详见 [浏览器渲染原理](/docs/javascript/browser-rendering)。
+**`top`、`left` 要在主线程重新布局和绘制；`transform`、`opacity` 只改图层的位置和透明度，合成线程自己就能完成，主线程忙也不卡。** 但图层占 GPU 内存，`will-change` 只加在真正要动的元素上。
 
 </Question>
 
 <Question title="SharedArrayBuffer 为什么需要跨源隔离？">
 
-共享内存可以用来构造非常精确的计时器，而精确计时是 Spectre 这类侧信道攻击的前提。所以浏览器要求页面设置：
+**共享内存能做出精确计时器，这是 Spectre 攻击的前提。** 页面要设置：
 
 - `Cross-Origin-Opener-Policy: same-origin`
 - `Cross-Origin-Embedder-Policy: require-corp`（或 `credentialless`）
 
-证明页面里没有未经许可的跨源资源之后，`crossOriginIsolated` 为 `true`，才能使用 `SharedArrayBuffer`。多线程读写共享内存时要用 `Atomics` 保证原子性和顺序。详见 [SharedArrayBuffer 和 Atomics](/docs/javascript/shared-memory)。
+`crossOriginIsolated` 为 `true` 才能用。多线程读写要用 `Atomics`。
 
 </Question>
 
@@ -105,35 +84,32 @@
 
 <Question title="说说事件冒泡、捕获和事件委托" hot>
 
-事件传播分三个阶段：从 `window` 往下传到目标元素（捕获），到达目标，再从目标往上传回 `window`（冒泡）。`addEventListener` 默认在冒泡阶段触发，第三个参数传 `{ capture: true }` 改成捕获阶段。
+**事件先从 `window` 往下捕获到目标，再从目标往上冒泡；委托就是利用冒泡，只在父元素绑一个监听。**
 
-事件委托：利用冒泡，只在父元素上绑定一个监听，通过 `event.target.closest(...)` 判断点的是哪个子元素。好处是监听少，动态添加的子元素也不用重新绑定。
-
-`stopPropagation` 阻止继续传播，`preventDefault` 阻止默认行为（如链接跳转、表单提交）。
-
-详见 [事件](/docs/javascript/events)。
+- `addEventListener` 默认冒泡阶段触发，`{ capture: true }` 改成捕获
+- 委托用 `event.target.closest(...)` 找到点的是哪个子元素；监听少，动态添加的元素不用重新绑
+- `stopPropagation` 阻止传播，`preventDefault` 阻止默认行为
 
 </Question>
 
 <Question title="event.target 和 event.currentTarget 有什么区别？">
 
-- `target`：真正触发事件的元素，比如被点击的那个按钮里的图标
-- `currentTarget`：当前正在执行监听函数的元素，也就是绑定监听的那个元素
-
-事件委托时，`currentTarget` 是父元素，`target` 是被点的子元素。
+**`target` 是真正被点的元素，`currentTarget` 是绑定监听的元素。** 委托时 `currentTarget` 是父元素，`target` 是被点的子元素。
 
 </Question>
 
 <Question title="localStorage、sessionStorage 和 Cookie 有什么区别？" hot>
 
+**偏好设置用 `localStorage`，当前标签页临时数据用 `sessionStorage`，登录凭证用服务器设置的 `HttpOnly` Cookie。**
+
 | 对比项 | localStorage | sessionStorage | Cookie |
 | --- | --- | --- | --- |
 | 容量 | 约 5MB | 约 5MB | 约 4KB |
-| 有效期 | 永久 | 关闭标签页就清除 | 可设置过期时间 |
+| 有效期 | 永久 | 关标签页清除 | 可设置 |
 | 随请求发送 | 不会 | 不会 | 会 |
-| 共享范围 | 同源的所有标签页 | 当前标签页 | 按 domain 和 path |
+| 共享范围 | 同源所有标签页 | 当前标签页 | 按 domain 和 path |
 
-登录凭证用服务器设置的 `HttpOnly` Cookie；偏好设置用 `localStorage`；不要在 `localStorage` 存敏感信息。详见 [本地存储](/docs/javascript/storage)。
+不要在 `localStorage` 存敏感信息。
 
 </Question>
 
@@ -141,55 +117,55 @@
 
 <Question title="V8 的新生代和老生代分别怎么回收？">
 
-- **新生代**：分成两个半区，新对象在其中一个里分配。满了就把存活的对象复制到另一个半区，原来的整个清空，两个半区互换（Scavenge）。成本只和存活对象的数量有关，活过两次就晋升到老生代
-- **老生代**：用标记清除，碎片严重的页再做整理。为了减少停顿，标记是增量和并发进行的
-- 老对象引用新对象、以及并发标记期间修改引用，都靠**写屏障**记录，避免漏标
+**新生代用复制（Scavenge），老生代用标记清除加整理。**
 
-详见 [内存管理和垃圾回收](/docs/javascript/memory-and-gc)。
+- 新生代两个半区，满了把存活对象复制到另一个，清空原来的；成本只和存活对象有关，活过两次晋升
+- 老生代标记清除，碎片严重的页整理；标记增量、并发进行
+- 跨代引用和并发标记期间的引用修改，都靠写屏障记录，避免漏标
 
 </Question>
 
 <Question title="JS 的垃圾回收机制是怎样的？" hot>
 
-判断标准是**可达性**：从全局变量、调用栈等“根”出发，能访问到的对象保留，访问不到的回收。
+**看可达性：从全局、调用栈等根出发访问得到就保留，访问不到就回收。**
 
-主要算法是标记清除：先从根出发标记所有能访问到的对象，再清除没有标记的。它能处理循环引用，这是它比引用计数好的地方。
-
-V8 还做了分代回收：新创建的对象放在新生代，用复制的方式频繁、快速地回收；活得久的对象晋升到老生代，用标记清除加标记整理。为了减少卡顿，标记工作会拆成小块，或放到后台线程进行。
-
-详见 [内存管理和垃圾回收](/docs/javascript/memory-and-gc)。
+- 主要算法是标记清除，能处理循环引用，比引用计数好
+- V8 分代：新对象在新生代快速复制回收，活得久的晋升老生代
+- 标记拆成小块或放后台线程，减少卡顿
 
 </Question>
 
 <Question title="哪些情况会造成内存泄漏？怎么排查？" hot>
 
-常见原因：
+**泄漏都是“不需要的对象还被引用着”。**
 
-- 定时器、事件监听没有清理
-- 已经从页面上删除的 DOM，还被 JS 变量引用着
+- 定时器、事件监听没清理
+- 页面上删了的 DOM 还被变量引用
 - 只增不减的缓存
 - 意外的全局变量
-- 闭包长期引用了大对象
+- 闭包长期引用大对象
 
-排查：Chrome DevTools 的 Memory 面板拍两次堆快照，中间重复执行可疑的操作，用 Comparison 对比哪些对象只增不减；搜索 `Detached` 找脱离文档的 DOM。
+排查：Memory 面板拍两次快照，中间重复可疑操作，Comparison 看只增不减的对象；搜 `Detached` 找脱离文档的 DOM。
 
 </Question>
 
 <Question title="防抖和节流有什么区别？分别用在哪里？" hot>
 
-- **防抖**：停止触发一段时间后才执行一次。每次触发都重新计时。适合搜索框输入、窗口调整大小结束后再计算
-- **节流**：一段时间内最多执行一次。适合滚动、拖拽、鼠标移动
+**防抖是停下来一段时间才执行一次，节流是一段时间内最多执行一次。**
 
-实现见 [函数和闭包](/docs/javascript/functions-and-closures)。
+- 防抖：每次触发重新计时，适合搜索框、窗口调整结束后计算
+- 节流：适合滚动、拖拽、鼠标移动
 
 </Question>
 
 <Question title="一次要显示上万条数据，怎么优化？">
 
-- **分页或滚动加载**：一次只请求、渲染一部分
-- **虚拟列表**：只渲染可视区域内的几十条，滚动时根据滚动位置计算该显示哪几条，用占位撑起总高度。React 里有 TanStack Virtual、react-window 等库
-- **分批渲染**：用 `requestAnimationFrame` 或 `setTimeout` 每次渲染一批，避免长任务卡住页面
-- 数据处理量大时放进 [Web Worker](/docs/javascript/web-worker)
+**别一次全渲染：分页、虚拟列表、分批渲染。**
+
+- 分页或滚动加载
+- 虚拟列表：只渲染可视区的几十条，按滚动位置计算，用占位撑起总高度（TanStack Virtual、react-window）
+- 分批渲染：rAF 或 `setTimeout` 每次一批，避免长任务
+- 数据处理量大放 Web Worker
 
 </Question>
 
@@ -197,33 +173,29 @@ V8 还做了分代回收：新创建的对象放在新生代，用复制的方�
 
 <Question title="什么是 XSS 和 CSRF？怎么防范？" hot>
 
-**XSS（跨站脚本攻击）**：攻击者想办法让自己的脚本在你的页面上执行，从而窃取用户数据、冒充用户操作。常见的入口是把用户输入的内容当成 HTML 插入页面。
+**XSS 是攻击者的脚本在你的页面上执行；CSRF 是攻击者的页面借用户的 Cookie 向你的网站发请求。**
 
-防范：
+XSS 防范：
 
-- 输出时转义，显示文本用 `textContent`，不要把用户输入放进 `innerHTML`；React 默认会转义，慎用 `dangerouslySetInnerHTML`
-- 设置内容安全策略（CSP），限制能执行哪些来源的脚本
-- 登录凭证放在 `HttpOnly` Cookie 里，脚本读不到
+- 显示文本用 `textContent`，用户输入别放 `innerHTML`；React 默认转义，慎用 `dangerouslySetInnerHTML`
+- 设置 CSP，限制脚本来源
+- 登录凭证放 `HttpOnly` Cookie
 
-**CSRF（跨站请求伪造）**：用户登录了 A 网站，再打开攻击者的页面，攻击者的页面向 A 发请求，浏览器会自动带上 A 的 Cookie，于是请求被当成用户本人发的。
+CSRF 防范：
 
-防范：
-
-- Cookie 设置 `SameSite=Lax` 或 `Strict`，跨站请求不带 Cookie；现代浏览器大多默认就是 `Lax`
-- 重要操作要求携带 CSRF Token，攻击者的页面拿不到
-- 服务器检查请求头 `Origin`
+- Cookie 设 `SameSite=Lax` 或 `Strict`，现代浏览器大多默认 `Lax`
+- 重要操作带 CSRF Token
+- 服务器检查 `Origin`
 
 </Question>
 
 <Question title="什么是跨域？有哪些解决办法？" hot>
 
-浏览器的同源策略规定：协议、域名、端口有一个不同就是跨域，页面不能读取跨域请求的响应。
+**协议、域名、端口有一个不同就是跨域，页面不能读跨域响应。主要靠 CORS 或代理解决。**
 
-解决办法：
-
-- **CORS**：服务器返回 `Access-Control-Allow-Origin` 等响应头，允许指定的来源访问。请求方法不是 GET、POST、HEAD，或者带了自定义请求头、`Content-Type` 是 `application/json` 时，浏览器会先发一个 OPTIONS 预检请求。要带 Cookie 时，前端设置 `credentials: "include"`，服务器的 `Allow-Origin` 不能写成通配符
-- **代理**：开发时在开发服务器上配代理，生产环境用 Nginx 反向代理，对浏览器来说就是同源请求
-- JSONP：只支持 GET，有安全隐患，已经基本不用
+- **CORS**：服务器返回 `Access-Control-Allow-Origin` 等头。非简单请求（非 GET/POST/HEAD、自定义头、JSON）先发 OPTIONS 预检；带 Cookie 要 `credentials: "include"`，且 `Allow-Origin` 不能是通配符
+- **代理**：开发时开发服务器代理，生产用 Nginx 反向代理，对浏览器就是同源
+- JSONP 只支持 GET、有安全隐患，基本不用
 
 </Question>
 
@@ -231,86 +203,83 @@ V8 还做了分代回收：新创建的对象放在新生代，用复制的方�
 
 <Question title="单页应用的前端路由是怎么实现的？" hot>
 
-有两种模式：
+**history 模式：拦截链接 + `pushState` 改地址 + 监听 `popstate`；hash 模式：改 `#` 后面 + 监听 `hashchange`。**
 
-- **history 模式**：拦截站内链接的点击，用 `history.pushState` 修改地址（不刷新页面），再根据新地址渲染对应的内容；监听 `popstate` 处理浏览器的前进、后退。注意 `pushState` 本身不会触发 `popstate`。直接访问或刷新子页面时，服务器要把所有路径都返回 `index.html`，否则会 404
-- **hash 模式**：只修改地址里 `#` 后面的部分，监听 `hashchange`。`#` 后面的内容不会发给服务器，所以不需要配置服务器，但地址不好看
-
-实现见 [BOM](/docs/javascript/bom) 里的“前端路由的原理”。
+- `pushState` 不会触发 `popstate`，要自己渲染
+- history 模式刷新子页面时，服务器要把所有路径返回 `index.html`，否则 404
+- hash 模式 `#` 后面不发给服务器，不用配置，但地址难看
 
 </Question>
 
 <Question title="前端路由切换时，怎么处理快速连续点击导致的数据错乱？">
 
-用户先点了 A，数据还没回来又点了 B，A 的数据晚到就会覆盖 B 的页面。每次导航都新建一个 `AbortController`：新导航开始时 `abort()` 上一个，正在进行的请求被取消；来不及取消的，渲染前检查 `signal.aborted`，作废就丢掉。Navigation API 的 `navigate` 事件自带这样的 `signal`。
+**每次导航新建一个 `AbortController`，开始时 `abort()` 上一个；来不及取消的，渲染前检查 `signal.aborted` 丢掉。** Navigation API 的 `navigate` 事件自带这样的 `signal`。
 
-另外几个容易忽略的点：重定向要用 `replace`；滚动位置要存进 `history.state`，在内容渲染完之后恢复；导航后更新标题并移动焦点。详见 [前端路由](/docs/javascript/frontend-routing)。
+其他要点：重定向用 `replace`；滚动位置存进 `history.state`，内容渲染完再恢复；导航后更新标题、移动焦点。
 
 </Question>
 
 <Question title="图片懒加载怎么实现？">
 
-- 最简单：图片加上 `loading="lazy"`，浏览器原生支持
-- 需要更多控制时用 IntersectionObserver：把真实地址放在 `data-src`，元素进入视口（可以用 `rootMargin` 提前一点）时再赋值给 `src`，然后 `unobserve`
-- 不要在 `scroll` 事件里调用 `getBoundingClientRect` 判断，会频繁触发强制布局
+**最简单是 `loading="lazy"`；要更多控制用 IntersectionObserver。**
 
-无论哪种，都要给图片写上宽高，避免加载后页面跳动。详见 [几个 Observer](/docs/javascript/observers)。
+- 真实地址放 `data-src`，进入视口（可用 `rootMargin` 提前）再赋给 `src`，然后 `unobserve`
+- 不要在 `scroll` 里调 `getBoundingClientRect`，会频繁强制布局
+- 图片都要写宽高，防止加载后跳动
 
 </Question>
 
 <Question title="轮询、SSE 和 WebSocket 有什么区别？怎么选？">
 
-- **短轮询**：定时请求，最简单但浪费
-- **长轮询**：服务器有新数据才返回，返回后立刻发下一个请求
-- **SSE**：基于 HTTP 的服务器单向推送，只能传文本，浏览器自动重连，断线后用 `Last-Event-ID` 补发
-- **WebSocket**：通过 HTTP 升级建立的全双工长连接，可以传二进制，要自己做心跳和重连
+**只要服务器推送用 SSE 或 `fetch` 读流；频繁双向通信用 WebSocket；更新不频繁用短轮询。**
 
-只需要服务器推送（通知、进度、AI 逐字输出）用 SSE 或 `fetch` 读流；需要频繁双向通信（聊天、协同编辑）用 WebSocket。详见 [实时通信](/docs/javascript/realtime)。
+- 短轮询：定时请求，简单但浪费
+- 长轮询：服务器有数据才返回，返回后立刻再发
+- SSE：基于 HTTP 的单向推送，只传文本，自动重连，`Last-Event-ID` 补发
+- WebSocket：HTTP 升级来的全双工长连接，能传二进制，要自己做心跳和重连
 
 </Question>
 
 <Question title="Service Worker 的生命周期是怎样的？新版本为什么不会立刻生效？">
 
-注册 → install（预缓存资源）→ waiting → activate（清理旧缓存）→ 控制页面，拦截请求。
+**注册 → install（预缓存）→ waiting → activate（清旧缓存）→ 控制页面。新版本要等所有旧页面关闭才激活，避免新旧资源混用。**
 
-新版本安装好后会进入 waiting，要等所有被旧版本控制的页面都关闭才激活。这是为了避免同一个页面里新旧两个版本的资源混在一起。只刷新页面是不够的。
-
-想立刻生效：在 Service Worker 里调用 `skipWaiting()`；常见做法是提示用户“有新版本”，用户确认后再调用，并在页面上监听 `controllerchange` 刷新。详见 [Service Worker 和离线缓存](/docs/javascript/service-worker)。
+- 只刷新不够
+- 想立刻生效调 `skipWaiting()`；常见做法是提示“有新版本”，用户确认后调用，再在 `controllerchange` 里刷新
 
 </Question>
 
 <Question title="大文件上传怎么做？断点续传和秒传怎么实现？" hot>
 
-1. 用 `file.slice` 把文件切成固定大小的分片
-2. 计算文件的哈希作为唯一标识，计算放在 Web Worker 里；追求速度可以抽样计算
-3. **秒传**：上传前问服务器这个哈希是否已经存在，存在就直接完成
-4. **断点续传**：服务器返回已经收到的分片序号，只上传缺少的
-5. 控制并发数量，每个分片失败可以重试
-6. 全部完成后通知服务器按顺序合并
+**切片、算哈希、秒传、续传、并发、合并。**
 
-上传进度用 `XMLHttpRequest` 的 `upload.onprogress`，`fetch` 拿不到上传进度。代码见 [Blob、File 和文件处理](/docs/javascript/blob-and-file)。
+1. `file.slice` 切成固定大小的分片
+2. 算文件哈希作唯一标识，放 Web Worker，追求速度可以抽样
+3. **秒传**：先问服务器这个哈希有没有，有就直接完成
+4. **断点续传**：服务器返回已收到的分片，只传缺的
+5. 控制并发，分片失败重试
+6. 全部完成后通知服务器合并
+
+上传进度用 `XMLHttpRequest` 的 `upload.onprogress`，`fetch` 拿不到。
 
 </Question>
 
 <Question title="Web Vitals 是什么？LCP、INP、CLS 分别衡量什么？" hot>
 
-Google 定义的衡量用户真实体验的核心指标：
+**衡量真实体验的三个核心指标：内容多快出来、交互多快有反应、页面会不会跳。**
 
 | 指标 | 衡量什么 | 良好 |
 | --- | --- | --- |
-| LCP | 主要内容多快显示出来 | 不超过 2.5 秒 |
-| INP | 交互之后多快有反应 | 不超过 200 毫秒 |
-| CLS | 页面会不会突然跳动 | 不超过 0.1 |
+| LCP | 主要内容多快显示 | ≤ 2.5 秒 |
+| INP | 交互后多快有反应 | ≤ 200 毫秒 |
+| CLS | 页面会不会突然跳动 | ≤ 0.1 |
 
-优化方向：LCP 优化首屏图片和关键资源；INP 拆分长任务、减少交互时的工作量；CLS 给图片和动态内容预留尺寸。用 `web-vitals` 库收集真实用户的数据。详见 [调试和性能分析](/docs/javascript/devtools-and-performance)。
+LCP 优化首屏图片和关键资源；INP 拆长任务；CLS 给图片和动态内容预留尺寸。用 `web-vitals` 收集真实数据。
 
 </Question>
 
 <Question title="requestAnimationFrame 和 setTimeout 做动画有什么区别？">
 
-- `requestAnimationFrame` 在每次绘制前执行，频率跟随屏幕刷新率，每帧最多一次；页面在后台时暂停
-- `setTimeout` 和渲染没有关系，可能一帧里执行两次、也可能一次都没有，所以容易掉帧
-
-动画的进度要按经过的时间计算，而不是按执行次数，否则在 120Hz 屏幕上会快一倍。详见 [requestAnimationFrame 和空闲调度](/docs/javascript/raf-and-idle)。
+**rAF 在每次绘制前执行、跟随刷新率、每帧最多一次、后台暂停；`setTimeout` 和渲染无关，容易一帧两次或零次而掉帧。** 动画进度要按经过的时间算，否则 120Hz 屏会快一倍。
 
 </Question>

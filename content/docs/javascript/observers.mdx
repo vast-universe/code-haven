@@ -1,59 +1,53 @@
-浏览器提供了几个 Observer，用来“观察”某种变化：元素是否进入视口、尺寸是否改变、DOM 是否被修改。它们都由浏览器在合适的时机批量通知，比自己监听 `scroll`、`resize` 再去计算高效得多。
+**元素进没进视口用 `IntersectionObserver`，元素尺寸变没变用 `ResizeObserver`，DOM 有没有被改用 `MutationObserver`。** 浏览器在合适的时机批量通知，比监听 `scroll`、`resize` 再自己算高效得多。
+
+```js
+const observer = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (entry.isIntersecting) console.log("看到了", entry.target)
+  }
+})
+observer.observe(card)
+```
 
 ## 共同的用法
 
-所有 Observer 的用法都差不多：
-
 ```js
 const observer = new XxxObserver(callback, options)
-observer.observe(target) // 开始观察，可以观察多个元素
-observer.unobserve(target) // 停止观察某一个（MutationObserver 没有这个方法）
-observer.disconnect() // 全部停止
+observer.observe(target)   // 开始观察，可以观察多个
+observer.unobserve(target) // 停止观察一个（MutationObserver 没有）
+observer.disconnect()      // 全部停止
 ```
 
-回调收到的是一个数组，包含这段时间里所有的变化。
+回调收到一个数组，是这段时间里所有的变化。
 
 ## IntersectionObserver
 
-判断元素和视口（或某个滚动容器）的交叉情况，也就是“元素出现在屏幕上了没有”。
-
-### 配置项
-
 ```js
 const observer = new IntersectionObserver(callback, {
-  root: null, // 相对哪个滚动容器判断，null 表示视口
-  rootMargin: "200px 0px", // 把判断范围往外扩 200px，元素还没进入视口就提前触发
-  threshold: [0, 0.5, 1], // 交叉比例达到这些值时触发
+  root: null,              // 相对哪个滚动容器，null 是视口
+  rootMargin: "200px 0px", // 判断范围往外扩，提前触发
+  threshold: [0, 0.5, 1],  // 可见比例达到这些值时触发
 })
 ```
 
-### 回调里的信息
-
 | 属性 | 含义 |
 | --- | --- |
-| `isIntersecting` | 是否正在交叉，最常用 |
-| `intersectionRatio` | 可见部分占元素的比例，0 到 1 |
+| `isIntersecting` | 是否在交叉，最常用 |
+| `intersectionRatio` | 可见比例，0 到 1 |
 | `target` | 被观察的元素 |
-| `boundingClientRect` | 元素的位置和大小 |
-| `rootBounds` | 判断范围的位置和大小 |
-| `time` | 发生变化的时间 |
+| `boundingClientRect` | 元素的位置大小 |
 
-调用 `observe` 之后，回调会立刻执行一次，告诉你元素当前的状态。
+`observe` 之后回调会立刻执行一次，告诉你当前状态。
 
-### 图片懒加载
-
-```html
-<img data-src="/photos/1.jpg" alt="风景" width="800" height="600" />
-```
+**图片懒加载：**
 
 ```js
 const lazyObserver = new IntersectionObserver(
   (entries, observer) => {
     for (const entry of entries) {
       if (!entry.isIntersecting) continue
-      const img = entry.target
-      img.src = img.dataset.src
-      observer.unobserve(img) // 加载过的图片不用再观察
+      entry.target.src = entry.target.dataset.src
+      observer.unobserve(entry.target)
     }
   },
   { rootMargin: "300px 0px" },
@@ -62,15 +56,11 @@ const lazyObserver = new IntersectionObserver(
 document.querySelectorAll("img[data-src]").forEach((img) => lazyObserver.observe(img))
 ```
 
-只是图片和 iframe 的懒加载，直接用原生属性 `loading="lazy"` 就行。要记得给图片写上宽高，否则加载出来时页面会跳动。
+只是图片和 iframe，直接用原生 `loading="lazy"`，记得写宽高。
 
-### 无限滚动
-
-在列表末尾放一个看不见的“哨兵”元素，它进入视口就加载下一页：
+**无限滚动**：列表末尾放一个哨兵元素，进入视口就加载下一页：
 
 ```js
-const sentinel = document.querySelector("#load-more")
-
 const loadMoreObserver = new IntersectionObserver(
   async ([entry]) => {
     if (!entry.isIntersecting || loading) return
@@ -81,13 +71,10 @@ const loadMoreObserver = new IntersectionObserver(
   },
   { rootMargin: "400px 0px" },
 )
-
 loadMoreObserver.observe(sentinel)
 ```
 
-### 曝光统计
-
-商品卡片有一半出现在屏幕上，就记一次曝光，每个卡片只记一次：
+**曝光统计**：可见一半记一次，每个只记一次：
 
 ```js
 const exposureObserver = new IntersectionObserver(
@@ -102,7 +89,7 @@ const exposureObserver = new IntersectionObserver(
 )
 ```
 
-### 在 React 里封装
+**React 封装：**
 
 ```jsx filename="hooks/use-in-view.js"
 "use client"
@@ -128,35 +115,27 @@ export function useInView({ rootMargin = "0px", threshold = 0 } = {}) {
 }
 ```
 
-依赖数组里放的是 `rootMargin` 和 `threshold` 这两个值，而不是整个配置对象：调用方每次渲染都会传一个新对象，放对象进去会导致每次都重新创建 Observer。
+依赖数组放的是两个值，不是整个配置对象，否则每次渲染都重建 Observer。
 
 ## ResizeObserver
 
-观察元素自身尺寸的变化。`window` 的 `resize` 事件只知道窗口变了；元素的大小还可能因为侧边栏收起、内容变多等原因改变，这时只能用 ResizeObserver。
-
-### 基本用法
+**观察元素自身的尺寸。** `window` 的 `resize` 只知道窗口变了，侧边栏收起、内容变多导致的变化只能用它。
 
 ```js
 const resizeObserver = new ResizeObserver((entries) => {
   for (const entry of entries) {
-    const { inlineSize, blockSize } = entry.contentBoxSize[0] // 内容区的宽和高
+    const { inlineSize } = entry.contentBoxSize[0] // 内容区宽度
     entry.target.dataset.size = inlineSize < 400 ? "sm" : "lg"
   }
 })
 
 resizeObserver.observe(card)
-resizeObserver.observe(card, { box: "border-box" }) // 也可以按包含边框的尺寸观察
+resizeObserver.observe(card, { box: "border-box" }) // 按含边框的尺寸
 ```
 
-`contentBoxSize`、`borderBoxSize` 是数组，是为了以后支持多列布局里被分成好几段的元素，现在取第一个就行。旧的 `contentRect` 属性也能用。
+`contentBoxSize` 是数组（为多列布局预留），取第一个就行。
 
-### 适合的场景
-
-- 图表组件：容器尺寸变化时重新绘制，见 [Canvas 绘图](/docs/javascript/canvas)
-- 文本是否被截断，决定要不要显示“展开”按钮
-- 虚拟列表测量每一项的真实高度
-
-只是根据容器宽度切换样式的话，用 CSS 的容器查询更简单，不需要 JS：
+适合：图表随容器重绘、判断文本是否被截断显示“展开”、虚拟列表测高度。**只是按容器宽度切样式，用 CSS 容器查询：**
 
 ```css
 .card-list {
@@ -170,49 +149,31 @@ resizeObserver.observe(card, { box: "border-box" }) // 也可以按包含边框�
 }
 ```
 
-### 循环警告
-
-控制台有时会出现 `ResizeObserver loop completed with undelivered notifications`。原因是在回调里修改了尺寸，又引起了新的尺寸变化，浏览器为了避免死循环，把剩下的通知推迟到下一帧。
-
-一般不影响功能。如果是自己的代码导致的，可以把修改放进 `requestAnimationFrame`，或者确认修改后的尺寸不会再次变化。
-
 ## MutationObserver
 
-观察 DOM 的变化：子节点的增删、属性的修改、文本内容的修改。
-
-### 要观察哪些变化
+**观察 DOM 的增删、属性修改、文本修改：**
 
 ```js
 const mutationObserver = new MutationObserver((mutations) => {
-  for (const mutation of mutations) {
-    if (mutation.type === "childList") {
-      console.log("新增", mutation.addedNodes.length, "个，删除", mutation.removedNodes.length, "个")
-    } else if (mutation.type === "attributes") {
-      const { attributeName, oldValue, target } = mutation
-      console.log(attributeName, "从", oldValue, "变成", target.getAttribute(attributeName))
-    }
+  for (const m of mutations) {
+    if (m.type === "childList") console.log("新增", m.addedNodes.length, "删除", m.removedNodes.length)
+    if (m.type === "attributes") console.log(m.attributeName, "从", m.oldValue, "变了")
   }
 })
 
 mutationObserver.observe(container, {
-  childList: true, // 子节点的增删
-  subtree: true, // 包括所有后代，而不只是直接子节点
-  attributes: true, // 属性的修改
-  attributeFilter: ["class", "data-state"], // 只观察这些属性
-  attributeOldValue: true, // 记录修改前的值
-  characterData: true, // 文本节点内容的修改
+  childList: true,                          // 子节点增删
+  subtree: true,                            // 包括所有后代
+  attributes: true,                         // 属性修改
+  attributeFilter: ["class", "data-state"], // 只看这些属性
+  attributeOldValue: true,                  // 记录旧值
+  characterData: true,                      // 文本修改
 })
 ```
 
-`childList`、`attributes`、`characterData` 至少要开一个。
+`childList`、`attributes`、`characterData` 至少开一个。**回调是微任务**，同一轮的修改收集起来一次通知，改一百个节点也只回调一次。
 
-### 回调是微任务
-
-DOM 修改时不会立刻通知，而是把同一轮里的所有修改收集起来，在微任务里一次性回调。一次修改一百个节点，回调也只执行一次。
-
-### 等某个元素出现
-
-第三方脚本、动态渲染的内容，不确定元素什么时候出现：
+**等某个元素出现：**
 
 ```js filename="utils/wait-for-element.js"
 export function waitForElement(selector, root = document.body, timeout = 10000) {
@@ -238,36 +199,32 @@ export function waitForElement(selector, root = document.body, timeout = 10000) 
 }
 ```
 
-### 其他常见用法
+还常用于富文本编辑器跟踪内容、检测被插入的广告脚本、给第三方组件动态加的元素补样式。
 
-- 富文本编辑器跟踪内容的变化
-- 检测页面上被插入的广告、恶意脚本
-- 给第三方组件动态加上的元素补上样式或属性
+## 常见误区
 
-### 注意事项
+1. **在 `scroll` 里用 `getBoundingClientRect()` 判断可见**：频繁强制布局，用 IntersectionObserver
+2. **组件销毁不 `disconnect`**：Observer 引用着元素和回调，内存泄漏。React 写在 effect 清理函数里
+3. **MutationObserver 回调里改被观察的 DOM**：又触发回调，小心死循环
+4. **`subtree: true` 观察整个页面还在回调里做重活**：变化很多，回调要轻
+5. **看到 `ResizeObserver loop completed with undelivered notifications` 就慌**：回调里改了尺寸又引起变化，浏览器推迟到下一帧。一般不影响功能，是自己导致的就把修改放进 rAF
 
-- 在回调里修改被观察的 DOM，会触发新的回调，小心死循环
-- `subtree: true` 观察整个页面时，变化很多，回调要尽量轻
-- `observer.takeRecords()` 能取出还没来得及回调的变化，常在 `disconnect` 之前调用
+## 进阶
 
-## PerformanceObserver
+**`takeRecords()`** 能取出还没回调的 MutationObserver 记录，常在 `disconnect` 前调用。
 
-观察性能数据，比如最大内容绘制（LCP）、长任务、布局偏移，用法见 [调试和性能分析](/docs/javascript/devtools-and-performance)。
+**PerformanceObserver** 观察性能数据：LCP、长任务、布局偏移，见调试和性能分析那篇。
 
-## 常见问题
+## 速查
 
-### 不要用 scroll 事件判断元素是否可见
-
-在 `scroll` 里调用 `getBoundingClientRect()`，滚动时会频繁触发强制布局，见 [浏览器渲染原理](/docs/javascript/browser-rendering)。IntersectionObserver 由浏览器在内部计算，不会阻塞主线程。
-
-### 组件销毁时记得 disconnect
-
-Observer 引用着被观察的元素和回调，不断开就会造成内存泄漏，见 [内存管理和垃圾回收](/docs/javascript/memory-and-gc)。在 React 里写在 `useEffect` 的清理函数里。
-
-## 小结
-
-- 用法都是 `observe`、`unobserve`、`disconnect`，回调收到一组变化
-- IntersectionObserver：懒加载、无限滚动、曝光统计；`rootMargin` 用来提前触发
-- ResizeObserver：观察元素自身的尺寸；只改样式时优先用 CSS 容器查询
-- MutationObserver：观察 DOM 的增删和属性修改，回调在微任务里批量执行
-- 组件销毁时断开 Observer
+| 想做什么 | 用什么 |
+| --- | --- |
+| 懒加载图片 | `loading="lazy"` 或 IntersectionObserver |
+| 无限滚动 | 哨兵 + IntersectionObserver |
+| 曝光统计 | `threshold: 0.5` |
+| 提前触发 | `rootMargin` |
+| 元素尺寸变化 | ResizeObserver |
+| 按容器宽度切样式 | CSS 容器查询 |
+| DOM 被改了 | MutationObserver |
+| 等元素出现 | MutationObserver + 超时 |
+| 停止 | `disconnect()` |

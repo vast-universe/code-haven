@@ -14,8 +14,8 @@ export type DocMeta = {
   description: string;
 };
 
-/** 分组所属的层级：在左侧菜单和技术首页里分成「基础 / 进阶 / 面试」三段 */
-export type DocLevel = "basic" | "advanced" | "interview";
+/** 分组所属的层级：在左侧菜单和技术首页里分成「基础 / 进阶 / 源码 / 面试」几段 */
+export type DocLevel = "basic" | "advanced" | "source" | "interview";
 
 export const levels: Record<DocLevel, { title: string; description: string }> = {
   basic: {
@@ -25,6 +25,10 @@ export const levels: Record<DocLevel, { title: string; description: string }> = 
   advanced: {
     title: "进阶",
     description: "底层原理、运行机制和更专业的浏览器能力，有了基础再看。",
+  },
+  source: {
+    title: "源码",
+    description: "对照真实的源码，看框架和工具内部是怎么实现的，适合进阶内容都熟悉之后再看。",
   },
   interview: {
     title: "面试",
@@ -568,11 +572,224 @@ export const techs: Tech[] = [
   {
     slug: "typescript",
     title: "TypeScript",
-    description: "类型系统、泛型和工程配置。",
+    description: "基础类型、对象和函数、泛型、类型编程、型变、tsconfig、声明文件和编译器源码。",
     category: "language",
     badge: "TS",
     color: "bg-blue-600 text-white",
-    sections: [],
+    sections: [
+      {
+        title: "入门",
+        level: "basic",
+        items: [
+          {
+            slug: "getting-started",
+            title: "TypeScript 是什么",
+            description: "解决什么问题、类型擦除、tsc 和只擦除类型的工具、strict 模式，以及在 JS 项目里逐步引入。",
+          },
+          {
+            slug: "basic-types",
+            title: "基础类型",
+            description: "原始类型、数组和元组、字面量类型、null 和 undefined，以及 any、unknown、never、void。",
+          },
+          {
+            slug: "type-inference",
+            title: "类型推断和类型断言",
+            description: "推断规则和拓宽、什么时候写类型、as const、as 和非空断言、satisfies。",
+          },
+        ],
+      },
+      {
+        title: "对象和函数",
+        level: "basic",
+        items: [
+          {
+            slug: "object-types",
+            title: "对象类型：interface 和 type",
+            description: "可选和只读属性、Record、结构化类型、扩展和复用、interface 和 type 怎么选。",
+          },
+          {
+            slug: "functions",
+            title: "函数的类型",
+            description: "参数和返回值、对象参数、函数类型、回调的兼容规则、函数重载和断言函数。",
+          },
+          {
+            slug: "union-and-narrowing",
+            title: "联合类型和类型收窄",
+            description: "各种收窄方式、类型谓词、可辨识联合、穷尽检查、收窄的局限和交叉类型。",
+          },
+        ],
+      },
+      {
+        title: "类和泛型",
+        level: "basic",
+        items: [
+          {
+            slug: "classes-and-enums",
+            title: "类和枚举",
+            description: "字段和访问修饰符、private 和 #、参数属性、implements、抽象类，以及枚举和它的替代写法。",
+          },
+          {
+            slug: "generics",
+            title: "泛型",
+            description: "泛型函数和推断、extends 约束、泛型类型和类、const 类型参数、NoInfer 和常见的误用。",
+          },
+        ],
+      },
+      {
+        title: "类型编程",
+        level: "advanced",
+        items: [
+          {
+            slug: "type-operators",
+            title: "类型操作符",
+            description: "keyof、typeof 和索引访问，从值得到类型，以及它们的组合用法。",
+          },
+          {
+            slug: "mapped-types",
+            title: "映射类型",
+            description: "映射语法、修饰符的增减、用 as 重映射和过滤键，以及从配置生成类型。",
+          },
+          {
+            slug: "conditional-types",
+            title: "条件类型和 infer",
+            description: "条件类型、分布式条件类型、infer 的模式匹配、递归，以及在函数里使用的限制。",
+          },
+          {
+            slug: "template-literal-types",
+            title: "模板字面量类型",
+            description: "拼接和大小写工具、用 infer 拆字符串、路由参数和文案键路径。",
+          },
+          {
+            slug: "utility-types",
+            title: "内置工具类型",
+            description: "常用工具类型的作用和实现、实际项目里的组合，以及 Omit 的两个坑。",
+          },
+        ],
+      },
+      {
+        title: "类型系统",
+        level: "advanced",
+        items: [
+          {
+            slug: "variance",
+            title: "类型兼容性和型变",
+            description: "子类型、协变和逆变、方法参数的双变、数组协变的问题，以及 in 和 out 注解。",
+          },
+        ],
+      },
+      {
+        title: "工程配置",
+        level: "advanced",
+        items: [
+          {
+            slug: "tsconfig",
+            title: "tsconfig 配置",
+            description: "严格检查、语言和模块选项、isolatedModules、paths、输出选项和典型配置。",
+          },
+          {
+            slug: "declaration-files",
+            title: "声明文件",
+            description: "d.ts 和 @types、declare、给模块补类型、全局声明、环境变量和模块扩展。",
+          },
+        ],
+      },
+      {
+        title: "整体架构",
+        level: "source",
+        items: [
+          {
+            slug: "source-architecture",
+            title: "编译器的整体架构",
+            description: "TypeScript 7 的 Go 源码结构、五个阶段、并行和检查器池、Program、模块解析，以及怎么读源码。",
+          },
+        ],
+      },
+      {
+        title: "从文本到符号",
+        level: "source",
+        items: [
+          {
+            slug: "source-scanner-parser",
+            title: "扫描器和解析器",
+            description: "token 和 trivia、重新扫描、递归下降和推测解析、节点的位置、出错恢复，以及 7.0 的重新解析和 JSDoc 重解析。",
+          },
+          {
+            slug: "source-binder",
+            title: "绑定器：符号和控制流",
+            description: "符号和符号表、声明合并的冲突表、控制流图的节点，以及不可达代码。",
+          },
+        ],
+      },
+      {
+        title: "类型检查器",
+        level: "source",
+        items: [
+          {
+            slug: "source-type-representation",
+            title: "检查器：类型是怎么表示的",
+            description: "类型编号和标志位、字面量缓存、联合的化简和 7.0 的稳定排序、大小上限、懒计算和循环依赖。",
+          },
+          {
+            slug: "source-assignability",
+            title: "检查器：赋值兼容是怎么判断的",
+            description: "五种关系、快速判断、结构比较和缓存、递归类型的处理、型变的计算。",
+          },
+          {
+            slug: "source-inference-narrowing",
+            title: "检查器：推断和收窄",
+            description: "候选的收集和选择、逆变候选、上下文敏感函数的两轮推断，以及沿控制流图的收窄。",
+          },
+          {
+            slug: "source-instantiation",
+            title: "泛型实例化和条件类型",
+            description: "类型映射器、实例化的缓存和深度上限、条件类型的分布和延迟、尾递归的展开。",
+          },
+        ],
+      },
+      {
+        title: "输出和编辑器",
+        level: "source",
+        items: [
+          {
+            slug: "source-emitter",
+            title: "发射器和转换器",
+            description: "转换器流水线、target 和降级链、类型擦除、导入省略、私有字段和模块的改写、声明文件。",
+          },
+          {
+            slug: "source-language-service",
+            title: "语言服务",
+            description: "tsc --lsp 和 LSP、补全悬停跳转重命名的实现、检查器池、快照和缓存，以及插件和内容映射。",
+          },
+        ],
+      },
+      {
+        title: "实践",
+        level: "source",
+        items: [
+          {
+            slug: "source-compiler-api",
+            title: "动手用编译器 API",
+            description: "7.1 的新 API：原理和释放、只用解析器、用检查器做分析、从类型生成文档、生成代码。",
+          },
+        ],
+      },
+      {
+        title: "面试题",
+        level: "interview",
+        items: [
+          {
+            slug: "interview-ts-basics",
+            title: "基础和工程",
+            description: "类型基础、对象和函数、联合和收窄、泛型、tsconfig 和声明文件的高频题。",
+          },
+          {
+            slug: "interview-ts-advanced",
+            title: "类型编程和手写类型",
+            description: "分布式条件类型、infer、型变，以及手写工具类型、元组、字符串和 IsEqual、联合转交叉等经典题。",
+          },
+        ],
+      },
+    ],
   },
   // ---------- 计算机基础 ----------
   {

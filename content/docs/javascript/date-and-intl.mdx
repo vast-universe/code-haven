@@ -1,109 +1,77 @@
-`Date` 是 JS 最早的日期 API，问题不少：月份从 0 开始、对象可以被修改、时区支持很弱。这一篇整理 `Date` 的用法和坑，以及用 `Intl` 格式化日期、数字、金额。
-
-## Date 基础
-
-### 创建
+**`Date` 内部只是一个毫秒时间戳；存储传输用时间戳或带时区的字符串，显示时用 `Intl` 按用户时区格式化。**
 
 ```js
-new Date() // 当前时间
-new Date(2026, 11, 8) // 2026 年 12 月 8 日：月份从 0 开始，11 是 12 月
-new Date(2026, 11, 8, 14, 30) // 本地时间 14:30
-new Date("2026-12-08") // 只有日期的字符串：按 UTC 解析
-new Date("2026-12-08T14:30") // 带时间但没写时区：按本地时间解析
-new Date("2026-12-08T14:30:00+08:00") // 明确写出时区，最稳妥
-new Date(1796709667000) // 时间戳，单位是毫秒
+const d = new Date("2026-12-08T14:30:00+08:00") // 写明时区最稳
 
-Date.now() // 当前时间戳
-```
-
-只写日期的字符串按 UTC 解析，在北京时间就是早上 8 点，在美国可能变成前一天。传给后端或从后端拿日期时，最好带上时区，或者直接用时间戳。
-
-### 读取
-
-```js
-const d = new Date(2026, 11, 8, 14, 30)
-
-d.getFullYear() // 2026
-d.getMonth() + 1 // 12：要加 1
-d.getDate() // 8：几号
-d.getDay() // 2：星期几，0 是星期天
-d.getHours() // 14
 d.getTime() // 时间戳
-d.toISOString() // "2026-12-08T06:30:00.000Z"：转成 UTC
+new Intl.DateTimeFormat("zh-CN", { dateStyle: "long", timeZone: "Asia/Shanghai" }).format(d)
+// "2026年12月8日"
 ```
 
-### 修改会自动进位
+## 创建
 
 ```js
-const d = new Date(2026, 0, 31) // 1 月 31 日
-d.setDate(d.getDate() + 1) // 2 月 1 日：日期溢出会自动进到下个月
-d.setDate(0) // 上个月的最后一天
+new Date()                          // 现在
+new Date(2026, 11, 8)               // 2026-12-08：月份从 0 开始
+new Date("2026-12-08")              // 只有日期：按 UTC 解析
+new Date("2026-12-08T14:30")        // 有时间没时区：按本地解析
+new Date("2026-12-08T14:30+08:00")  // 写明时区
+new Date(1796709667000)             // 时间戳，毫秒
+Date.now()                          // 当前时间戳
 ```
 
-利用这一点，可以算出某个月有多少天：
+**只写日期的字符串按 UTC 解析**，在美国可能变成前一天。
+
+## 读取
 
 ```js
-const daysInMonth = (year, month) => new Date(year, month, 0).getDate()
-daysInMonth(2026, 2) // 28：2026 年 2 月
+d.getFullYear()  // 2026
+d.getMonth() + 1 // 12：要加 1
+d.getDate()      // 8：几号
+d.getDay()       // 2：星期几，0 是星期天
+d.toISOString()  // "2026-12-08T06:30:00.000Z"：UTC
 ```
 
-## 时间戳和时区
+`getHours()` 这类返回的是**代码运行环境**的时区，服务器上和用户可能不一样。
 
-`Date` 内部存的只是一个时间戳：从 1970 年 1 月 1 日 UTC 开始的毫秒数。同一个时间戳，在不同时区显示成不同的“几点几分”。
+## 计算
 
-- 存储、传输：用时间戳或带时区的 ISO 字符串
-- 显示：在最后一步按用户的时区格式化
-
-`getHours()` 这类方法返回的是**运行环境所在时区**的值。代码跑在服务器上时，服务器的时区可能和用户不一样。
-
-## 日期计算
-
-### 相差几天
-
-```js
-const DAY = 24 * 60 * 60 * 1000
-
-function diffDays(a, b) {
-  const start = new Date(a.getFullYear(), a.getMonth(), a.getDate())
-  const end = new Date(b.getFullYear(), b.getMonth(), b.getDate())
-  return Math.round((end - start) / DAY)
-}
-
-diffDays(new Date(2026, 11, 8), new Date(2026, 11, 25)) // 17
-```
-
-两个 `Date` 相减会先转成时间戳。用 `Math.round` 是因为有夏令时的地区，一天不一定正好 24 小时。
-
-### 加一个月的坑
+**`set` 方法溢出会自动进位：**
 
 ```js
 const d = new Date(2026, 0, 31)
-d.setMonth(d.getMonth() + 1) // 3 月 3 日：2 月没有 31 号，溢出到了 3 月
+d.setDate(d.getDate() + 1) // 2 月 1 日
+
+const daysInMonth = (year, month) => new Date(year, month, 0).getDate()
+daysInMonth(2026, 2) // 28：第 0 天就是上个月最后一天
 ```
 
-需要“下个月的同一天，不存在就取月底”时，要自己处理，或者用日期库。
+**相差几天**：先去掉时分秒再相减，用 `round` 防夏令时误差：
+
+```js
+const DAY = 24 * 60 * 60 * 1000
+const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate())
+const diffDays = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / DAY)
+```
 
 ## Intl 格式化
 
-`Intl` 是浏览器和 Node.js 自带的国际化 API，按语言和地区格式化，不需要装库。
-
-### 日期
+**日期：**
 
 ```js
-const date = new Date("2026-12-08T14:30:00+08:00")
-
-new Intl.DateTimeFormat("zh-CN", {
+const fmt = new Intl.DateTimeFormat("zh-CN", {
   dateStyle: "long",
   timeStyle: "short",
   timeZone: "Asia/Shanghai",
-}).format(date) // 类似“2026年12月8日 14:30”
+})
+fmt.format(date) // "2026年12月8日 14:30"
 
-new Intl.DateTimeFormat("zh-CN", { weekday: "long" }).format(date) // “星期二”
-
-date.toLocaleDateString("zh-CN") // 简写：类似“2026/12/8”
+new Intl.DateTimeFormat("zh-CN", { weekday: "long" }).format(date) // "星期二"
 ```
 
-要拼自定义格式时，用 `formatToParts` 拿到每一段：
+格式化器创建一次反复用，创建有开销。
+
+**自定义格式用 `formatToParts`：**
 
 ```js
 const parts = new Intl.DateTimeFormat("zh-CN", {
@@ -117,87 +85,61 @@ const get = (type) => parts.find((p) => p.type === type).value
 const formatted = `${get("year")}-${get("month")}-${get("day")}` // "2026-12-08"
 ```
 
-创建格式化器有开销，同一种格式要用很多次时，创建一次反复调用 `format`。这个文档站显示“最后更新于”就是这么写的。
-
-### 相对时间
+**相对时间**（单位要自己按时间差选）：
 
 ```js
 const rtf = new Intl.RelativeTimeFormat("zh-CN", { numeric: "auto" })
-
-rtf.format(-1, "day") // "昨天"
-rtf.format(2, "day") // "后天"
+rtf.format(-1, "day")  // "昨天"
 rtf.format(-3, "hour") // "3小时前"
-rtf.format(1, "week") // "下周"
 ```
 
-单位要自己根据时间差选，比如不到一小时用 `minute`，不到一天用 `hour`。
-
-### 数字和金额
+**数字和金额：**
 
 ```js
-const n = 1234567.891
+const nf = (opts) => new Intl.NumberFormat("zh-CN", opts)
 
-new Intl.NumberFormat("zh-CN").format(n) // "1,234,567.891"
-new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(n) // "1,234,567.89"
-new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY" }).format(99) // "¥99.00"
-new Intl.NumberFormat("zh-CN", { style: "percent" }).format(0.256) // "26%"
-new Intl.NumberFormat("zh-CN", { notation: "compact" }).format(12345) // "1.2万"
+nf().format(1234567.891)                                  // "1,234,567.891"
+nf({ maximumFractionDigits: 2 }).format(1234567.891)      // "1,234,567.89"
+nf({ style: "currency", currency: "CNY" }).format(99)     // "¥99.00"
+nf({ style: "percent" }).format(0.256)                    // "26%"
+nf({ notation: "compact" }).format(12345)                 // "1.2万"
 ```
 
-### 其他常用的 Intl
+**其他：**
 
 ```js
-// 排序：按拼音
-const names = ["张三", "李四", "王五"]
-names.sort(new Intl.Collator("zh-CN").compare)
-
-// 列表连接
-new Intl.ListFormat("zh-CN").format(["苹果", "香蕉", "橘子"]) // "苹果、香蕉和橘子"
-
-// 中文分词：按词切分，具体结果取决于浏览器内置的词典
-const words = new Intl.Segmenter("zh", { granularity: "word" })
-Array.from(words.segment("我喜欢前端开发"), (s) => s.segment)
+names.sort(new Intl.Collator("zh-CN").compare)                 // 按拼音排序
+new Intl.ListFormat("zh-CN").format(["苹果", "香蕉", "橘子"])  // "苹果、香蕉和橘子"
 ```
 
-## Temporal
+## 常见误区
 
-`Temporal` 是用来取代 `Date` 的新 API：对象不可变、月份从 1 开始、区分“日期”“时间”“带时区的时间”等不同概念。它已经在部分浏览器上线，使用前要查兼容性，需要时可以用 polyfill。
+1. **月份忘了从 0 开始**：`new Date(2026, 12, 8)` 是 2027 年 1 月
+2. **`getDay()` 当成几号**：它是星期几，几号是 `getDate()`
+3. **加一个月**：1 月 31 日 `setMonth` 加 1 变成 3 月 3 日，要自己处理月底或用日期库
+4. **直接改传进来的 `Date`**：它是可变的，先 `new Date(date)` 复制
+5. **Next.js 里显示时间报水合错误**：服务端和浏览器时区、当前时间不同。指定 `timeZone`，或把相对时间放到客户端挂载后渲染
+
+## 进阶
+
+**Temporal** 是取代 `Date` 的新 API：不可变、月份从 1 开始、区分日期/时间/带时区的时间。已在部分浏览器上线，用前查兼容性：
 
 ```js
-const date = Temporal.PlainDate.from("2026-01-31")
-date.add({ months: 1 }).toString() // "2026-02-28"：不会溢出到 3 月
-date.month // 1
-
-Temporal.Now.zonedDateTimeISO("Asia/Shanghai").toString()
+Temporal.PlainDate.from("2026-01-31").add({ months: 1 }).toString() // "2026-02-28"
 ```
 
-在 Temporal 普及之前，日期计算多的项目可以用 day.js 或 date-fns。
+普及之前，日期计算多就用 day.js 或 date-fns。
 
-## 常见问题
+## 速查
 
-### Next.js 里时间导致水合报错
-
-服务端渲染时用的是服务器的时区和当前时间，到了浏览器又按用户的时区重新算一遍，两边对不上，React 就会报水合不一致。解决办法：格式化时明确指定 `timeZone`；或者把显示当前时间、相对时间的部分放到客户端，挂载后再渲染。
-
-### Date 是可变的
-
-```js
-function nextDay(date) {
-  date.setDate(date.getDate() + 1) // 把传进来的对象改掉了
-  return date
-}
-
-function nextDaySafe(date) {
-  const copy = new Date(date)
-  copy.setDate(copy.getDate() + 1)
-  return copy
-}
-```
-
-## 小结
-
-- `new Date(年, 月, 日)` 的月份从 0 开始，`getDay()` 的 0 是星期天
-- 只有日期的字符串按 UTC 解析，传输时带上时区或用时间戳
-- `setDate` 等方法溢出会自动进位，可以用来算月底；加月份要小心
-- 格式化用 `Intl.DateTimeFormat`、`RelativeTimeFormat`、`NumberFormat`，指定 `timeZone`
-- `Date` 是可变的，修改前先复制；新 API `Temporal` 可以关注
+| 想做什么 | 写法 |
+| --- | --- |
+| 当前时间戳 | `Date.now()` |
+| 月份（1-12） | `d.getMonth() + 1` |
+| 某月天数 | `new Date(y, m, 0).getDate()` |
+| 转 UTC 字符串 | `d.toISOString()` |
+| 格式化日期 | `Intl.DateTimeFormat` + `timeZone` |
+| 自定义格式 | `formatToParts` |
+| 几天前 | `Intl.RelativeTimeFormat` |
+| 千分位 / 金额 / 百分比 | `Intl.NumberFormat` |
+| 复制日期 | `new Date(d)` |

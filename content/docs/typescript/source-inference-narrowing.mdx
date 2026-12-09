@@ -1,0 +1,132 @@
+**一句话：泛型推断是把形参和实参的结构对齐、收集候选，再按规则选一个；收窄是从使用的地方沿控制流图倒着算。**
+
+源码：推断在 `tsc/internal/checker/inference.go`（1652 行），收窄在 `tsc/internal/checker/flow.go`（2735 行）。
+
+## 泛型推断：对齐结构
+
+```text
+形参：(list: T[])     实参：number[]
+       T[]   对齐   number[]
+       T     对齐   number      → T 的候选：number
+```
+
+对齐的过程是 `inferFromTypes`，它递归地拆开两边：数组对数组、属性对属性、参数对参数。多个参数会收集到多个候选，最后由 `getInferredType` 选出结果。用几个例子看规则：
+
+```ts
+declare function same<T>(a: T, b: T): T
+declare function box<T>(value: T): { value: T }
+
+const a = same(1, 2)  // 1 | 2：同类的字面量合成联合
+const c = box("a")    // { value: string }：T 被包在对象里，字面量被拓宽
+same(1, "a") // 报错：Argument of type '"a"' is not assignable to parameter of type '1'.
+```
+
+| 规则 | 例子 |
+| --- | --- |
+| 同一种基础类型的字面量，合成联合 | `same(1, 2)` 得到 `1 \| 2` |
+| 不同种的，不合并，取第一个 | `same(1, "a")` 推断成 `1`，第二个参数报错 |
+| T 直接是返回值时保留字面量，否则拓宽 | `box("a")` 得到 `string` |
+| 约束是 `string` 这类原始类型时，保留字面量 | `<T extends string>` |
+| 一个候选都没有 | 用默认值，否则是 `unknown` |
+
+### 联合转交叉的原理
+
+**函数参数位置收集到的候选是反向的（逆变），合并时取交叉。**源码只有几行：
+
+```go filename="tsc/internal/checker/inference.go"
+func (c *Checker) getContravariantInference(inference *InferenceInfo) *Type {
+	if inference.priority&InferencePriorityPriorityImpliesCombination != 0 {
+		return c.getIntersectionType(inference.contraCandidates)
+	}
+	return c.getCommonSubtype(inference.contraCandidates)
+}
+```
+
+这就是“联合转交叉”能成立的原因：把每个成员放到参数位置，再用 `infer` 推断，得到的就是交叉。
+
+```ts
+type U2I<U> = (U extends any ? (x: U) => void : never) extends (x: infer I) => void ? I : never
+const i: U2I<{ a: 1 } | { b: 2 }> = { a: 1 } // 报错：Type '{ a: 1; }' is not assignable to type '{ a: 1; } & { b: 2; }'.
+```
+
+## 回调的参数从哪来
+
+```ts
+;[1, 2].map((n) => n.toFixed()) // n 是 number
+```
+
+箭头函数放在了“期望是 `(value: number) => ...`”的位置，`n` 就从这个期望里拿到类型。这叫**上下文类型**，是从外往里传的。
+
+### 回调要分两轮
+
+回调的参数需要 `T`，`T` 又要从别的参数推断。检查器的做法：
+
+1. **第一轮**：带着 `CheckModeSkipContextSensitive` 检查参数，跳过参数没写类型的回调，用其他参数推断
+2. **第二轮**：从左到右处理这些回调，每处理一个就补充推断
+
+所以顺序很重要：
+
+```ts
+declare function useFirst<T>(use: (value: T) => void, make: (n: number) => T): T
+
+useFirst((value) => value.count, (n) => ({ count: n })) // 报错：'value' is of type 'unknown'.
+useFirst((value) => value.count, (n: number) => ({ count: n })) // 可以
+```
+
+第一行先处理 `use`，这时 `T` 还什么都没有。给 `make` 的参数写上类型，它就不算“上下文敏感”，会在第一轮参与推断。
+
+**设计 API 时，把产生值的回调放在前面。**
+
+## 收窄：沿控制流图倒着算
+
+绑定器画好了控制流图，检查器从变量被使用的地方往回走（`getFlowTypeOfReference` → `getTypeAtFlowNode`）：
+
+| 遇到的节点 | 怎么处理 | 函数 |
+| --- | --- | --- |
+| 赋值 | 换成赋值的类型 | `getTypeAtFlowAssignment` |
+| 条件为真 / 为假 | 按条件收窄 | `getTypeAtFlowCondition` |
+| 汇合点 | 几条路的类型取联合 | `getTypeAtFlowBranchLabel` |
+| 循环 | 反复算，直到类型不再变 | `getTypeAtFlowLoopLabel` |
+| 函数开头 | 用声明的类型 | |
+
+条件按形式分别处理，每种一个函数：`narrowTypeByTypeof`、`narrowTypeByEquality`、`narrowTypeByInKeyword`、`narrowTypeByInstanceof`、`narrowTypeByDiscriminant`、`narrowTypeByTypePredicate`。
+
+### 条件可以先存进 const
+
+```ts
+function f(x: string | number) {
+  const isString = typeof x === "string"
+  if (isString) {
+    x // string
+  }
+}
+```
+
+检查器会去看**没有类型标注、有初始值的 `const`**，把初始值当成条件（`flow.go` 里用 `isConstantReference` 判断）。换成 `let` 就不行，因为它可能被改。
+
+### 太大会放弃
+
+倒着算超过 2000 层，报 `The containing function or module body is too large for control flow analysis`：
+
+```go filename="tsc/internal/checker/flow.go"
+if f.depth == 2000 {
+```
+
+## 误区
+
+1. **以为推断会把所有候选合成联合**：只有同一种基础类型的字面量才合并，不同种的取第一个
+2. **以为回调的顺序无所谓**：没写参数类型的回调从左到右处理，产生值的要放前面
+3. **把条件存进 `let`**：`let` 可能被改，检查器不追踪，要用 `const`
+
+## 速查
+
+| 问题 | 答案 |
+| --- | --- |
+| 推断源码 | `checker/inference.go`：`inferTypes`、`inferFromTypes`、`getInferredType` |
+| 怎么推断 | 对齐结构收集候选，再按规则选 |
+| 字面量候选 | 同类合成联合，不同类取第一个；包在对象里会拓宽 |
+| 参数位置的候选 | 逆变，取交叉，所以能联合转交叉 |
+| 回调 | 第一轮跳过上下文敏感的，第二轮从左到右补 |
+| 收窄源码 | `checker/flow.go`：`getFlowTypeOfReference` |
+| 收窄怎么算 | 从使用处沿图倒着算，汇合取联合，循环算到不变 |
+| 上限 | 2000 层，超了报 `too large for control flow analysis` |

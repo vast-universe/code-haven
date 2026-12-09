@@ -1,0 +1,117 @@
+**一句话：判断 A 能不能赋给 B，先走一串很便宜的快速判断，大部分到这里就结束了；不行才递归比较结构，并且处处有缓存。**
+
+源码：`tsc/internal/checker/relater.go`（5007 行）。
+
+## 判断的顺序
+
+```text
+能不能把 A 赋给 B？                        relater.go 里的函数
+  1. 是同一个对象？         → 能            isTypeRelatedTo
+  2. 只看标志位就能决定？    → 大部分到此结束   isSimpleTypeRelatedTo
+  3. 以前算过？查缓存        → 直接返回       recursiveTypeRelatedTo
+  4. 联合、交叉：拆开逐个判断
+  5. 对象：逐个比较属性、签名                 structuredTypeRelatedTo
+```
+
+### 只看标志位的规则
+
+`isSimpleTypeRelatedTo` 里就是一行行这样的判断：
+
+| 规则 | 结果 |
+| --- | --- |
+| B 是 `any` 或 `unknown` | 能 |
+| A 是 `never` | 能 |
+| B 是 `never` | 不能 |
+| A 是字符串字面量，B 是 `string` | 能 |
+| A 是 `undefined`，B 是 `void` | 能 |
+| A 是 `any`（只在赋值时） | 能 |
+
+“任何东西能赋给 `unknown`、`never` 能赋给任何东西”，在源码里就是这么写的。
+
+### 联合和交叉
+
+| 情况 | 规则 |
+| --- | --- |
+| A 是联合 | **每个**成员都要能赋给 B |
+| B 是联合 | A 能赋给**其中一个**就行 |
+| B 是交叉 | A 要能赋给**每一个** |
+
+所以 `string | number` 不能赋给 `string`，`"a"` 能赋给 `"a" | "b"`。
+
+## 不止一种“关系”
+
+检查器创建时建了五张关系表（`NewChecker` 里的 `assignableRelation` 等），每张有自己的缓存：
+
+| 关系 | 用在哪 |
+| --- | --- |
+| 赋值 | 赋值、传参、泛型约束 |
+| 可比较 | `===`、`as`，更宽松 |
+| 子类型、严格子类型 | 化简联合、推断，更严格 |
+| 相同 | 判断两个类型是否完全一样 |
+
+```ts
+declare const n: number
+if (n === "1") {} // 报错：This comparison appears to be unintentional because the types 'number' and 'string' have no overlap.
+```
+
+`as` 用的是可比较关系，只要**某个方向**兼容就行，所以 `string` 能 `as "b"`，却不能 `as number`。
+
+## 递归类型怎么不死循环
+
+```ts
+type List<T> = { value: T; next: List<T> | null }
+```
+
+比较 `List<Dog>` 和 `List<Animal>` 时，会再次遇到同样的问题。检查器的做法是：**遇到正在比较的同一对类型，先假定成立**，等外层比完再确认。
+
+更深的递归（每层类型都不同），`isDeeplyNestedType` 发现同一来源的类型在栈上**出现 3 次**就停止展开，按“可能成立”处理：
+
+```go filename="tsc/internal/checker/relater.go"
+if r.expandingFlags&ExpandingFlagsSource == 0 && r.c.isDeeplyNestedType(source, r.sourceStack, 3) {
+```
+
+比较的深度和次数也有上限，超了会报 `Excessive stack depth comparing types`。
+
+## 型变：不展开也能比较
+
+```ts
+interface Animal { name: string }
+interface Dog extends Animal { bark(): void }
+interface Box<T> { get(): T }
+
+declare let animalBox: Box<Animal>
+const dogBox: Box<Dog> = animalBox // 报错：Type 'Box<Animal>' is not assignable to type 'Box<Dog>'.
+```
+
+报错的第二行是 `Property 'bark' is missing in type 'Animal' but required in type 'Dog'.`，直接比较了 `Animal` 和 `Dog`，没提 `get`。因为检查器**事先算好了 `Box` 对 `T` 是同向的**，比较两个 `Box` 只需要比较类型参数。
+
+怎么算出来的？`getVariancesWorker` **造两个特殊类型代进去试一下**：`markerSuperType` 当“父”，`markerSubType` 当“子”。`Box<子>` 能赋给 `Box<父>` 就是同向，反过来能就是反向，两边都能就是双向。算一次存起来，之后都复用。写了 `in`、`out` 注解就跳过这一步，直接用注解。
+
+## 多余属性检查在哪
+
+直接写的对象字面量带着一个“新鲜”标记（`ObjectFlagsFreshLiteral`），比较时多查一步有没有多余的属性（`hasExcessProperties`）。赋给变量后标记没了，所以再传就不查了。
+
+```ts
+interface Point { x: number }
+const p: Point = { x: 1, y: 2 } // 报错：Object literal may only specify known properties, and 'y' does not exist in type 'Point'.
+const raw = { x: 1, y: 2 }
+const q: Point = raw // 可以
+```
+
+## 误区
+
+1. **以为 `as` 和赋值一样严格**：`as` 用可比较关系，只要一个方向兼容就行
+2. **以为多余属性检查是结构兼容的一部分**：它只针对新鲜的对象字面量，先存进变量就不查了
+3. **以为泛型每次都展开比较**：有型变结果时只比较类型参数，所以报错直接说参数不兼容
+
+## 速查
+
+| 问题 | 答案 |
+| --- | --- |
+| 源码 | `checker/relater.go` |
+| 判断顺序 | 同一对象 → 标志位 → 缓存 → 拆联合交叉 → 比结构 |
+| 联合 | 源的每个成员都满足；目标满足一个就行 |
+| 几种关系 | 赋值、可比较、子类型、严格子类型、相同 |
+| 递归类型 | 正在比较的先假定成立；同一来源出现 3 次停止展开 |
+| 型变 | 用 `markerSuperType`、`markerSubType` 代进去试，结果缓存 |
+| 多余属性 | 只查带新鲜标记的对象字面量 |

@@ -1,306 +1,157 @@
-JS 代码运行时，引擎会为每段代码创建一个“执行上下文”，记录这段代码能访问哪些变量、`this` 是谁、执行到了哪里。变量提升、作用域链、闭包、`this`、生成器的暂停和恢复，底层都是执行上下文和环境记录的行为。
+**每段代码运行时都有一个执行上下文，记录能访问哪些变量、`this` 是谁、执行到哪了。提升、作用域链、闭包、`this`，底层都是它和环境记录的行为。**
 
-这一篇按 ECMAScript 规范的模型来讲。规范描述的是“表现得像这样”，引擎内部可以用别的方式实现，只要结果一致。
+```js
+function createCounter() {
+  let count = 0       // 存在 createCounter 这次调用的环境记录里
+  return () => ++count // 箭头函数记住了这个环境
+}
 
-## 执行上下文的类型
+const counter = createCounter() // 执行上下文出栈了，环境还被引用着
+counter() // 1
+```
 
-| 类型 | 什么时候创建 | 数量 |
-| --- | --- | --- |
-| 全局执行上下文 | 执行一段脚本时 | 每段脚本一个 |
-| 模块执行上下文 | 执行一个模块的顶层代码时 | 每个模块一个 |
-| 函数执行上下文 | 每次**调用**函数时 | 同一个函数调用三次就有三个 |
-| eval 执行上下文 | 执行 `eval` 里的代码时 | 基本不用 |
+下面按 ECMAScript 规范的模型讲。规范描述的是“表现得像这样”，引擎内部可以用别的方式实现。
 
-执行上下文用调用栈来管理：创建时压入，执行完弹出，栈顶就是正在执行的那个，规范里叫“当前执行上下文”。
+## 执行上下文
 
-## 执行上下文里有什么
+| 类型 | 什么时候创建 |
+| --- | --- |
+| 全局 | 执行一段脚本时 |
+| 模块 | 执行一个模块的顶层代码时 |
+| 函数 | 每次**调用**函数时，调三次就有三个 |
+| eval | 执行 `eval` 里的代码时 |
 
-规范给执行上下文定义了这些组成部分：
+**用调用栈管理**：创建时压入，执行完弹出，栈顶就是当前执行上下文。
+
+**里面有什么：**
 
 | 组成部分 | 作用 |
 | --- | --- |
-| 代码执行状态 | 执行到了哪里，暂停后能从这里恢复 |
-| Function | 正在执行的函数对象；全局和模块代码是 `null` |
-| Realm | 属于哪个“领域”：一套独立的全局对象和内置对象 |
-| ScriptOrModule | 来自哪段脚本或哪个模块 |
-| LexicalEnvironment | 词法环境：解析 `let`、`const`、`class`、函数声明等标识符 |
-| VariableEnvironment | 变量环境：存放 `var` 声明 |
-| PrivateEnvironment | 私有环境：`class` 里 `#name` 这类私有名字 |
+| 代码执行状态 | 执行到哪，暂停后从这里恢复 |
+| Function | 正在执行的函数 |
+| Realm | 一套独立的全局对象和内置对象 |
+| LexicalEnvironment | 解析 `let`、`const`、`class`、函数声明 |
+| VariableEnvironment | 存放 `var` |
+| PrivateEnvironment | `class` 里的 `#name` |
 
-### Realm
-
-每个 iframe、每个 Worker 都有自己的 Realm，也就是自己的一套 `Array`、`Object`、全局对象。所以：
-
-```js
-const iframe = document.createElement("iframe")
-document.body.append(iframe)
-const OtherArray = iframe.contentWindow.Array
-
-const list = new OtherArray()
-list instanceof Array // false：两个 Realm 的 Array 不是同一个
-Array.isArray(list) // true
-```
-
-这就是判断数组要用 `Array.isArray` 而不是 `instanceof` 的原因。
-
-### 两个环境为什么分开
-
-LexicalEnvironment 和 VariableEnvironment 一开始指向同一个环境。进入一个块（`if`、`for`、花括号）时，LexicalEnvironment 会被换成一个新的块级环境，VariableEnvironment 不变。所以块里的 `let` 出了块就看不见，`var` 还在。
+两个环境一开始指向同一个。进入块时只有 LexicalEnvironment 换成新的块级环境，所以块里的 `let` 出了块就没了，`var` 还在。
 
 ## 环境记录
 
-环境（Environment）由两部分组成：一个**环境记录**（Environment Record），存放标识符和它们的值；一个**外部引用**，指向外层的环境。规范里有好几种环境记录：
+**环境 = 环境记录（存变量）+ 外部引用（指向外层环境）。** 外部引用串起来就是作用域链。
 
-```text
-环境记录
-├── 声明式环境记录：let、const、class、函数声明、函数参数、catch 参数
-│   ├── 函数环境记录：额外保存 this、super、new.target
-│   └── 模块环境记录：额外支持导入绑定
-├── 对象环境记录：把一个对象的属性当成变量，用于 with 和全局对象
-└── 全局环境记录：由一个对象环境记录和一个声明式环境记录组合而成
-```
+| 种类 | 存什么 |
+| --- | --- |
+| 声明式 | `let`、`const`、`class`、函数声明、参数 |
+| 函数 | 声明式的基础上多存 `this`、`super`、`new.target` |
+| 模块 | 声明式的基础上支持导入绑定 |
+| 对象 | 把对象属性当变量，用于 `with` 和全局对象 |
+| 全局 | 一个对象记录 + 一个声明式记录 |
 
-### 声明式环境记录
+**绑定的三种状态：**
 
-最常见的一种。每个绑定有几种状态：
-
-| 状态 | 什么时候 | 访问会怎样 |
+| 状态 | 什么时候 | 访问 |
 | --- | --- | --- |
-| 已创建、未初始化 | `let`、`const`、`class` 在执行到声明之前 | `ReferenceError`，这就是暂时性死区 |
-| 已初始化 | `var`（初始化为 `undefined`）、函数声明（直接是函数），或执行过 `let` 那一行 | 正常读取 |
-| 不可变 | `const` 和 `class` | 赋值报 `TypeError` |
+| 已创建、未初始化 | `let`、`const`、`class` 执行到声明前 | `ReferenceError`（暂时性死区） |
+| 已初始化 | `var`（`undefined`）、函数声明、执行过 `let` 那行 | 正常 |
+| 不可变 | `const`、`class` | 赋值报 `TypeError` |
 
-### 函数环境记录
+**全局环境分两半**：对象记录背后是 `window`，存 `var` 和函数声明；声明式记录存顶层 `let`、`const`、`class`。所以 `var a` 在 `window` 上，`let b` 不在。所有普通脚本共用这一个全局环境，同名 `let` 会冲突；模块各有自己的环境。
 
-在声明式环境记录的基础上，额外保存：
+## 创建函数时
 
-- `[[ThisValue]]`：这次调用的 `this`
-- `[[ThisBindingStatus]]`：`lexical`（箭头函数，没有自己的 this）、`initialized`（已绑定）、`uninitialized`（还没绑定）
-- `[[FunctionObject]]`：正在调用的函数，用来找 `super`
-- `[[NewTarget]]`：用 `new` 调用时，就是 `new` 后面的那个构造函数
+**函数在定义时创建，并记住当时的环境：**
 
-`uninitialized` 只出现在**子类的构造函数**里：调用 `super()` 之前，`this` 还没有绑定，访问就报错。
-
-```js
-class Animal {}
-
-class Dog extends Animal {
-  constructor() {
-    this.name = "旺财" // ReferenceError：要先调用 super
-    super()
-  }
-}
-```
-
-原因是子类实例由父类构造函数创建，`super()` 返回之后，引擎才把它绑定成子类构造函数里的 `this`。
-
-### 模块环境记录
-
-模块的顶层变量放在这里，所以不会挂到全局对象上。它还支持一种特殊的“间接绑定”：`import` 进来的变量不存值，而是指向导出模块环境里的那个绑定，这就是实时绑定，见 [ES Module 的加载过程](/docs/javascript/module-loading)。
-
-### 对象环境记录
-
-把一个普通对象包装成环境：读写变量就是读写对象的属性。`with` 语句就是用它实现的，见 [严格模式、eval 和 with](/docs/javascript/strict-mode-and-eval)。
-
-### 全局环境记录
-
-全局环境记录同时包含两部分：
-
-- **对象记录**：背后是全局对象（浏览器里是 `window`），存放 `var` 声明和函数声明
-- **声明式记录**：存放顶层的 `let`、`const`、`class`
-
-```js
-// 在普通 script 里运行
-var a = 1
-let b = 2
-function f() {}
-
-window.a // 1
-window.f // f
-window.b // undefined：b 在声明式记录里，不在 window 上
-```
-
-两部分之间也有冲突检查：
-
-```js
-let name = "小明"
-var name = "小红" // SyntaxError：已经声明过了
-```
-
-在另一个 `script` 标签里，用 `let` 声明一个已经存在的同名全局变量，同样报错：所有普通脚本共用同一个全局环境。模块不受影响，每个模块有自己的环境。
-
-## 创建函数时发生了什么
-
-函数是在**定义**的时候创建的（函数声明在环境实例化时创建，函数表达式在执行到它时创建）。创建时，函数对象上会记录几个内部属性：
-
-| 内部属性 | 记录了什么 |
+| 内部属性 | 记录什么 |
 | --- | --- |
 | `[[Environment]]` | 创建时所在的环境，也就是外层作用域 |
-| `[[ThisMode]]` | `lexical`（箭头函数）、`strict`（严格模式函数）、`global`（非严格模式函数） |
-| `[[HomeObject]]` | 方法所属的对象，用来查找 `super` |
-| `[[Fields]]` | `class` 构造函数要初始化的字段 |
+| `[[ThisMode]]` | `lexical`（箭头）、`strict`、`global` |
+| `[[HomeObject]]` | 方法所属的对象，找 `super` 用 |
 
-`[[Environment]]` 是整个作用域机制的关键：函数不管在哪里被调用，它的外层作用域都是这里记录的那个环境。这就是**词法作用域**。
+不管在哪调用，外层作用域都是 `[[Environment]]` 记录的那个。这就是**词法作用域**。
 
-## 调用函数时发生了什么
+## 调用函数时
 
-调用一个普通函数，规范里大致是这几步：
+1. 创建函数执行上下文，压栈
+2. 创建函数环境记录，外部引用指向 `[[Environment]]`
+3. 绑定 `this`
+4. 实例化声明
+5. 执行函数体，出栈
 
-1. **创建函数执行上下文**，压入调用栈
-2. **创建函数环境记录**，外部引用指向函数的 `[[Environment]]`
-3. **绑定 this**
-4. **实例化声明**：处理参数、`arguments`、`var`、函数声明、`let` 和 `const`
-5. **执行函数体**
-6. 执行完毕，执行上下文出栈
+**绑定 `this` 看 `[[ThisMode]]`：**
 
-### 绑定 this
+- `lexical`：不绑定，读 `this` 时沿外部引用找外层的
+- `strict`：传什么就是什么，`undefined` 保持 `undefined`
+- `global`：`null`、`undefined` 换成全局对象，原始值包装成对象
 
-根据 `[[ThisMode]]` 决定：
-
-- `lexical`：什么也不做。箭头函数里读 `this`，会顺着外部引用往外找，找到外层函数环境记录里的 `this`
-- `strict`：调用时传进来的是什么，`this` 就是什么，`undefined` 也保持 `undefined`
-- `global`：传进来的是 `null` 或 `undefined` 就换成全局对象，原始值会被包装成对象
-
-调用时“传进来的 this”取决于调用方式：`obj.fn()` 传 `obj`，`fn()` 传 `undefined`，`call`、`apply` 传指定的值。规则的完整总结见 [this 指向](/docs/javascript/this)。
-
-### 实例化声明
-
-规范里这一步叫 FunctionDeclarationInstantiation，顺序是：
-
-1. 绑定参数，没传的是 `undefined`，然后计算默认值
-2. 非箭头函数创建 `arguments` 对象
-3. 绑定 `var` 声明，初始化为 `undefined`
-4. 创建所有函数声明，直接把函数对象放进环境
-5. 为 `let`、`const`、`class` 创建绑定，但**不初始化**
-
-同名时的规则：函数声明会覆盖同名的 `var`（但 `var` 的赋值语句执行时又会把它改掉），参数和函数声明同名时函数声明优先。
+**实例化声明的顺序：** 参数（再算默认值）→ `arguments` → `var` 初始化为 `undefined` → 函数声明直接放进去 → `let`、`const`、`class` 只创建不初始化。
 
 ```js
 function test(a) {
-  console.log(typeof a)
+  console.log(typeof a) // "function"：函数声明优先于参数
   var a = 1
   function a() {}
-  console.log(typeof a)
+  console.log(typeof a) // "number"：执行到赋值又改了
 }
-
-test(10) // "function"、"number"
+test(10)
 ```
 
-### 有默认参数时多一层环境
+## 块和循环
 
-参数用了默认值时，参数会放在一个单独的环境里，函数体的声明放在另一个环境里。默认值里的函数看不到函数体里的变量：
+**每进一个块，创建一个新的声明式环境，块结束换回来。**
+
+**`for (let i ...)` 每一轮复制一个新环境**，把上一轮的 `i` 拷进去，所以每个回调记住的是不同的 `i`：
+
+```js
+const fns = []
+for (let i = 0; i < 3; i++) fns.push(() => i)
+fns.map((fn) => fn()) // [0, 1, 2]
+```
+
+`var` 不在块级环境里，整个循环一个 `i`，全是 3。
+
+## 闭包的底层
+
+**读变量时从当前环境往外一层层找，找到全局还没有就报错。** 闭包是因为：
+
+1. 调用 `createCounter`，`count` 存在这次的函数环境记录里
+2. 箭头函数创建，`[[Environment]]` 指向这个环境
+3. `createCounter` 返回，执行上下文出栈
+4. 环境还被箭头函数引用着，不会被回收
+5. 每次调 `counter`，新环境的外部引用指向那个活着的环境
+
+**执行上下文是临时的，环境记录只要被引用就一直在**，两者生命周期不同就形成了闭包。
+
+**V8 的优化**：编译时分析哪些变量被内部函数用到，没用到的放栈上，用到的放进堆上的“上下文”对象。但同一个外层函数的闭包共用这个对象。DevTools 断点里 Scope 面板的 Closure 就是它。
+
+## 常见误区
+
+1. **以为闭包就是内存泄漏**：只有闭包一直被引用、上下文里又有用不到的大对象，才释放不掉
+2. **以为多次调用共用一个环境**：每次调用都是新的，两个计数器互不影响
+3. **子类构造函数里 `super()` 前用 `this`**：这时 `this` 还未初始化，报 `ReferenceError`。实例由父类创建，`super()` 返回后才绑定
+4. **跨 iframe 用 `instanceof Array`**：每个 Realm 有自己的 `Array`，结果是 `false`，用 `Array.isArray`
+5. **指望尾调用优化防栈溢出**：只有 Safari 实现了
+
+## 进阶
+
+**有默认参数时多一层环境**，默认值里的函数看不到函数体的变量：
 
 ```js
 const x = "外层"
-
 function fn(getX = () => x) {
   const x = "函数体"
   return getX()
 }
-
 fn() // "外层"
 ```
 
-`getX` 创建在参数环境里，它的外部引用是参数环境，再往外是全局，函数体里的 `x` 不在这条链上。
+**函数环境记录的 `[[ThisBindingStatus]]`**：`lexical`（箭头函数）、`initialized`、`uninitialized`。`uninitialized` 只出现在子类构造函数 `super()` 之前。
 
-## 块级作用域
+**模块环境记录的间接绑定**：`import` 进来的变量不存值，而是指向导出模块里的那个绑定，所以是实时的。
 
-### 每个块一个新环境
+**生成器和 `async` 怎么暂停**：遇到 `yield`、`await` 时把执行上下文从栈上移下来保存，调用栈回到调用方；`next()` 或 Promise 完成后再压回栈顶接着执行。所以局部变量前后都在。
 
-执行到一个块时，引擎创建一个新的声明式环境记录，外部引用指向当前的 LexicalEnvironment，再把 LexicalEnvironment 换成它。块执行完，换回原来的。
-
-```js
-let a = "外"
-{
-  let a = "内" // 新环境里的 a，遮住了外面的
-  console.log(a) // "内"
-}
-console.log(a) // "外"
-```
-
-### for 循环里的 let
-
-`for (let i = 0; ...)` 每一轮循环都会**复制**一个新的环境：把上一轮 `i` 的值拷到新环境里，再执行这一轮的循环体和自增。规范里这一步叫 CreatePerIterationEnvironment。
-
-```js
-const fns = []
-for (let i = 0; i < 3; i++) {
-  fns.push(() => i)
-}
-fns.map((fn) => fn()) // [0, 1, 2]：每个箭头函数记住的是不同轮次的环境
-```
-
-`var` 不在块级环境里，整个循环只有一个 `i`，所以都得到 3。
-
-## 作用域链和闭包
-
-### 标识符解析
-
-读取一个变量时，规范里的 ResolveBinding 从当前的 LexicalEnvironment 开始：
-
-1. 当前环境记录里有这个名字，就用它
-2. 没有就沿外部引用去外层找
-3. 一直找到全局环境，还没有就报 `ReferenceError`（`typeof` 除外，它返回 `"undefined"`）
-
-外部引用串起来的这条链，就是作用域链。
-
-### 闭包的底层
-
-```js
-function createCounter() {
-  let count = 0
-  return () => ++count
-}
-
-const counter = createCounter()
-counter() // 1
-counter() // 2
-```
-
-1. 调用 `createCounter`，创建它的函数环境记录，`count` 存在里面
-2. 箭头函数被创建，`[[Environment]]` 指向这个环境记录
-3. `createCounter` 返回，执行上下文出栈
-4. 环境记录还被箭头函数引用着，从根出发仍然可达，不会被垃圾回收，见 [内存管理和垃圾回收](/docs/javascript/memory-and-gc)
-5. 每次调用 `counter`，新的函数环境的外部引用都指向那个还活着的环境，于是能读到并修改 `count`
-
-执行上下文是临时的，用完就出栈；环境记录只要还被引用就一直存在。闭包就是这两者生命周期不同造成的。
-
-### 引擎的优化
-
-如果严格按规范实现，每个函数都要保留整个外层环境，内存开销很大。V8 在编译时会分析哪些变量被内部函数用到：
-
-- 没被内部函数用到的局部变量，放在栈上，函数返回就释放
-- 被用到的变量，放进堆上的一个“上下文”对象里，供闭包引用
-
-所以闭包只会保留真正用到的变量。但同一个外层函数里的多个闭包**共用同一个上下文对象**，其中一个闭包引用了大对象，其他闭包活着时它也释放不掉。
-
-在 Chrome DevTools 里打断点，Scope 面板里的 Closure 就是这个上下文对象里保留下来的变量。
-
-## 暂停和恢复：生成器和 async 函数
-
-普通函数执行完才出栈。生成器和 `async` 函数可以在中途暂停：
-
-1. 执行到 `yield` 或 `await` 时，把当前的执行上下文（包括执行状态和环境）从调用栈上**移下来**，保存起来
-2. 调用栈回到调用方，继续执行别的代码
-3. 调用 `next()`，或者 `await` 的 Promise 完成后，把保存的执行上下文重新压回栈顶，从暂停的地方接着执行
-
-所以生成器里的局部变量在两次 `next()` 之间都还在，`await` 前后能访问同样的变量。`await` 恢复的时机见 [事件循环的规范细节](/docs/javascript/event-loop-spec)。
-
-## 调用栈
-
-### 栈溢出
-
-调用栈的大小有限，递归没有终止条件就会溢出：
-
-```js
-function loop() {
-  loop()
-}
-
-loop() // RangeError: Maximum call stack size exceeded
-```
-
-能递归多少层取决于引擎和每一层占用的空间，Chrome 里通常是一万层左右，不要依赖这个数字。递归很深时改成循环加手动维护的栈：
+**栈溢出**：递归没终止条件报 `RangeError: Maximum call stack size exceeded`，Chrome 通常一万层左右，别依赖这个数。很深的递归改成循环加手动栈：
 
 ```js
 function sumTree(root) {
@@ -315,32 +166,18 @@ function sumTree(root) {
 }
 ```
 
-### 尾调用优化
+`async` 函数暂停后调用栈已经清空，DevTools 会额外记录异步调用栈。
 
-规范规定严格模式下的尾调用（函数最后一步是返回另一个函数调用的结果）可以复用当前的栈帧。目前只有 Safari 实现了，Chrome 和 Node.js 都没有，不能指望它来避免栈溢出。
+## 速查
 
-### 调用栈信息
-
-- 报错时 `error.stack` 打印的就是调用栈
-- 打断点后，DevTools 的 Call Stack 面板可以点击每一层，查看那一层的变量，见 [调试和性能分析](/docs/javascript/devtools-and-performance)
-- `async` 函数暂停后调用栈已经清空，DevTools 会额外记录“异步调用栈”，所以还能看到是从哪里 `await` 过来的
-
-## 常见问题
-
-### 每次调用都是新的环境
-
-同一个函数调用多次，每次都有独立的函数环境记录。`createCounter()` 调用两次，得到的两个计数器互不影响。
-
-### 为什么闭包会导致内存泄漏
-
-闭包本身不是泄漏。只有当闭包一直被引用（比如挂在全局的事件监听上），而它所在的上下文对象里又有用不到的大对象时，这些大对象才释放不掉。
-
-## 小结
-
-- 执行上下文包含执行状态、Realm、词法环境、变量环境、私有环境，用调用栈管理
-- 环境 = 环境记录 + 外部引用；环境记录分声明式、函数、模块、对象、全局几种
-- `let`、`const` 在执行到声明之前处于未初始化状态，这就是暂时性死区
-- 函数创建时用 `[[Environment]]` 记住外层环境；调用时先绑定 this，再实例化声明
-- 子类构造函数在 `super()` 之前 `this` 未初始化；有默认参数时参数单独一层环境
-- `for` 里的 `let` 每轮复制一个新环境
-- 执行上下文出栈后环境仍被引用，就形成闭包；生成器和 `async` 函数靠保存执行上下文来暂停
+| 现象 | 底层原因 |
+| --- | --- |
+| `var` 提升为 `undefined` | 实例化声明时初始化成 `undefined` |
+| 暂时性死区 | `let`、`const` 只创建不初始化 |
+| 顶层 `let` 不在 `window` 上 | 全局环境的声明式记录 |
+| 词法作用域 | 函数的 `[[Environment]]` |
+| 闭包 | 上下文出栈，环境还被引用 |
+| 循环 `let` 各自独立 | 每轮复制新环境 |
+| 箭头函数的 `this` | `[[ThisMode]]` 是 `lexical` |
+| `super()` 前不能用 `this` | 绑定状态 `uninitialized` |
+| 生成器能暂停 | 执行上下文被保存再恢复 |

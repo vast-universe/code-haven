@@ -1,0 +1,106 @@
+**TypeScript 就是加上类型的 JavaScript：写代码时标注类型，编译器在运行之前帮你找错。**
+
+```ts
+function formatPrice(price: number) {
+  return price.toFixed(2)
+}
+
+formatPrice("12.5") // 报错：Argument of type 'string' is not assignable to parameter of type 'number'.
+```
+
+同样的代码在 JS 里要运行到这一行才会出错，在 TS 里写的时候就标红了。
+
+## 它带来什么
+
+- **提前发现错误**：拼错的属性、忘了处理的 `undefined`、少传的参数
+- **准确的补全和跳转**：编辑器知道每个值是什么
+- **类型就是文档**：函数要什么、返回什么，看签名就知道，而且永远不会过时
+
+## 类型只在编译时存在
+
+**编译成 JS 时，所有类型都会被删掉。**
+
+```ts
+type User = { id: number; name: string }
+
+function greet(user: User): string {
+  return `你好，${user.name}`
+}
+```
+
+编译后：
+
+```js
+function greet(user) {
+  return `你好，${user.name}`
+}
+```
+
+所以要记住三点：
+
+1. 类型不影响运行，也不会让代码变慢
+2. 运行时拿不到类型，不能 `instanceof` 一个 `type` 或 `interface`
+3. **类型管不了外部数据**：接口返回什么，TS 不知道，要在运行时校验（常用 Zod）
+
+## 怎么运行
+
+```bash filename="终端"
+npm install -D typescript
+npx tsc --init    # 生成 tsconfig.json
+npx tsc --noEmit  # 只检查类型
+```
+
+**Vite、Next.js、esbuild 只删类型、不检查类型**，所以项目能跑不代表类型没错。把检查放进脚本：
+
+```json filename="package.json"
+{
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}
+```
+
+写单个脚本时，用 `npx tsx script.ts` 直接运行最方便。想快速试一段代码，用官网的 Playground，鼠标移到变量上就能看到类型。
+
+## strict 不要关
+
+`"strict": true` 会打开最重要的几项检查，6.0 起默认就是开的，**新项目不要关掉**：
+
+```ts
+type Todo = { id: number; done: boolean }
+const todos: Todo[] = []
+
+function toggle(id: number) {
+  const todo = todos.find((t) => t.id === id)
+  todo.done = !todo.done // 报错：'todo' is possibly 'undefined'.
+}
+```
+
+`find` 可能找不到，不开 `strict` 时这个 bug 是发现不了的。加一行判断就好：
+
+```ts
+type Todo = { id: number; done: boolean }
+const todos: Todo[] = []
+
+function toggle(id: number) {
+  const todo = todos.find((t) => t.id === id)
+  if (!todo) return
+  todo.done = !todo.done // 判断之后 todo 一定存在
+}
+```
+
+## 旧的 JS 项目怎么迁移
+
+1. 加上 `tsconfig.json`，打开 `allowJs`，让 `.js` 和 `.ts` 共存
+2. 新文件用 `.ts`，旧文件改到哪转到哪
+3. 迁移初期可以先写 `"strict": false`，大部分转完后再去掉
+
+## 速查
+
+| 想做什么 | 怎么做 |
+| --- | --- |
+| 只检查类型 | `npx tsc --noEmit` |
+| 运行一个 TS 脚本 | `npx tsx script.ts` |
+| 严格检查 | 默认已开，不要写 `"strict": false` |
+| 校验接口返回的数据 | 用 Zod 等库在运行时校验 |
+| 不知道类型时 | 用 `unknown`，不要用 `any`，见 [基础类型](/docs/typescript/basic-types) |

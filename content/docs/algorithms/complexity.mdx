@@ -1,223 +1,67 @@
-同一个问题，不同的写法在 100 条数据时看不出差别，到了 100 万条，一个瞬间完成，一个让页面卡死。复杂度分析就是在写代码之前，估计“数据量变大时，耗时和内存会怎么增长”。
+**复杂度描述“数据量变大时，耗时增长得多快”。**只保留增长最快的项、去掉常数，默认指最坏情况。
 
-## 大 O 表示法
-
-大 O 描述的是**增长的趋势**，而不是精确的耗时：
-
-- 只保留增长最快的那一项：`3n² + 100n + 5` 记作 O(n²)
-- 去掉常数系数：`2n` 和 `n` 都是 O(n)
-- 默认说的是**最坏情况**
-
-为什么可以忽略常数和低阶项：n 很大时，n² 的增长会把其他项远远甩在后面。当然，在数据量不大时，常数也很重要：一个 O(n) 但每一步都很慢的算法，可能比 O(n log n) 的还慢。
-
-## 常见的复杂度
-
-| 复杂度 | 名称 | 例子 | n 为 100 万时大约要算多少次 |
+| 复杂度 | 叫法 | 例子 | 10 万条数据大概要 |
 | --- | --- | --- | --- |
-| O(1) | 常数 | 按下标取数组元素、`Map.get` | 1 |
-| O(log n) | 对数 | 二分查找、平衡树的查找 | 20 |
-| O(n) | 线性 | 遍历数组、找最大值 | 100 万 |
-| O(n log n) | 线性对数 | 归并排序、快速排序、`arr.sort` | 2000 万 |
-| O(n²) | 平方 | 双重循环、冒泡排序 | 1 万亿 |
-| O(2ⁿ) | 指数 | 求所有子集、不加优化的递归斐波那契 | 天文数字 |
-| O(n!) | 阶乘 | 求全排列 | 天文数字 |
+| O(1) | 常数 | 数组下标访问、`Map.get` | 1 次 |
+| O(log n) | 对数 | 二分查找 | 17 次 |
+| O(n) | 线性 | 遍历一遍 | 10 万次 |
+| O(n log n) | | 排序 | 170 万次 |
+| O(n²) | 平方 | 两层循环 | 100 亿次，卡死 |
+| O(2ⁿ) | 指数 | 暴力枚举子集 | 不可能 |
 
-JS 每秒大约能执行几千万到上亿次简单操作。n 为 100 万时，O(n log n) 是毫秒级；O(n²) 要算好几个小时。
+## 怎么算
 
-## 怎么分析时间复杂度
-
-### 看循环
-
-```js
-// O(1)：和数据量无关
-const first = (list) => list[0]
-
-// O(n)：循环 n 次
-function sum(list) {
-  let total = 0
-  for (const n of list) total += n
-  return total
-}
-
-// O(n²)：两层循环
-function hasDuplicate(list) {
-  for (let i = 0; i < list.length; i++) {
-    for (let j = i + 1; j < list.length; j++) {
-      if (list[i] === list[j]) return true
-    }
-  }
-  return false
-}
-
-// O(n)：用 Set 换掉内层循环
-const hasDuplicateFast = (list) => new Set(list).size !== list.length
-```
-
-内层循环从 `i + 1` 开始，总次数是 n(n-1)/2，仍然是 O(n²)。
-
-### 每次减半就是 log n
+- **看循环**：一层循环 O(n)，两层嵌套 O(n²)
+- **嵌套相乘，顺序取最大**：先排序再遍历是 O(n log n)
+- **每次减半就是 log n**：二分、平衡树
+- **递归 = 调用次数 × 每次的工作量**：画出递归树数一数
 
 ```js
-function countHalvings(n) {
-  let steps = 0
-  while (n > 1) {
-    n = Math.floor(n / 2)
-    steps++
-  }
-  return steps
-}
+for (let i = 0; i < n; i++) {}             // O(n)
+for (let i = 0; i < n; i++)
+  for (let j = 0; j < n; j++) {}           // O(n²)
+for (let i = 1; i < n; i *= 2) {}          // O(log n)
 ```
-
-每一轮问题规模减半，减到 1 要 log₂n 轮。100 万只要 20 轮，10 亿也只要 30 轮。二分查找、平衡树都是这个原理，见 [二分查找](/docs/algorithms/binary-search)。
-
-### 顺序执行取最大，嵌套执行相乘
-
-```js
-function process(list) {
-  list.sort((a, b) => a - b) // O(n log n)
-  for (const item of list) console.log(item) // O(n)
-}
-// 合起来：O(n log n + n) = O(n log n)
-
-function pairs(a, b) {
-  for (const x of a) {
-    for (const y of b) console.log(x, y)
-  }
-}
-// O(a 的长度 × b 的长度)，两个输入不一样大时，要分别写出来
-```
-
-### 递归的复杂度
-
-递归的耗时等于“一共调用多少次”乘以“每次调用自己做了多少事”：
-
-| 递归的形式 | 例子 | 复杂度 |
-| --- | --- | --- |
-| 每次规模减 1，自己做 O(1) | 递归求和、阶乘 | O(n) |
-| 每次规模减半，只递归一边 | 二分查找 | O(log n) |
-| 每次分成两半，两边都递归，自己做 O(n) | 归并排序 | O(n log n) |
-| 每次分成两半，两边都递归，自己做 O(1) | 遍历二叉树 | O(n) |
-| 每次分出两个规模减 1 的子问题 | 不加优化的斐波那契 | O(2ⁿ) |
-
-画出递归树就能看清楚：归并排序的递归树有 log n 层，每一层合并的总量是 n，所以是 n log n。详见 [递归](/docs/algorithms/recursion)；分治类递归的通用分析方法（主定理）见 [分治](/docs/algorithms/divide-and-conquer)。
-
-## 最好、平均和最坏情况
-
-同一个算法，输入不同耗时也不同：
-
-- 在数组里找一个元素：第一个就是，O(1)；在最后或者没有，O(n)
-- 快速排序：平均 O(n log n)；每次都选到最大或最小的数做基准，退化成 O(n²)
-
-一般说的复杂度指最坏情况，因为它给出了一个保证。快速排序是个例外，通常说它的平均复杂度，并用随机选择基准来避免最坏情况，见 [排序算法](/docs/algorithms/sorting)。
-
-## 均摊分析
-
-有些操作大部分时候很快，偶尔很慢，要看“平均到每一次”的代价。
-
-动态数组的 `push` 就是这样：数组的底层容量满了，就申请一块两倍大的内存，把所有元素复制过去。这一次是 O(n)，但之后的 n 次 `push` 都不用复制。
-
-```text
-容量 1 → 2 → 4 → 8 → …… → n
-复制的总次数：1 + 2 + 4 + …… + n/2，小于 n
-n 次 push 的总代价小于 2n，平均每次 O(1)
-```
-
-所以 `push` 的复杂度是**均摊 O(1)**。哈希表的扩容也是同样的道理，见 [哈希表](/docs/algorithms/hash-table)。
 
 ## 空间复杂度
 
-算法运行时额外需要多少内存：
+额外用了多少内存。新建一个长度为 n 的数组是 O(n)；**递归的调用栈也算空间**，递归 n 层就是 O(n)。
 
-```js
-// O(1)：只用了几个变量
-function max(list) {
-  let best = -Infinity
-  for (const n of list) best = Math.max(best, n)
-  return best
-}
+## 均摊
 
-// O(n)：创建了一个和输入一样大的数组
-const doubled = (list) => list.map((n) => n * 2)
+数组的 `push` 偶尔要扩容复制，但平均到每次只是 O(1)，这叫均摊 O(1)。
 
-// O(n)：递归深度是 n，调用栈占用 O(n)
-const sumRecursive = (list, i = 0) => (i === list.length ? 0 : list[i] + sumRecursive(list, i + 1))
-```
+## JS 里容易写成 O(n²) 的地方
 
-递归的调用栈也算空间，而且 JS 的调用栈只有一万层左右，递归太深会直接报错，见 [执行上下文和调用栈](/docs/javascript/execution-context)。
-
-很多时候可以用空间换时间：用一个 `Set` 或 `Map`，把 O(n²) 的查找变成 O(n)。
-
-## JS 内置方法的复杂度
-
-不知道内置方法的复杂度，很容易在不经意间写出 O(n²)：
-
-| 操作 | 复杂度 | 说明 |
+| 写法 | 单次 | 放进循环 |
 | --- | --- | --- |
-| `arr[i]`、`arr.length` | O(1) | |
-| `arr.push`、`arr.pop` | 均摊 O(1) | |
-| `arr.shift`、`arr.unshift` | O(n) | 要把所有元素往前或往后挪一位 |
-| `arr.includes`、`indexOf`、`find` | O(n) | 从头开始找 |
-| `arr.splice` | O(n) | 删除或插入点之后的元素都要移动 |
-| `arr.slice`、展开复制 | O(k) | k 是复制的元素个数 |
-| `arr.sort` | O(n log n) | |
-| `arr.map`、`filter`、`reduce` | O(n) | 回调本身的耗时还要另算 |
-| `Set` 和 `Map` 的增删查 | 平均 O(1) | |
-| `Object.keys` | O(n) | n 是属性数量 |
-| `str.includes`、`indexOf` | 最坏和两个字符串的长度有关 | |
-| `JSON.parse`、`JSON.stringify` | O(数据大小) | |
-
-### 常见的不小心写成 O(n²)
+| `arr.includes(x)`、`indexOf` | O(n) | O(n²)，改用 `Set` |
+| `arr.shift()`、`unshift` | O(n) | O(n²)，用下标当队头 |
+| `arr.splice(i, 1)` | O(n) | O(n²) |
+| `[...acc, x]` 在 `reduce` 里 | O(n) | O(n²)，改用 `push` |
 
 ```js
-// 1. 循环里用 includes：O(n²)
+// O(n²)
 const common = a.filter((x) => b.includes(x))
-// 改成 Set：O(n)
-const setB = new Set(b)
-const commonFast = a.filter((x) => setB.has(x))
 
-// 2. 用 shift 当队列：每次 shift 都是 O(n)
-while (queue.length) {
-  const node = queue.shift()
-}
-// 改成用下标往后读，见“栈和队列”
-
-// 3. reduce 里每次都复制一遍累加器：O(n²)
-const slow = list.reduce((acc, x) => [...acc, x * 2], [])
-const fast = list.map((x) => x * 2)
-
-// 4. 对象展开同理
-const byId = users.reduce((acc, u) => ({ ...acc, [u.id]: u }), {}) // O(n²)
-const byIdFast = Object.fromEntries(users.map((u) => [u.id, u])) // O(n)
+// O(n)
+const set = new Set(b)
+const common2 = a.filter((x) => set.has(x))
 ```
 
-## 根据数据量估计需要的复杂度
+## 根据数据量选算法
 
-做算法题时，看一眼数据范围，就能知道大概要用什么复杂度的算法：
+| n 的范围 | 能接受的复杂度 |
+| --- | --- |
+| ≤ 20 | O(2ⁿ)，回溯、状态压缩 |
+| ≤ 几千 | O(n²) |
+| ≤ 百万 | O(n log n) 或 O(n) |
+| 更大 | O(log n) 或 O(1) |
 
-| 数据量 n | 可以接受的复杂度 | 常见做法 |
-| --- | --- | --- |
-| 10 以内 | O(n!) | 全排列、暴力搜索 |
-| 20 左右 | O(2ⁿ) | 回溯、状态压缩 |
-| 几百 | O(n³) | 三重循环的动态规划 |
-| 几千 | O(n²) | 双重循环、二维动态规划 |
-| 十万到百万 | O(n log n) 或 O(n) | 排序、二分、哈希、双指针 |
-| 更大 | O(log n) 或 O(1) | 二分、数学公式 |
+## 速查
 
-## 常见问题
-
-### 复杂度低一定更快吗
-
-不一定。数据量小的时候，常数和实现细节更重要：几十个元素用插入排序，比快速排序还快，这也是很多排序实现在小数组上切换成插入排序的原因。复杂度告诉你“数据变大之后谁会赢”。
-
-### 前端也需要关心复杂度吗
-
-需要。渲染上万条数据的列表、在大型树形菜单里搜索、对表格做多列排序和筛选，写错一层循环，页面就会明显卡顿，见 [前端里的算法](/docs/algorithms/frontend-algorithms)。
-
-## 小结
-
-- 大 O 只保留增长最快的项，去掉常数，默认指最坏情况
-- 常见的复杂度从快到慢：O(1)、O(log n)、O(n)、O(n log n)、O(n²)、O(2ⁿ)、O(n!)
-- 循环看次数，嵌套相乘，顺序取最大；每次减半就是 log n
-- 递归的耗时 = 调用次数 × 每次的工作量，画递归树来分析
-- `push` 是均摊 O(1)；递归的调用栈也占空间
-- 注意 `includes`、`shift`、`splice`、展开复制在循环里使用时会变成 O(n²)
+| 问题 | 答案 |
+| --- | --- |
+| 复杂度低一定更快吗 | 数据小时不一定，常数也重要 |
+| 前端要关心吗 | 要，列表上千条时 O(n²) 就会卡 |
+| 循环里查是否存在 | 用 `Set` 或 `Map` |

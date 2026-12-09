@@ -1,0 +1,156 @@
+**`A | B` 表示可能是 A、也可能是 B；用之前先判断是哪一种，编译器会自动缩小类型，这叫收窄。**
+
+```ts
+function format(value: string | number) {
+  if (typeof value === "number") {
+    return value.toFixed(2) // 这里是 number
+  }
+  return value.trim() // 这里是 string
+}
+```
+
+不判断就只能用两者共有的东西：
+
+```ts
+function bad(value: string | number) {
+  value.toFixed(2) // 报错：Property 'toFixed' does not exist on type 'string | number'.
+}
+```
+
+## 收窄的几种方式
+
+```ts
+function demo(
+  a: string | number,
+  b: string | undefined,
+  c: { swim(): void } | { fly(): void },
+  d: Date | string,
+  e: string | string[]
+) {
+  if (typeof a === "string") a       // typeof
+  if (b) b                           // 真值判断
+  if (b !== undefined) b             // 相等判断
+  if ("swim" in c) c.swim()          // in
+  if (d instanceof Date) d.getTime() // instanceof
+  if (Array.isArray(e)) e.join()     // 数组
+}
+```
+
+两个要注意的地方：
+
+- `typeof null` 是 `"object"`，不能用它排除 `null`
+- 真值判断会把 `0` 和空字符串也排除掉，它们是合法值时，用 `!== undefined`
+
+## 可辨识联合
+
+**给每种情况加一个相同名字的标签属性，判断它就能精确收窄。**用来描述状态最合适：
+
+```ts
+type State =
+  | { status: "loading" }
+  | { status: "error"; error: Error }
+  | { status: "success"; data: string[] }
+
+function render(state: State) {
+  if (state.status === "success") return state.data.join("、") // 只有 success 才有 data
+  if (state.status === "error") return state.error.message
+  return "加载中"
+}
+```
+
+比写成 `{ loading: boolean; error?: Error; data?: string[] }` 好得多：不可能的组合根本写不出来。
+
+## 穷尽检查
+
+保证每种情况都处理了，以后新增情况时编译器会提醒：
+
+```ts
+type Shape = { kind: "circle"; r: number } | { kind: "rect"; w: number; h: number }
+
+function area(shape: Shape) {
+  switch (shape.kind) {
+    case "circle":
+      return Math.PI * shape.r ** 2
+    case "rect":
+      return shape.w * shape.h
+    default: {
+      const unreachable: never = shape // 全处理了，这里是 never
+      return unreachable
+    }
+  }
+}
+```
+
+更简单的写法是用 `Record` 映射表，漏写一个键就报错：
+
+```ts
+type Status = "idle" | "loading" | "done"
+
+const LABELS: Record<Status, string> = {
+  idle: "未开始",
+  loading: "加载中",
+  done: "完成",
+}
+```
+
+## 自定义判断函数
+
+返回类型写成 `value is T`，`if` 里调用它就会收窄：
+
+```ts
+type User = { id: number; name: string }
+
+function isUser(value: unknown): value is User {
+  return typeof value === "object" && value !== null && "id" in value && "name" in value
+}
+
+function handle(data: unknown) {
+  if (isUser(data)) data.name
+}
+```
+
+`filter` 也能收窄：
+
+```ts
+const list = [1, null, 2]
+const nums = list.filter((x) => x !== null) // number[]
+```
+
+注意 `filter(Boolean)` 不会收窄，结果还是 `(number | null)[]`。
+
+## 收窄失效的情况
+
+**`let` 变量在回调里不保持收窄**，因为回调执行时它可能已经变了：
+
+```ts
+function demo() {
+  let name: string | null = Math.random() > 0.5 ? "小明" : null
+  if (name !== null) {
+    setTimeout(() => name.toUpperCase()) // 报错：'name' is possibly 'null'.
+  }
+  name = null
+}
+```
+
+先存进一个 `const` 就好：`const current = name`。
+
+## 交叉类型
+
+`A & B` 表示**同时**是 A 和 B，常用来组合对象：
+
+```ts
+type WithId = { id: string }
+type Post = WithId & { title: string }
+```
+
+## 速查
+
+| 想做什么 | 写法 |
+| --- | --- |
+| 区分原始类型 | `typeof x === "string"` |
+| 排除 null 和 undefined | `x != null` |
+| 判断有没有属性 | `"swim" in x` |
+| 判断类的实例 | `x instanceof Date` |
+| 区分几种状态 | 可辨识联合 + `x.status === "..."` |
+| 确保全部处理 | `const _: never = x` 或 `Record<Status, ...>` |
+| 自定义判断 | `(x: unknown): x is User` |

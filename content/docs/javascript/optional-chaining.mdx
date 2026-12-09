@@ -1,52 +1,36 @@
-这几个运算符都是 ES2020、ES2021 加入的，专门用来少写判空代码。
+**`a?.b`：`a` 是 `null` 或 `undefined` 就直接返回 `undefined`，不报错；`a ?? b`：只在 `a` 是 `null` 或 `undefined` 时取 `b`。**
+
+```js
+const pageSize = config?.pagination?.pageSize ?? 20
+```
 
 ## 可选链
-
-### 读取属性
-
-`?.` 前面的值是 `null` 或 `undefined` 时，整个表达式直接返回 `undefined`，不会报错：
 
 ```js
 const user = { profile: null }
 
-user.profile.name // TypeError: Cannot read properties of null
+user.profile.name  // TypeError
 user.profile?.name // undefined
-
-// 以前要这样写
-user.profile && user.profile.name
 ```
 
-### 三种写法
+**三种写法：**
 
 ```js
-obj?.prop // 读属性
-obj?.[key] // 用变量读属性
-fn?.() // 函数存在才调用
-
-const list = res?.data?.list ?? []
-options.onSuccess?.(result) // 回调可能没传
+obj?.prop
+obj?.[key]
+fn?.()                       // 函数存在才调用
+options.onSuccess?.(result)  // 回调可能没传
 ```
 
-### 短路
-
-`?.` 一旦遇到空值，右边的整条链都不会再执行：
-
-```js
-const user = null
-user?.profile.name.first // undefined：后面的 .name.first 不会执行
-```
+**遇到空值，右边整条链都不执行：** `null?.a.b.c` 是 `undefined`，不会报错。
 
 ## 空值合并
 
-`a ?? b`：`a` 是 `null` 或 `undefined` 时取 `b`，否则取 `a`。
-
-### 和逻辑或的区别
-
-`a || b` 是 `a` 为假值时取 `b`，会把 `0`、`""`、`false` 也替换掉，这往往不是想要的：
+**`??` 保留 `0`、`""`、`false`；`||` 会把它们也换掉。**
 
 ```js
 const count = 0
-count || 10 // 10：0 被当成“没有值”了
+count || 10 // 10
 count ?? 10 // 0
 
 const title = ""
@@ -54,61 +38,41 @@ title || "无标题" // "无标题"
 title ?? "无标题" // ""
 ```
 
-- 只想处理“没传 / 没有值”：用 `??`
-- 想把空字符串、`0` 也当成没有值：用 `||`
-
-### 和可选链一起用
-
-```js
-const pageSize = config?.pagination?.pageSize ?? 20
-```
-
-这是最常见的组合：可选链负责安全读取，空值合并负责给默认值。
+只处理“没传”用 `??`；空字符串和 `0` 也算没有值时用 `||`。
 
 ## 逻辑赋值
 
-把逻辑运算和赋值合在一起：
-
 ```js
-user.name ??= "游客" // name 是 null 或 undefined 时才赋值
-config.retries ||= 3 // retries 是假值时才赋值
-options.enabled &&= isReady() // enabled 是真值时才重新赋值
-
-// 等价于
-user.name = user.name ?? "游客"
+user.name ??= "游客"          // 是 null/undefined 才赋值
+config.retries ||= 3          // 是假值才赋值
+options.enabled &&= isReady() // 是真值才重新赋值
 ```
 
-常用来给对象补默认值：
+**常用来补默认值：**
 
 ```js
-const cache = {}
-;(cache.users ??= []).push(newUser) // users 不存在时先创建空数组
+;(cache.users ??= []).push(newUser) // 不存在先建空数组
 ```
 
-## 常见问题
+## 常见误区
 
-### 可选链不能用来赋值
+1. **可选链放在赋值左边**：语法错误
 
-```js
-user?.name = "小明" // SyntaxError
-```
+   ```js no-check
+   user?.name = "小明" // SyntaxError
+   ```
 
-### 空值合并和逻辑或混用要加括号
+2. **`??` 和 `||`、`&&` 直接混用**：语法错误，必须加括号 `(a || b) ?? c`
+3. **到处加 `?.`**：本该存在的值用了 `?.`，会把 bug 变成悄悄出现的 `undefined`。只用在接口返回、可选参数这类确实可能为空的地方
 
-`??` 不能直接和 `||`、`&&` 写在一起，必须用括号说明顺序，否则是语法错误：
+## 速查
 
-```js
-a || b ?? c // SyntaxError
-(a || b) ?? c // 可以
-```
-
-### 不要到处加可选链
-
-如果某个值按逻辑一定存在，就不要用 `?.`。它会把本该暴露的 bug 变成一个悄悄出现的 `undefined`，问题反而更难查。只在值确实可能为空的地方用，比如接口返回、可选参数。
-
-## 小结
-
-- `a?.b`：`a` 为空时返回 `undefined`，不报错；还有 `a?.[key]`、`fn?.()` 两种写法
-- `a ?? b`：只在 `a` 是 `null` 或 `undefined` 时取默认值，保留 `0` 和空字符串
-- 逻辑赋值 `??=`、`||=`、`&&=` 用来给属性补默认值
-- `??` 和 `||` 混用要加括号；可选链不能放在赋值的左边
+| 想做什么 | 写法 |
+| --- | --- |
+| 安全读属性 | `a?.b` |
+| 安全读动态属性 | `a?.[key]` |
+| 有才调用 | `fn?.()` |
+| 默认值（保留 0 和 ""） | `a ?? b` |
+| 默认值（假值都换） | `a \|\| b` |
+| 补默认值 | `a.b ??= x` |
+| 安全读 + 默认 | `a?.b ?? x` |

@@ -1,0 +1,105 @@
+**映射类型就是遍历一组键、为每个键生成一个属性，相当于类型版的 `map`。**
+
+```ts
+type User = { id: number; name: string }
+
+type Nullable<T> = {
+  [K in keyof T]: T[K] | null
+}
+
+type NullableUser = Nullable<User> // { id: number | null; name: string | null }
+```
+
+读法：对于 `T` 的每一个键 `K`，属性类型是 `T[K] | null`。
+
+## 遍历一组固定的键
+
+```ts
+type Visible = {
+  [K in "home" | "docs" | "about"]: boolean
+}
+// { home: boolean; docs: boolean; about: boolean }
+```
+
+内置的 `Record<K, V>` 就是这样实现的。
+
+## 从一个类型派生出多个
+
+**表单的值、错误、是否修改过，结构一样、值的类型不同，用映射类型从同一个类型生成。**
+
+```ts
+type LoginForm = { username: string; phone: string }
+
+type Errors<T> = { [K in keyof T]?: string }
+type Touched<T> = { [K in keyof T]: boolean }
+
+type LoginErrors = Errors<LoginForm>   // { username?: string; phone?: string }
+type LoginTouched = Touched<LoginForm> // { username: boolean; phone: boolean }
+```
+
+以后加了字段，几个类型会一起更新。
+
+## 加上或去掉修饰符
+
+`?` 和 `readonly` 加在前面是添加，加 `-` 是去掉：
+
+```ts
+type MyPartial<T> = { [K in keyof T]?: T[K] }          // 全部可选
+type MyRequired<T> = { [K in keyof T]-?: T[K] }        // 全部必选
+type MyReadonly<T> = { readonly [K in keyof T]: T[K] } // 全部只读
+type Mutable<T> = { -readonly [K in keyof T]: T[K] }   // 去掉只读
+```
+
+前三个就是内置的 `Partial`、`Required`、`Readonly`。
+
+## 用 as 改键名
+
+```ts
+type Getters<T> = {
+  [K in keyof T as `get${Capitalize<K & string>}`]: () => T[K]
+}
+
+type UserGetters = Getters<{ name: string; age: number }>
+// { getName: () => string; getAge: () => number }
+```
+
+`K & string` 是只保留字符串类型的键，因为模板字符串里不能放 `symbol`。
+
+## 用 as 过滤属性
+
+**`as` 的结果是 `never` 时，这个属性就被去掉了。**
+
+```ts
+type PickByType<T, V> = {
+  [K in keyof T as T[K] extends V ? K : never]: T[K]
+}
+
+type Model = { id: number; name: string; age: number; save(): void }
+
+type NumberFields = PickByType<Model, number> // { id: number; age: number }
+```
+
+## 深层的版本
+
+内置的 `Partial`、`Readonly` 只处理第一层。要处理所有层，递归：
+
+```ts
+type DeepReadonly<T> = {
+  readonly [K in keyof T]: T[K] extends object ? DeepReadonly<T[K]> : T[K]
+}
+
+const config: DeepReadonly<{ server: { port: number } }> = { server: { port: 3000 } }
+config.server.port = 8080 // 报错：Cannot assign to 'port' because it is a read-only property.
+```
+
+## 速查
+
+| 想做什么 | 写法 |
+| --- | --- |
+| 每个属性都变成别的类型 | `{ [K in keyof T]: 新类型 }` |
+| 固定的几个键 | `{ [K in "a" \| "b"]: V }` |
+| 全部可选 / 必选 | `?` / `-?` |
+| 全部只读 / 去掉只读 | `readonly` / `-readonly` |
+| 改键名 | `` as `get${Capitalize<K & string>}` `` |
+| 去掉某些属性 | `as 条件 ? K : never` |
+| 处理所有层 | 在属性类型里递归 |

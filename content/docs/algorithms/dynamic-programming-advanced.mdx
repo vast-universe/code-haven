@@ -1,203 +1,43 @@
-[动态规划](/docs/algorithms/dynamic-programming) 讲了基本的套路和一维、二维、背包这几类问题。这一篇接着讲几种更难、但也很常见的类型：怎么压缩空间、怎么还原出具体的方案，以及状态机 DP、区间 DP、状态压缩 DP 和树形 DP。它们的区别主要在于**状态怎么定义、按什么顺序计算**。
+**基础 DP 之外，最常见的四类：状态机、区间、状态压缩、树形。**区别在于状态怎么定义、按什么顺序算。
 
-## 空间压缩
+| 类型 | 识别 | 状态 |
+| --- | --- | --- |
+| 状态机 | 每一步有几种处境，处境之间转换 | `dp[i][处境]` |
+| 区间 | 大区间由小区间组合 | `dp[i][j]`，按长度从小到大 |
+| 状态压缩 | 要记“哪些用过了”，n ≤ 20 | `dp[集合]` |
+| 树形 | 数据是树 | 每个节点返回几个值 |
 
-### 只依赖上一行时用滚动数组
+## 状态机：买卖股票
 
-很多二维 DP 里，`dp[i][...]` 只依赖 `dp[i - 1][...]`，那就只需要保留一行。以最长公共子序列为例，原本的转移是：
-
-```text
-dp[i][j] = a[i-1] === b[j-1] ? dp[i-1][j-1] + 1 : max(dp[i-1][j], dp[i][j-1])
-```
-
-压缩成一维后，`dp[j]` 在更新之前存的是上一行的值 `dp[i-1][j]`，`dp[j - 1]` 已经更新过、是这一行的值 `dp[i][j-1]`。只有左上角的 `dp[i-1][j-1]` 会被覆盖掉，要用一个变量提前存下来：
-
-```js
-function lcsLength(a, b) {
-  const dp = new Array(b.length + 1).fill(0)
-  for (let i = 1; i <= a.length; i++) {
-    let diagonal = 0 // dp[i-1][j-1]
-    for (let j = 1; j <= b.length; j++) {
-      const above = dp[j] // dp[i-1][j]，覆盖之前先存下来，它就是下一列的左上角
-      dp[j] = a[i - 1] === b[j - 1] ? diagonal + 1 : Math.max(dp[j], dp[j - 1])
-      diagonal = above
-    }
-  }
-  return dp[b.length]
-}
-
-lcsLength("abcde", "ace") // 3
-```
-
-空间从 O(m × n) 降到 O(n)。
-
-### 遍历方向决定读到的是新值还是旧值
-
-压缩之后，同一个位置先后存着“上一行”和“这一行”的值，遍历的方向决定了读到的是哪一个：
-
-- 需要上一行左边的旧值（比如 0/1 背包的 `dp[w - weight]`），就**从右往左**遍历，左边的还没被覆盖
-- 需要这一行左边的新值（比如完全背包），就**从左往右**遍历
-
-两种背包的例子见 [动态规划](/docs/algorithms/dynamic-programming)。写完压缩的版本，用一个小例子和二维的版本对比一下结果，是最可靠的检查办法。
-
-### 什么时候不要压缩
-
-需要还原出具体的方案时，要保留完整的表，或者另外记录每一步的选择。压缩后中间的状态都被覆盖了，没法再倒着走回去。
-
-## 还原具体的方案
-
-算出最优值之后，从终点出发，每一步都判断“这个值是从哪个状态转移来的”，倒着走回起点。以最长公共子序列为例，求出具体的子序列：
-
-```js
-function lcs(a, b) {
-  const m = a.length
-  const n = b.length
-  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0))
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
-      dp[i][j] = a[i - 1] === b[j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1])
-    }
-  }
-
-  // 从右下角往回走
-  const result = []
-  let i = m
-  let j = n
-  while (i > 0 && j > 0) {
-    if (a[i - 1] === b[j - 1]) {
-      result.push(a[i - 1]) // 这个字符是公共子序列的一部分
-      i--
-      j--
-    } else if (dp[i - 1][j] >= dp[i][j - 1]) {
-      i-- // 是从上面转移来的
-    } else {
-      j-- // 是从左边转移来的
-    }
-  }
-  return result.reverse().join("")
-}
-
-lcs("abcde", "ace") // "ace"
-```
-
-转移的来源不容易从值上判断时（比如零钱兑换要知道每一步用了哪枚硬币、最长递增子序列要知道前一个元素是谁），就在计算的同时用一个数组记录“从哪里来”，最后沿着它往回走。文本对比工具显示“哪些行被删了、哪些行是新增的”，就是这样还原出来的，见 [前端里的算法](/docs/algorithms/frontend-algorithms)。
-
-## 状态机 DP：买卖股票
-
-有些问题里，每一天的处境有几种不同的“状态”，比如手里有股票和没有股票，状态之间按规则转换。给每种状态单独记一个最优值，这叫状态机 DP。股票系列是最典型的例子。
-
-### 可以交易多次
-
-给出每天的股价，可以买卖任意多次，但手里最多只能有一股，求最大收益。
-
-每天结束时只有两种状态：
-
-```text
-                买入：空仓 - 今天的价格
-      ┌──────┐ ─────────────────────→ ┌──────┐
- 不动 │ 空仓 │                         │ 持有 │ 不动
-      └──────┘ ←───────────────────── └──────┘
-                卖出：持有 + 今天的价格
-```
-
-- `free`：今天结束时手里没有股票，最大收益是多少。要么昨天就没有，要么今天卖掉了
-- `hold`：今天结束时手里有股票，最大收益是多少。要么昨天就有，要么今天买入了
+**画出状态，每个箭头就是一条转移。**可以多次交易，每天结束时只有“持有”和“空仓”两种状态：
 
 ```js
 function maxProfit(prices) {
-  let hold = -Infinity // 第一天之前不可能持有股票
+  let hold = -Infinity
   let free = 0
-  for (const price of prices) {
-    [hold, free] = [Math.max(hold, free - price), Math.max(free, hold + price)]
+  for (const p of prices) {
+    ;[hold, free] = [Math.max(hold, free - p), Math.max(free, hold + p)]
   }
   return free
 }
-
-maxProfit([7, 1, 5, 3, 6, 4]) // 7：1 买 5 卖，3 买 6 卖
 ```
 
-这道题也能用贪心：把每一段上涨都吃下来，见 [贪心](/docs/algorithms/greedy)。但状态机的写法可以很自然地推广到下面这些变种，贪心就不行了。
-
-### 有冷冻期
-
-卖出之后的第二天不能买入。把空仓再拆成两种：今天刚卖出（明天不能买），和不在冷冻期的空仓：
-
-```js
-function maxProfitWithCooldown(prices) {
-  let hold = -Infinity
-  let sold = 0 // 今天刚卖出
-  let rest = 0 // 空仓，并且不在冷冻期
-  for (const price of prices) {
-    [hold, sold, rest] = [
-      Math.max(hold, rest - price), // 只能从不在冷冻期的空仓买入
-      hold + price,
-      Math.max(rest, sold), // 昨天刚卖出，今天就解冻了
-    ]
-  }
-  return Math.max(sold, rest)
-}
-
-maxProfitWithCooldown([1, 2, 3, 0, 2]) // 3：买、卖、冷冻、买、卖
-```
-
-### 有手续费
-
-每次卖出要付手续费，只需要把卖出的转移改成 `hold + price - fee`，其他都不变。
-
-### 最多交易 k 次
-
-状态里再加一维：已经完成了几次交易。`buy[j]` 是第 j 次买入后持有股票的最大收益，`sell[j]` 是完成了 j 次交易后空仓的最大收益：
-
-```js
-function maxProfitWithLimit(k, prices) {
-  const buy = new Array(k + 1).fill(-Infinity)
-  const sell = new Array(k + 1).fill(0)
-  for (const price of prices) {
-    for (let j = 1; j <= k; j++) {
-      buy[j] = Math.max(buy[j], sell[j - 1] - price) // 在完成 j-1 次交易的基础上买入
-      sell[j] = Math.max(sell[j], buy[j] + price)
-    }
-  }
-  return sell[k]
-}
-
-maxProfitWithLimit(2, [3, 3, 5, 0, 0, 3, 1, 4]) // 6：0 买 3 卖，1 买 4 卖
-```
-
-只能交易一次就是 `k = 1`，最多两次就是 `k = 2`。
-
-### 状态机的套路
-
-| 题目的限制 | 状态 |
+| 变种 | 怎么改 |
 | --- | --- |
-| 交易任意次 | 持有、空仓 |
-| 有冷冻期 | 持有、刚卖出、空仓 |
-| 有手续费 | 持有、空仓，卖出时减去手续费 |
-| 最多 k 次 | 每个交易次数都有持有和空仓两种状态 |
-
-先画出有哪些状态、状态之间怎么转换，每个箭头就是一条转移方程。很多问题都能这样建模：游戏角色有几种形态、一段文本处于“在引号里”还是“在引号外”。
+| 有冷冻期 | 空仓拆成“刚卖出”和“可以买” |
+| 有手续费 | 卖出时减去手续费 |
+| 最多 k 次 | 每个交易次数各有持有和空仓 |
 
 ## 区间 DP
 
-### 状态和计算顺序
-
-有些问题的答案取决于一段区间，大区间的答案由里面的小区间组合而成。状态定义为 `dp[i][j]`：区间 `[i, j]` 上的最优值。
-
-计算顺序很关键：**大区间依赖小区间，所以要按区间长度从小到大算**，或者让 i 从大往小、j 从小往大遍历，保证用到的小区间都已经算好了。
-
-### 最长回文子序列
-
-求一个字符串里最长的回文**子序列**（可以不连续）的长度：
-
-- 两头的字符相同：它们都可以放进回文里，`dp[i][j] = dp[i + 1][j - 1] + 2`
-- 两头不同：至少有一个用不上，`dp[i][j] = max(dp[i + 1][j], dp[i][j - 1])`
+**`dp[i][j]` 是区间 [i, j] 上的答案，要按区间长度从小到大算。**
 
 ```js
+// 最长回文子序列
 function longestPalindromeSubseq(s) {
   const n = s.length
-  if (n === 0) return 0
   const dp = Array.from({ length: n }, () => new Array(n).fill(0))
-  for (let i = n - 1; i >= 0; i--) { // i 从后往前，因为要用到 dp[i + 1]
+  for (let i = n - 1; i >= 0; i--) {
     dp[i][i] = 1
     for (let j = i + 1; j < n; j++) {
       dp[i][j] = s[i] === s[j] ? dp[i + 1][j - 1] + 2 : Math.max(dp[i + 1][j], dp[i][j - 1])
@@ -205,165 +45,43 @@ function longestPalindromeSubseq(s) {
   }
   return dp[0][n - 1]
 }
-
-longestPalindromeSubseq("bbbab") // 4："bbbb"
 ```
 
-O(n²)。注意和最长回文**子串**（必须连续）区分，后者用中心扩展更简单，见 [数组和字符串](/docs/algorithms/arrays-and-strings)。
+戳气球这类题的关键：**枚举区间里最后一步**，让左右两边变成独立的子问题。
 
-### 戳气球
+## 状态压缩
 
-一排气球上有数字，戳破第 k 个得到 `左边的数 × 它的数 × 右边的数` 分，戳完后左右两个气球变成相邻的，求能得到的最高分。
-
-难点是：戳破一个气球后，左右两边会连起来，子问题并不独立。换个角度想：**枚举区间里最后一个被戳破的气球 k**。它是最后一个，那么戳它的时候，它的左右邻居一定是区间的两个边界；而 k 左边和右边的气球，在它被戳之前互不影响，变成了两个独立的子问题：
-
-```js
-function maxCoins(nums) {
-  const a = [1, ...nums, 1] // 两边补上 1，处理边界
-  const n = a.length
-  // dp[i][j]：戳破开区间 (i, j) 里所有气球能得到的最高分
-  const dp = Array.from({ length: n }, () => new Array(n).fill(0))
-  for (let len = 2; len < n; len++) {
-    for (let i = 0; i + len < n; i++) {
-      const j = i + len
-      for (let k = i + 1; k < j; k++) {
-        dp[i][j] = Math.max(dp[i][j], dp[i][k] + dp[k][j] + a[i] * a[k] * a[j])
-      }
-    }
-  }
-  return dp[0][n - 1]
-}
-
-maxCoins([3, 1, 5, 8]) // 167
-```
-
-O(n³)。“枚举最后一步”让子问题变得独立，是区间 DP 里最常用的技巧。合并石子、矩阵连乘的最少乘法次数、让字符串变成回文的最少插入次数，都是同一类题。
-
-## 状态压缩 DP
-
-### 用一个整数表示一个集合
-
-有些问题的状态是“哪些元素已经用过了”，这是一个集合。元素不超过 20 个左右时，可以用一个整数的二进制位表示这个集合，第 i 位是 1 表示第 i 个元素已经用过，这叫状态压缩。位运算的写法见 [位运算](/docs/algorithms/bit-manipulation)。
-
-### 旅行商问题
-
-有 n 个城市，给出两两之间的距离，从 0 号城市出发，每个城市恰好去一次，最后回到 0 号，求最短的总距离。
-
-暴力枚举所有顺序是 O(n!)，n = 15 就有一万亿种。用状态压缩：`dp[mask][i]` 表示已经去过的城市集合是 mask、当前停在城市 i 时，走过的最短距离：
-
-```js
-function tsp(dist) {
-  const n = dist.length
-  const FULL = 1 << n
-  const dp = Array.from({ length: FULL }, () => new Array(n).fill(Infinity))
-  dp[1][0] = 0 // 只去过 0 号城市，停在 0 号
-  for (let mask = 1; mask < FULL; mask++) {
-    for (let i = 0; i < n; i++) {
-      if (dp[mask][i] === Infinity) continue
-      for (let j = 0; j < n; j++) {
-        if (mask & (1 << j)) continue // j 已经去过了
-        const next = mask | (1 << j)
-        dp[next][j] = Math.min(dp[next][j], dp[mask][i] + dist[i][j])
-      }
-    }
-  }
-  let best = Infinity
-  for (let i = 1; i < n; i++) best = Math.min(best, dp[FULL - 1][i] + dist[i][0]) // 最后回到起点
-  return best
-}
-
-tsp([
-  [0, 10, 15, 20],
-  [10, 0, 35, 25],
-  [15, 35, 0, 30],
-  [20, 25, 30, 0],
-]) // 80：0 → 1 → 3 → 2 → 0
-```
-
-O(2ⁿ × n²)。比 O(n!) 好太多，但仍然是指数级的，所以只适合 n 在 15 到 20 以内。看到题目的数据范围是 n ≤ 20，就要想到状态压缩，见 [复杂度分析](/docs/algorithms/complexity)。
-
-### 其他状态压缩的题
-
-- 把数组分成 k 个和相等的子集：状态是“哪些数已经分配了”
-- 给 n 个人分配 n 项工作，求最小的总代价：状态是“哪些工作已经被分配了”
-- 网格里每一行的摆放方式：状态是“上一行哪些格子被占了”
+用一个整数的二进制位表示“哪些元素用过了”。旅行商问题：`dp[mask][i]` 是去过的城市为 mask、停在 i 时的最短距离，O(2ⁿ × n²)，比枚举全部顺序的 O(n!) 快得多。n 超过 20 就不行了。
 
 ## 树形 DP
 
-在树上做动态规划，状态定义在每个节点上：**以这个节点为根的子树**的最优值。计算顺序是后序遍历：先算出子节点的结果，再合并成自己的。
-
-### 打家劫舍：房子连成一棵二叉树
-
-相邻（父子之间）的两个房子不能同时偷。每个节点返回两个值：偷这个节点和不偷这个节点时，子树里能偷到的最多的钱：
+**后序遍历，每个节点返回几个状态给父节点。**房子连成一棵树的打家劫舍：
 
 ```js
 function robTree(root) {
-  // 返回 [不偷 node, 偷 node]
   const dfs = (node) => {
-    if (!node) return [0, 0]
-    const [leftSkip, leftTake] = dfs(node.left)
-    const [rightSkip, rightTake] = dfs(node.right)
-    const skip = Math.max(leftSkip, leftTake) + Math.max(rightSkip, rightTake) // 不偷自己，孩子随意
-    const take = node.val + leftSkip + rightSkip // 偷自己，孩子都不能偷
-    return [skip, take]
+    if (!node) return [0, 0] // [不偷, 偷]
+    const [ls, lt] = dfs(node.left)
+    const [rs, rt] = dfs(node.right)
+    return [Math.max(ls, lt) + Math.max(rs, rt), node.val + ls + rs]
   }
   return Math.max(...dfs(root))
 }
 ```
 
-每个节点只访问一次，O(n)。和数组版的打家劫舍一样，“偷或不偷”就是每个节点的两种状态。
+**返回给父节点的值和要更新的答案往往不一样**，比如最大路径和：返回一条链，更新答案时用“左链 + 自己 + 右链”。
 
-### 二叉树中的最大路径和
+## 空间压缩和还原方案
 
-路径可以从任意节点出发、到任意节点结束，但不能重复经过同一个节点，求路径上节点值之和的最大值：
+- **只依赖上一行**：用一维数组滚动，注意左上角的值会被覆盖，要先存下来
+- **要具体方案**：保留完整的表，从终点倒着走，看每个值是从哪里来的
 
-```js
-function maxPathSum(root) {
-  let best = -Infinity
-  // 从 node 往下走一条链，能得到的最大和
-  const gain = (node) => {
-    if (!node) return 0
-    const left = Math.max(gain(node.left), 0) // 是负数就不走这边
-    const right = Math.max(gain(node.right), 0)
-    best = Math.max(best, node.val + left + right) // 以 node 为最高点、从左边拐到右边的路径
-    return node.val + Math.max(left, right) // 交给父节点的只能是一条链
-  }
-  gain(root)
-  return best
-}
-```
+## 速查
 
-树形 DP 最容易错的地方：**返回给父节点的值**和**在当前节点更新的答案**往往不是同一个东西。这里返回的是“一条往下的链”，因为父节点接上来后路径不能分叉；更新答案时用的是“左链 + 自己 + 右链”。二叉树的直径也是这个结构，见 [二叉树和遍历](/docs/algorithms/binary-tree)。
-
-### 前端里的树形 DP
-
-前端的很多树形数据处理都是这个思路：树形选择框里一个节点是全选、半选还是不选，取决于它的所有子节点；统计每个部门（包括下级部门）的总人数；计算每个目录的总大小。都是后序遍历，子节点先算出结果，父节点再合并，见 [前端里的算法](/docs/algorithms/frontend-algorithms)。
-
-## 怎么识别题型
-
-| 题目的特征 | 类型 | 状态 |
-| --- | --- | --- |
-| 每一步有几种处境，处境之间按规则转换 | 状态机 DP | `dp[i][状态]` |
-| 答案取决于一段区间，大区间由小区间组合 | 区间 DP | `dp[i][j]`，按长度从小到大算 |
-| 要记录“哪些元素用过了”，元素不超过 20 个 | 状态压缩 DP | `dp[集合][...]` |
-| 数据是一棵树，节点的结果取决于子节点 | 树形 DP | 每个节点返回几个值，后序遍历 |
-| 统计 1 到 n 之间满足某种条件的数有多少个 | 数位 DP | 按十进制的每一位逐位决定 |
-
-## 常见问题
-
-### 状态太多，内存不够怎么办
-
-先看能不能压缩：只依赖上一行就用滚动数组，有些维度可以合并或者用几个变量代替。状态里有很大但很稀疏的值时，用 `Map` 只存出现过的状态，也就是记忆化搜索。
-
-### 区间 DP 为什么不能按 i 从小到大遍历
-
-`dp[i][j]` 依赖 `dp[i + 1][...]`，如果 i 从小到大，算 `dp[i][j]` 时 `dp[i + 1][...]` 还没算出来。按区间长度从小到大，或者 i 从大到小，都能保证依赖的小区间已经算好。不确定顺序时，改写成记忆化搜索，就不用操心计算顺序了。
-
-## 小结
-
-- 只依赖上一行时用滚动数组压缩空间，注意保存会被覆盖的左上角，遍历方向决定读到新值还是旧值
-- 还原方案：从终点倒着走，判断每个值是从哪里转移来的，或者在计算时记录来源
-- 状态机 DP：画出状态和转换，每个箭头是一条转移方程，股票系列都是这样
-- 区间 DP：`dp[i][j]` 由小区间组合而成，按长度从小到大算；“枚举最后一步”能让子问题独立
-- 状态压缩 DP：用二进制位表示集合，适合 n 在 20 以内
-- 树形 DP：后序遍历，每个节点返回几个状态；返回给父节点的值和更新的答案往往不同
+| 问题 | 做法 |
+| --- | --- |
+| 股票系列 | 状态机，持有 / 空仓 |
+| 回文子序列、戳气球 | 区间 DP |
+| n ≤ 20，要记录用过哪些 | 状态压缩 |
+| 树上选或不选 | 树形 DP，返回两个值 |
+| 内存不够 | 滚动数组 |

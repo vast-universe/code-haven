@@ -1,16 +1,12 @@
-我们写的代码，在浏览器执行之前往往已经被工具处理过好几遍：TypeScript 去掉类型，Babel 或 SWC 把新语法转成旧语法，压缩工具把变量名改短。它们的核心原理是一样的：把代码解析成语法树，修改语法树，再生成新的代码。
-
-## 编译的三步
+**TypeScript、Babel、SWC、压缩工具的原理都一样：把代码解析成语法树（AST），改语法树，再生成新代码。**
 
 ```text
-源代码 ──词法分析──→ token 列表 ──语法分析──→ AST ──转换──→ 新的 AST ──生成──→ 新代码 + source map
+源代码 ─词法分析→ token ─语法分析→ AST ─转换→ 新 AST ─生成→ 新代码 + source map
 ```
 
-V8 执行 JS 时也要先做前两步，见 [V8 引擎是怎么执行 JS 的](/docs/javascript/v8-engine)。
+## 词法分析
 
-### 词法分析
-
-把代码字符串切成一个个有意义的最小单元（token）。以 `const total = price * 2` 为例：
+**把代码切成最小单元（token）。** `const total = price * 2`：
 
 | token | 类型 |
 | --- | --- |
@@ -21,11 +17,11 @@ V8 执行 JS 时也要先做前两步，见 [V8 引擎是怎么执行 JS 的](/d
 | `*` | 运算符 |
 | `2` | 数字 |
 
-空格、换行、注释在这一步被丢掉，所以代码格式对执行没有影响。
+空格、换行、注释在这一步丢掉，所以格式不影响执行。
 
-### 语法分析
+## 语法分析
 
-按照语法规则，把 token 组织成一棵树，叫抽象语法树（AST）：
+**按语法规则把 token 组成一棵树：**
 
 ```json
 {
@@ -46,74 +42,43 @@ V8 执行 JS 时也要先做前两步，见 [V8 引擎是怎么执行 JS 的](/d
 }
 ```
 
-这是 ESTree 规范的格式，大部分工具都兼容它，Babel 的节点名略有不同（比如数字是 `NumericLiteral`）。想看任意代码的 AST，可以把代码粘贴到 astexplorer.net 上。
+这是 ESTree 格式，大部分工具兼容（Babel 的节点名略有不同）。想看任意代码的 AST，粘到 astexplorer.net。**语法错误就在这一步发现**：token 组不成树就报 `SyntaxError`。
 
-语法错误就是在这一步发现的：token 没法按语法规则组成树，就会报 `SyntaxError`。
+ESLint、Prettier、打包工具分析 `import`，用的都是 AST。
 
-### 转换和生成
+## Babel 插件
 
-工具遍历 AST，找到要处理的节点进行修改，然后把新的 AST 重新输出成代码字符串。ESLint 检查代码、Prettier 格式化代码、打包工具分析 `import`，用的都是 AST。
-
-## Babel 的工作方式
-
-### 三个包对应三步
-
-| 步骤 | 包 |
-| --- | --- |
-| 解析 | `@babel/parser` |
-| 转换 | `@babel/traverse`，加上各种插件 |
-| 生成 | `@babel/generator` |
-
-### 写一个 Babel 插件
-
-插件就是一组“访问者”：告诉 Babel，遍历到某种类型的节点时要做什么。下面的插件删掉所有 `console.log` 调用：
+**插件是一组访问者：遍历到某种节点时做什么。** 删掉所有 `console.log`：
 
 ```js filename="babel-plugin-remove-console.js"
 export default function removeConsole() {
   return {
     name: "remove-console",
     visitor: {
-      // 每遇到一个函数调用节点，就会调用这个方法
       CallExpression(path) {
-        if (path.get("callee").matchesPattern("console.log")) {
-          path.remove()
-        }
+        if (path.get("callee").matchesPattern("console.log")) path.remove()
       },
     },
   }
 }
 ```
 
-```json filename="babel.config.json"
-{
-  "plugins": ["./babel-plugin-remove-console.js"]
-}
-```
+`path` 是节点在树里的位置，能读、替换、删除。解析、转换、生成分别是 `@babel/parser`、`@babel/traverse`、`@babel/generator`。
 
-`path` 代表节点在树里的位置，可以通过它读取、替换、删除节点。所有的语法转换插件，比如把箭头函数转成普通函数，原理都一样。
-
-### preset-env
-
-一个个手动配置插件太麻烦，`@babel/preset-env` 会根据目标浏览器自动选择需要的转换：
+**`@babel/preset-env` 按目标浏览器自动选转换**，目标浏览器一般写在 `browserslist` 里，Babel 和 Autoprefixer 共用：
 
 ```json filename="babel.config.json"
 {
-  "presets": [
-    ["@babel/preset-env", { "targets": "> 0.5%, last 2 versions, not dead" }]
-  ]
+  "presets": [["@babel/preset-env", { "targets": "> 0.5%, last 2 versions, not dead" }]]
 }
 ```
 
-目标浏览器一般写在 `package.json` 的 `browserslist` 字段或 `.browserslistrc` 文件里，Babel、Autoprefixer 等工具会共用这份配置。
-
-### 转换前后的样子
+**转成 ES5 后代码长很多**，所以目标浏览器越老，包越大：
 
 ```js filename="源代码"
 const greet = (name = "游客") => `你好，${name}`
 const city = user?.address?.city
 ```
-
-转成 ES5 之后大致是这样：
 
 ```js filename="转换后"
 var _user$address
@@ -127,18 +92,14 @@ var city =
     : _user$address.city
 ```
 
-代码变长了很多，这就是为什么目标浏览器设得越老，打包出来的文件越大。
-
 ## 语法转换和 polyfill
 
-新特性分两类，处理方式完全不同：
-
-| 类型 | 例子 | 怎么兼容旧浏览器 |
+| 类型 | 例子 | 怎么兼容 |
 | --- | --- | --- |
-| 新语法 | 箭头函数、`class`、可选链、解构、`async` / `await` | 编译器把它改写成旧语法 |
-| 新 API | `Promise`、`Array.prototype.at`、`Object.groupBy`、`structuredClone` | 引入 polyfill：用旧语法实现这个 API |
+| 新语法 | 箭头函数、`class`、`?.`、`async` | 编译器改写 |
+| 新 API | `Promise`、`at`、`Object.groupBy` | polyfill 运行时补上 |
 
-polyfill 是一段在运行时检测、缺什么就补什么的代码：
+**polyfill 就是“缺什么补什么”：**
 
 ```js filename="at-polyfill.js"
 if (!Array.prototype.at) {
@@ -153,40 +114,24 @@ if (!Array.prototype.at) {
 }
 ```
 
-实际项目里一般用 core-js。配合 Babel 的 `useBuiltIns: "usage"`，只引入代码里真正用到的那些 polyfill，而不是全部。
+实际用 core-js，配合 Babel 的 `useBuiltIns: "usage"` 只引入用到的。
 
-### 补不上的特性
+**补不上的**：`Proxy`（依赖引擎拦截）、`WeakRef`（依赖垃圾回收）、部分正则新语法。目标浏览器不支持就只能不用。
 
-有些特性既改写不了，也没法用 polyfill 完整实现：
+## 现代工具
 
-- `Proxy`：依赖引擎底层的拦截能力
-- `WeakRef`、`FinalizationRegistry`：依赖垃圾回收器
-- 正则的后行断言等部分新语法
-
-目标浏览器不支持时，就只能不用这些特性。
-
-## 现代的编译工具
-
-| 工具 | 语言 | 用在哪里 |
+| 工具 | 语言 | 用在 |
 | --- | --- | --- |
-| Babel | JS | 插件生态最丰富，老项目用得多 |
-| SWC | Rust | Next.js 内置的编译器 |
-| esbuild | Go | Vite 开发环境的依赖预构建 |
-| Oxc | Rust | 新一代的解析、检查和转换工具链 |
+| Babel | JS | 插件最多，老项目 |
+| SWC | Rust | Next.js 内置 |
+| esbuild | Go | Vite 依赖预构建 |
+| Oxc | Rust | 新一代解析、检查、转换 |
 
-用 Rust、Go 写的工具比 Babel 快几十倍，所以新项目基本都换成了它们，但原理还是解析、转换、生成这三步。
-
-### TypeScript 的编译
-
-TypeScript 编译主要是**去掉类型标注**，类型检查是另外一件事：
-
-- SWC、esbuild、Babel 编译 TS 时只删掉类型，不检查类型是否正确，所以很快
-- 类型检查交给 `tsc --noEmit` 或编辑器
-- Node.js 较新的版本也能直接运行 `.ts` 文件，原理同样是把类型删掉；这个项目的搜索索引脚本直接读取 `lib/docs.ts`，靠的就是这个能力
+**TypeScript 编译主要是删掉类型**，SWC、esbuild、Babel 都只删不检查，所以快；类型检查交给 `tsc --noEmit` 或编辑器。较新的 Node.js 能直接跑 `.ts`，原理也是删类型。
 
 ## source map
 
-编译、压缩后的代码和源代码对不上，报错时看到的是一行很长的压缩代码。source map 记录了生成后的代码和源代码之间的位置对应关系：
+**记录生成的代码和源代码的位置对应**，报错和断点才能定位到源码：
 
 ```js filename="app.min.js"
 function o(n){return n*2}
@@ -202,26 +147,16 @@ function o(n){return n*2}
 }
 ```
 
-- `sources`：对应哪些源文件
-- `names`：原来的变量名
-- `mappings`：每一段生成的代码对应源文件的哪一行哪一列，用一种叫 VLQ 的编码压缩存储
-
-浏览器打开开发者工具时会自动加载 source map，断点、报错就能定位到源代码。生产环境通常不把 source map 公开放到服务器上，而是只上传给错误监控平台，避免源代码泄露。
+`mappings` 用 VLQ 编码存每一段的行列对应。生产环境不公开部署，只上传给错误监控平台。
 
 ## 压缩
-
-压缩工具（Terser、esbuild、SWC 自带的压缩）同样基于 AST：
 
 ```js filename="压缩前"
 function calculateTotal(items) {
   const DEBUG = false
-  if (DEBUG) {
-    console.log("计算中")
-  }
+  if (DEBUG) console.log("计算中")
   let totalPrice = 0
-  for (const item of items) {
-    totalPrice += item.price * 2
-  }
+  for (const item of items) totalPrice += item.price * 2
   return totalPrice
 }
 ```
@@ -230,31 +165,25 @@ function calculateTotal(items) {
 function calculateTotal(t){let e=0;for(const l of t)e+=2*l.price;return e}
 ```
 
-做了这些事：
+删空白和注释、局部变量改单字母、删永远不执行的代码（死代码消除）、计算常量表达式。
 
-- 删掉空格、换行、注释
-- 把局部变量改成单个字母（函数名如果被外部用到就保留）
-- 删掉永远不会执行的代码（`if (false)` 那一段），这叫死代码消除
-- 计算常量表达式，调整写法让代码更短
+## 常见误区
 
-## 常见问题
+1. **配了 Babel 旧浏览器还报 `xxx is not a function`**：Babel 只转语法，新 API 要配 core-js
+2. **包太大**：目标浏览器设得太老，或引入了全部 polyfill。用打包分析工具（如 `@next/bundle-analyzer`）看看
+3. **以为 SWC、esbuild 编译时会查类型错误**：不查，要单独跑 `tsc`
+4. **线上报错只看到压缩后的位置**：构建时生成 source map 并上传到监控平台
 
-### 配了 Babel，旧浏览器还是报 xxx is not a function
+## 速查
 
-Babel 默认只转换语法，不会自动补上 `Object.groupBy` 这类新 API。需要配置 core-js polyfill，或者不在目标浏览器上使用这个 API。
-
-### 打包后文件很大
-
-检查一下是不是目标浏览器设置得太老，或者一次性引入了全部的 polyfill。可以用打包分析工具（比如 `@next/bundle-analyzer`）看看是哪些代码占了体积。
-
-### 线上报错只显示压缩后的位置
-
-确认构建时生成了 source map，并且上传到了错误监控平台。
-
-## 小结
-
-- 编译三步：词法分析得到 token，语法分析得到 AST，转换后生成新代码
-- Babel 插件是一组访问者，遍历到对应节点时修改 AST
-- 新语法靠编译改写，新 API 靠 polyfill；`Proxy` 这类特性两种办法都不行
-- SWC、esbuild 等工具更快，TypeScript 编译只删类型、不做类型检查
-- source map 把生成的代码映射回源代码；压缩包括改短变量名和删除死代码
+| 概念 | 一句话 |
+| --- | --- |
+| 词法分析 | 字符串切成 token |
+| 语法分析 | token 组成 AST，语法错误在这里报 |
+| Babel 插件 | 访问者，遍历到节点时修改 |
+| preset-env | 按 browserslist 选转换 |
+| 新语法 | 编译改写 |
+| 新 API | polyfill |
+| TS 编译 | 删类型，不检查 |
+| source map | 生成代码 → 源码的位置映射 |
+| 压缩 | 改短名字 + 删死代码 |

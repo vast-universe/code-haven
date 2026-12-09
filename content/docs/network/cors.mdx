@@ -1,248 +1,91 @@
-前端开发几乎都遇到过控制台里那行红色的 CORS 报错。它的根源是浏览器的同源策略，而 CORS 是一套让服务器“声明允许谁跨域访问”的机制。理解了它，就知道跨域问题应该在服务器上改，而不是在前端绕。
+**协议、域名、端口有一个不同就是跨域。**浏览器默认不让页面读取跨域请求的响应，服务器在响应头里声明允许，才能读。
 
-## 同源策略
-
-### 什么是同源
-
-两个地址的**协议、域名、端口**完全相同，才是同源：
-
-| 地址 | 和 `https://example.com` 是否同源 | 原因 |
-| --- | --- | --- |
-| `https://example.com/docs` | 是 | 只是路径不同 |
-| `http://example.com` | 否 | 协议不同 |
-| `https://www.example.com` | 否 | 域名不同，子域名也算不同 |
-| `https://example.com:8080` | 否 | 端口不同 |
-
-注意“同源”和“同站”不一样：`a.example.com` 和 `b.example.com` 不同源，但同站。Cookie 的 `SameSite` 看的是站点，CORS 看的是源。
-
-### 限制了什么
-
-同源策略限制的是**读取**，不是发送：
-
-- 页面可以向跨域的地址**发出**请求，但脚本**读不到**响应的内容，除非对方用 CORS 允许
-- 不能读取跨域 iframe 里的 DOM，不能读取跨域窗口的 `localStorage`、Cookie
-- `img`、`script`、`link` 这些标签可以加载跨域资源，但脚本不能读取它们的原始内容（比如把跨域图片画进 Canvas 后读取像素，见 [Canvas 绘图](/docs/javascript/canvas)）
-
-为什么要这样限制：假设你登录了网银，然后打开了一个恶意网站。如果没有同源策略，恶意网站的脚本可以直接请求网银的接口（浏览器会自动带上你的 Cookie），读取你的余额和交易记录。
-
-### 跨域报错时，请求其实已经发出去了
-
-浏览器报 CORS 错误，通常意味着请求已经到达了服务器，服务器也处理了，只是浏览器发现响应里没有允许的头，**不把结果交给你的脚本**。所以对于会修改数据的请求，CORS 不能当作防护手段，还需要配合 CSRF 的防御，见 [Web 安全](/docs/network/web-security)。
-
-## 简单请求
-
-满足下面全部条件的请求是“简单请求”，浏览器直接发送，不先询问：
-
-- 方法是 `GET`、`HEAD`、`POST` 之一
-- 只带了浏览器自动设置的头，以及 `Accept`、`Accept-Language`、`Content-Language`、`Content-Type` 等少数几个允许手动设置的头
-- `Content-Type` 只能是 `text/plain`、`application/x-www-form-urlencoded`、`multipart/form-data` 之一
-
-这些条件对应的正好是“一个普通的 HTML 表单本来就能发出的请求”。表单一直都能跨域提交，所以 CORS 不会给这类请求增加新的风险。
-
-```http
-GET /api/posts HTTP/1.1
-Host: api.example.com
-Origin: https://www.example.com
+```text
+https://app.com  →  https://api.com      跨域：域名不同
+http://app.com   →  https://app.com      跨域：协议不同
+app.com:3000     →  app.com:8080         跨域：端口不同
 ```
 
-```http
-HTTP/1.1 200 OK
-Access-Control-Allow-Origin: https://www.example.com
-Vary: Origin
-```
+**跨域报错时，请求其实已经发出去了**，只是浏览器不把响应交给页面。
 
-浏览器检查 `Access-Control-Allow-Origin`：是当前页面的源或者 `*`，就把响应交给脚本；否则报 CORS 错误。
+## 简单请求和预检
 
-## 预检请求
+**简单请求直接发；其他请求先发一个 `OPTIONS` 预检，问服务器允不允许。**
 
-### 什么时候触发
+满足这些就是简单请求：
 
-不满足简单请求条件的，比如：
+- 方法是 GET、HEAD、POST
+- 只用了普通的头
+- `Content-Type` 只能是表单或纯文本
 
-- `Content-Type: application/json`
-- 带了 `Authorization` 或其他自定义头
-- 方法是 `PUT`、`DELETE`、`PATCH`
+**发 JSON（`application/json`）、带 `Authorization` 头、用 PUT 和 DELETE，都会触发预检。**
 
-浏览器会先发一个 `OPTIONS` 请求，问服务器“允不允许”：
-
-```http
-OPTIONS /api/posts/42 HTTP/1.1
-Host: api.example.com
-Origin: https://www.example.com
-Access-Control-Request-Method: PUT
-Access-Control-Request-Headers: authorization, content-type
-```
-
-```http
-HTTP/1.1 204 No Content
-Access-Control-Allow-Origin: https://www.example.com
-Access-Control-Allow-Methods: GET, POST, PUT, DELETE
-Access-Control-Allow-Headers: authorization, content-type
-Access-Control-Max-Age: 600
-Vary: Origin
-```
-
-预检通过后，浏览器才发送真正的 `PUT` 请求。真正的响应里仍然要带上 `Access-Control-Allow-Origin`。
-
-### 预检的成本
-
-每个需要预检的请求都要多一个往返。`Access-Control-Max-Age` 让浏览器缓存预检的结果（单位秒），缓存期内同样的请求不再预检。浏览器对这个值有上限，Chrome 大约是两小时。
-
-## 响应头一览
+## 服务器要返回的头
 
 | 响应头 | 作用 |
 | --- | --- |
-| `Access-Control-Allow-Origin` | 允许哪个源：具体的源，或者 `*` |
-| `Access-Control-Allow-Methods` | 预检时：允许哪些方法 |
-| `Access-Control-Allow-Headers` | 预检时：允许哪些请求头 |
-| `Access-Control-Allow-Credentials` | 是否允许带上 Cookie 等凭证 |
-| `Access-Control-Expose-Headers` | 允许脚本读取哪些额外的响应头 |
+| `Access-Control-Allow-Origin` | 允许哪个源，只能写一个或 `*` |
+| `Access-Control-Allow-Methods` | 允许哪些方法（预检用） |
+| `Access-Control-Allow-Headers` | 允许哪些请求头（预检用） |
+| `Access-Control-Allow-Credentials` | 允许带 Cookie |
 | `Access-Control-Max-Age` | 预检结果缓存多久 |
+| `Access-Control-Expose-Headers` | 前端能读到哪些响应头 |
 
-### 只能写一个源
-
-`Access-Control-Allow-Origin` 只能是一个具体的源或者 `*`，不能写成多个源的列表。要允许多个源，服务器根据请求的 `Origin` 判断是否在白名单里，在的话就把它原样写回去，同时加上 `Vary: Origin`，避免 CDN 把给 A 网站的响应返回给 B 网站。
-
-### 能读到哪些响应头
-
-跨域请求时，脚本默认只能读到几个基本的响应头：`Cache-Control`、`Content-Language`、`Content-Length`、`Content-Type`、`Expires`、`Last-Modified`、`Pragma`。要读 `Content-Disposition` 或自定义的头，服务器要在 `Access-Control-Expose-Headers` 里列出来。
+允许多个源时，按请求的 `Origin` 判断后回写，并加上 `Vary: Origin`。
 
 ## 带上 Cookie
 
-跨域请求默认**不带** Cookie。要带的话，前后端都要设置：
+前端：
 
 ```js
-fetch("https://api.example.com/api/profile", { credentials: "include" })
+fetch("https://api.com/me", { credentials: "include" })
 ```
+
+服务器：
 
 ```http
-Access-Control-Allow-Origin: https://www.example.com
+Access-Control-Allow-Origin: https://app.com
 Access-Control-Allow-Credentials: true
-Vary: Origin
 ```
 
-规则：
+**带 Cookie 时 `Allow-Origin` 不能是 `*`**，Cookie 的 `SameSite` 也要允许。
 
-- `Access-Control-Allow-Origin` 不能是 `*`，必须写具体的源；`Allow-Headers`、`Allow-Methods`、`Expose-Headers` 也不能用 `*`
-- Cookie 本身要能在跨站请求里发送：前端和接口跨站时，Cookie 要设置 `SameSite=None; Secure`；同站的不同子域名之间，`Lax` 就够了，见 [Cookie、Session 和 Token](/docs/network/cookie-session-token)
-- 第三方 Cookie 受到浏览器的限制，跨站带 Cookie 越来越不可靠，能同站就尽量同站
+## 在 Next.js 里设置
 
-## 服务端的配置
-
-### Next.js 的路由处理器
-
-```ts filename="app/api/posts/route.ts"
-const ALLOWED_ORIGINS = new Set(["https://www.example.com", "http://localhost:3000"])
-
-function corsHeaders(origin: string | null) {
-  const headers = new Headers({ Vary: "Origin" })
-  if (origin && ALLOWED_ORIGINS.has(origin)) {
-    headers.set("Access-Control-Allow-Origin", origin)
-    headers.set("Access-Control-Allow-Credentials", "true")
-  }
-  return headers
+```ts filename="app/api/data/route.ts" no-check
+const headers = {
+  "Access-Control-Allow-Origin": "https://app.com",
+  "Access-Control-Allow-Methods": "GET, POST",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
 }
 
-export async function OPTIONS(request: Request) {
-  const headers = corsHeaders(request.headers.get("origin"))
-  headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE")
-  headers.set("Access-Control-Allow-Headers", "authorization, content-type")
-  headers.set("Access-Control-Max-Age", "600")
+export function OPTIONS() {
   return new Response(null, { status: 204, headers })
 }
 
-export async function GET(request: Request) {
-  const headers = corsHeaders(request.headers.get("origin"))
-  return Response.json(await listPosts(), { headers })
+export function GET() {
+  return Response.json({ ok: true }, { headers })
 }
 ```
 
-### Nginx
+## 最省事的办法：代理
 
-```nginx filename="nginx.conf"
-location /api/ {
-  if ($request_method = OPTIONS) {
-    add_header Access-Control-Allow-Origin "https://www.example.com" always;
-    add_header Access-Control-Allow-Methods "GET, POST, PUT, DELETE" always;
-    add_header Access-Control-Allow-Headers "authorization, content-type" always;
-    add_header Access-Control-Max-Age 600 always;
-    return 204;
-  }
-  add_header Access-Control-Allow-Origin "https://www.example.com" always;
-  proxy_pass http://backend;
-}
-```
+让请求变成同源，就没有跨域问题了。开发时在 Vite、Next.js 里配代理，线上用 Nginx 转发 `/api`。
 
-`always` 让错误的响应（比如 401、500）也带上 CORS 头。不加的话，接口出错时前端看到的是 CORS 错误，而不是真正的错误原因，排查起来很困惑。
+## 排查
 
-## 其他跨域方案
+打开 DevTools 的 Network，看：
 
-### 代理：让请求变成同源
+1. 有没有 OPTIONS 请求，它返回了什么
+2. 真正的请求的响应里有没有 `Access-Control-Allow-Origin`
+3. 控制台的报错原文，它会说明缺了哪个头
 
-浏览器才有同源策略，服务器之间的请求没有。让前端只请求自己的域名，再由服务器转发给真正的接口：
+## 速查
 
-- **开发环境**：在开发服务器上配代理，比如 Vite 的 `server.proxy`
-- **Next.js**：用 rewrites 把 `/api/*` 转发到后端，或者直接在路由处理器里调用后端
-- **生产环境**：Nginx 反向代理，见 [CDN、反向代理和负载均衡](/docs/network/cdn-and-proxy)
-
-```ts filename="next.config.ts"
-const nextConfig = {
-  async rewrites() {
-    return [{ source: "/api/:path*", destination: "https://api.example.com/:path*" }]
-  },
-}
-```
-
-这是最省事、也最推荐的方案：同源请求不需要预检，Cookie 也是第一方的。
-
-### postMessage
-
-两个不同源的窗口（页面和 iframe、页面和弹出的窗口）之间安全地传递消息：
-
-```js
-// 父页面向 iframe 发消息
-iframe.contentWindow.postMessage({ type: "theme", value: "dark" }, "https://widget.example.com")
-
-// iframe 里接收
-window.addEventListener("message", (event) => {
-  if (event.origin !== "https://www.example.com") return // 一定要检查来源
-  console.log(event.data)
-})
-```
-
-第二个参数指定目标的源，不要随手写 `*`；接收方一定要检查 `event.origin`。
-
-### JSONP
-
-利用 `script` 标签不受同源策略限制的特点：服务器返回一段 JS，调用页面上事先定义好的函数，把数据当作参数传进来。只支持 GET，而且等于完全信任对方服务器能在你的页面上执行任意代码，现在已经基本不用了。
-
-### document.domain
-
-以前同站不同子域名的页面，可以都设置 `document.domain = "example.com"` 来互相访问。这个做法已经被浏览器逐步废弃，不要再使用。
-
-## 排查 CORS 问题
-
-1. 看控制台的报错原文，它会明确说缺了哪个头，或者哪个值不对
-2. 在 Network 面板里看有没有 `OPTIONS` 请求，它的状态码是不是 2xx，响应里有没有那几个头
-3. 预检请求本身失败（比如被鉴权中间件拦截返回了 401）：预检请求不带 Cookie 和 `Authorization`，服务器要对 `OPTIONS` 请求直接放行
-4. 带凭证时 `Allow-Origin` 是不是写成了 `*`
-5. 接口出错时 CORS 头还在不在
-6. 中间有 CDN 时，是否少了 `Vary: Origin`，导致缓存了别的源的响应
-
-## 常见问题
-
-### 前端能解决跨域吗
-
-不能，只能绕过：要么让服务器返回正确的 CORS 头，要么通过代理变成同源。浏览器插件关掉安全检查只能自己开发时用，用户的浏览器不会这样做。
-
-### 为什么 Postman 和 curl 请求没问题
-
-同源策略是浏览器的安全机制，Postman、curl、服务器之间的请求都没有这个限制。
-
-## 小结
-
-- 同源要求协议、域名、端口都相同；同源策略限制的是读取响应，请求往往已经发出去了
-- 简单请求直接发送；带 JSON、自定义头、PUT 和 DELETE 等请求会先发 OPTIONS 预检
-- 服务器用 `Access-Control-Allow-Origin` 等头声明允许；多个源要动态回写并加 `Vary: Origin`
-- 带 Cookie：前端 `credentials: "include"`，服务器 `Allow-Credentials: true` 且不能用 `*`
-- 最推荐的方案是代理，让请求变成同源；窗口之间用 `postMessage` 并检查来源
+| 问题 | 答案 |
+| --- | --- |
+| 前端能解决跨域吗 | 不能，要服务器允许或者用代理 |
+| Postman 为什么没问题 | 跨域限制只在浏览器里 |
+| 为什么多了 OPTIONS | 预检，JSON 和自定义头会触发 |
+| 带 Cookie 跨域 | `credentials: "include"` + `Allow-Credentials` + 具体的源 |
+| iframe 之间通信 | `postMessage`，并检查 `origin` |

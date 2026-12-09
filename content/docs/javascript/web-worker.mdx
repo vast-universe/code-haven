@@ -1,59 +1,36 @@
-JS 主线程既要执行代码，又要负责页面渲染和响应用户操作。耗时的计算放在主线程上，页面就会卡住。Web Worker 能把这些计算放到另一个线程里执行。
-
-## 为什么需要
-
-主线程一次只能做一件事，一段代码执行几百毫秒，这段时间里点击没反应、动画停住，见 [事件循环](/docs/javascript/event-loop) 和 [浏览器渲染原理](/docs/javascript/browser-rendering)。
-
-适合放进 Worker 的工作：
-
-- 解析或处理大文件，比如 Excel、大量 JSON
-- 图片、音视频处理
-- 复杂计算，比如加密、压缩、数据统计
-- 生成搜索索引、大量文本的匹配
-
-## 基本用法
-
-### Worker 文件
+**耗时的计算放进 Web Worker，在另一个线程执行，页面就不会卡；两边用 `postMessage` 通信，数据默认是复制的。**
 
 ```js filename="workers/fib.worker.js"
-function fib(n) {
-  return n < 2 ? n : fib(n - 1) + fib(n - 2)
-}
+const fib = (n) => (n < 2 ? n : fib(n - 1) + fib(n - 2))
 
 self.addEventListener("message", (event) => {
-  const result = fib(event.data.n)
-  self.postMessage(result)
+  self.postMessage(fib(event.data.n))
 })
 ```
-
-Worker 里的全局对象是 `self`，不是 `window`。
-
-### 主线程
 
 ```js filename="main.js"
-const worker = new Worker(new URL("./workers/fib.worker.js", import.meta.url), {
-  type: "module",
-})
+const worker = new Worker(new URL("./workers/fib.worker.js", import.meta.url), { type: "module" })
 
-worker.addEventListener("message", (event) => {
-  console.log("结果：", event.data)
-})
-
-worker.addEventListener("error", (event) => {
-  console.error("Worker 出错：", event.message)
-})
-
-worker.postMessage({ n: 40 }) // 发出去之后，主线程可以继续做别的事
-
-// 不再需要时关闭
-worker.terminate()
+worker.addEventListener("message", (event) => console.log("结果：", event.data))
+worker.addEventListener("error", (event) => console.error(event.message))
+worker.postMessage({ n: 40 }) // 发出去主线程就能继续干别的
+worker.terminate()            // 不用了就关掉
 ```
 
-`new URL("./xxx.js", import.meta.url)` 这种写法，Vite、webpack 等打包工具都能识别，会把 Worker 文件单独打包。`type: "module"` 让 Worker 里也能用 `import`。
+## 什么时候用
 
-### 封装成 Promise
+**主线程一段代码跑几百毫秒，点击没反应、动画停住。** 适合放进 Worker 的：
 
-`postMessage` 是一来一回的消息，用起来不方便。可以给每个请求编号，封装成 Promise：
+- 解析大文件（Excel、大量 JSON）
+- 图片、音视频处理
+- 加密、压缩、数据统计
+- 生成搜索索引、大量文本匹配
+
+Worker 里的全局对象是 `self`。`new URL("./x.js", import.meta.url)` 这种写法 Vite、webpack 都能识别并单独打包；`type: "module"` 让 Worker 里能用 `import`。
+
+## 封装成 Promise
+
+**给每个请求编号，结果带着编号回来：**
 
 ```js filename="lib/worker-client.js"
 export function createWorkerClient(worker) {
@@ -78,8 +55,6 @@ export function createWorkerClient(worker) {
 }
 ```
 
-Worker 那边收到消息后，把 `id` 原样带回来：
-
 ```js
 self.addEventListener("message", (event) => {
   const { id, payload } = event.data
@@ -96,74 +71,62 @@ const run = createWorkerClient(worker)
 const result = await run({ n: 40 })
 ```
 
-Comlink 这个库做的就是这件事，封装得更完整。
+Comlink 这个库做的就是这件事。
 
 ## 数据传递
 
-### 传的是副本
+**默认用结构化克隆复制**，规则同 `structuredClone`：对象、数组、`Date`、`Map`、`Set`、`ArrayBuffer` 都行；**函数和 DOM 节点不行**，报 `DataCloneError`。两边是独立的两份。
 
-`postMessage` 用结构化克隆算法复制数据，和 `structuredClone` 规则一样：普通对象、数组、`Date`、`Map`、`Set`、`ArrayBuffer` 都可以；**函数和 DOM 节点不行**，会抛 `DataCloneError`。
-
-两边拿到的是两份独立的数据，在 Worker 里修改不会影响主线程。
-
-### 转移所有权
-
-数据很大时，复制本身也很耗时。`ArrayBuffer` 这类可转移对象可以直接把所有权交出去，不用复制：
+**大的 `ArrayBuffer` 可以转移所有权**，不用复制：
 
 ```js
-const buffer = new ArrayBuffer(100 * 1024 * 1024) // 100MB
-
-worker.postMessage(buffer, [buffer]) // 第二个参数列出要转移的对象
-buffer.byteLength // 0：主线程不能再用它了
+const buffer = new ArrayBuffer(100 * 1024 * 1024)
+worker.postMessage(buffer, [buffer]) // 第二个参数列出要转移的
+buffer.byteLength // 0：主线程不能再用
 ```
 
-### 共享内存
+**`SharedArrayBuffer`** 让多个线程读写同一块内存，配合 `Atomics` 同步，要页面开启跨源隔离（COOP、COEP 响应头）。大多数场景用不到。
 
-`SharedArrayBuffer` 可以让多个线程读写同一块内存，配合 `Atomics` 做同步。详见 [SharedArrayBuffer 和 Atomics](/docs/javascript/shared-memory)。出于安全原因，页面必须开启跨源隔离（设置 COOP 和 COEP 响应头）才能使用。大多数场景用不到。
-
-## Worker 里能做什么
+## Worker 里能用什么
 
 | 能用 | 不能用 |
 | --- | --- |
-| `fetch`、`WebSocket` | DOM：`document`、元素操作 |
-| `setTimeout`、`setInterval` | `window` |
-| `IndexedDB`、`Cache` | `localStorage`、`sessionStorage` |
+| `fetch`、`WebSocket` | `document`、DOM 操作 |
+| `setTimeout` | `window` |
+| `IndexedDB`、Cache | `localStorage`、`sessionStorage` |
 | `crypto`、`TextEncoder` | `alert`、`confirm` |
-| `OffscreenCanvas` | 直接修改页面 |
+| `OffscreenCanvas` | 直接改页面 |
 
-计算完的结果要发回主线程，由主线程更新页面。
+算完的结果发回主线程，由主线程更新页面。
 
 ## 几种 Worker
 
 | 类型 | 作用 |
 | --- | --- |
-| Dedicated Worker | 本文说的这种，只属于创建它的页面 |
-| Shared Worker | 同源的多个标签页共用一个，可以用来在标签页之间共享连接 |
-| Service Worker | 运行在页面和网络之间，可以拦截请求、做离线缓存、接收推送，是 PWA 的基础，有自己的生命周期 |
-| Worklet | 更轻量，用于音频处理、CSS 绘制等特定场景 |
+| Dedicated Worker | 本文这种，只属于创建它的页面 |
+| Shared Worker | 同源多个标签页共用，可共享连接 |
+| Service Worker | 在页面和网络之间，拦截请求、离线缓存、推送 |
+| Worklet | 更轻量，音频处理、CSS 绘制等 |
 
-## 常见问题
+## 常见误区
 
-### 不要频繁创建
+1. **每次计算都新建 Worker**：要加载脚本、启动线程。创建一个复用；任务多时按 `navigator.hardwareConcurrency` 建几个组成线程池
+2. **几毫秒的小任务也放进去**：消息传递本身有成本，反而更慢。先用 DevTools 确认是计算导致的卡顿
+3. **把函数或 DOM 传给 Worker**：不能克隆
+4. **Next.js 组件函数体里直接 `new Worker`**：服务端没有 `Worker`。在客户端组件的 `useEffect` 里创建，清理函数里 `terminate`
 
-创建 Worker 要加载脚本、启动线程，有一定开销。需要反复计算时，创建一个复用；任务很多时，可以按 CPU 核数（`navigator.hardwareConcurrency`）建几个组成线程池。
+## 进阶
 
-### 小任务不值得放进 Worker
+**调试**：DevTools 的 Sources 面板左侧有 Threads，切到 Worker 线程打断点；Worker 的 `console.log` 也显示在控制台。
 
-消息传递本身有成本。几毫秒就能算完的任务，放进 Worker 反而更慢。先用 DevTools 确认真的是计算导致了卡顿，再考虑。
+## 速查
 
-### 在 React 和 Next.js 里用
-
-在客户端组件的 `useEffect` 里创建 Worker，在清理函数里 `terminate`，见 [useEffect](/docs/react/use-effect)。服务端渲染时没有 `Worker`，不能在组件函数体里直接创建。
-
-### 调试
-
-Chrome DevTools 的 Sources 面板左侧有 Threads，可以切换到 Worker 线程打断点；Worker 里的 `console.log` 也会显示在控制台。
-
-## 小结
-
-- Worker 在另一个线程执行 JS，不会阻塞页面
-- 用 `postMessage` 和 `message` 事件通信，可以封装成 Promise
-- 数据默认被复制，函数和 DOM 不能传；大的 `ArrayBuffer` 可以转移所有权
-- Worker 里没有 DOM、`window` 和 `localStorage`
-- 创建一个复用，用完 `terminate`；小任务不值得放进去
+| 想做什么 | 写法 |
+| --- | --- |
+| 创建 | `new Worker(new URL("./x.js", import.meta.url), { type: "module" })` |
+| 发消息 | `worker.postMessage(data)` |
+| 收消息 | `message` 事件，`event.data` |
+| Worker 里回复 | `self.postMessage(result)` |
+| 不复制大数据 | `postMessage(buf, [buf])` |
+| 关闭 | `worker.terminate()` |
+| 像函数一样调用 | 编号 + Promise，或 Comlink |

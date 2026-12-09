@@ -1,0 +1,211 @@
+**一句话：TypeScript 7.1 提供了新的 API：`new API()` 会启动一个原生的编译器进程，你在 JS 里调用的每个方法都是发给它的请求；用完要释放。**
+
+```ts no-check
+import { API } from "typescript/sync"
+
+using api = new API()
+const program = api.createProgram(["src/index.ts"], { strict: true, noEmit: true })
+console.log(program.getSemanticDiagnostics().length)
+program.dispose()
+```
+
+**版本说明**：7.0 没有稳定的 API（包里只有 `typescript/unstable/*`）。本篇按 **7.1 RC**（`npm i -D typescript@rc`，实测版本 `7.1.1-rc`）写，正式版发布前接口还可能调整。还要用 5.x、6.0 那套 `import ts from "typescript"` 的工具，装 `@typescript/typescript6`。
+
+| 需求 | 用什么 |
+| --- | --- |
+| 一般的代码规范 | ESLint、typescript-eslint |
+| 批量改代码 | ts-morph（目前基于 6.0 的 API） |
+| 需要知道类型才能做的分析、生成 | 本篇的 API |
+
+## 它是怎么工作的
+
+**JS 这边只是一个客户端，真正干活的是 Go 写的 `tsc`。**`new API()` 会以 `tsc --api` 启动一个子进程，之后每次调用都把请求编码成 msgpack 发过去，等结果回来：
+
+```text
+你的脚本（Node）           tsc --api（Go）
+api.createProgram  ──请求──→  建 Program
+program.getSourceFile ──→    返回语法树（二进制）
+checker.getTypeAtLocation ─→ 返回类型
+```
+
+这带来两条规矩：
+
+1. **对象要释放**：`API`、`Program`、快照在 Go 那边占着内存，JS 的垃圾回收管不到，要调 `dispose()`，或者用 `using` 声明，离开作用域自动释放
+2. **少来回**：每次调用都是一次进程间通信，很多方法支持一次传一个数组，批量查
+
+入口按用途分开：
+
+| 入口 | 内容 |
+| --- | --- |
+| `typescript/sync` | 同步客户端：`API`、`Program`、`Checker` |
+| `typescript/async` | 同样的功能，返回 Promise |
+| `typescript/fs` | 内存里的虚拟文件系统 |
+| `typescript/ast` | 节点类型、`SyntaxKind` |
+| `typescript/ast/is` | `isExpressionStatement` 这类判断 |
+| `typescript/ast/factory` | 创建节点 |
+
+## 只用解析器：找出所有 any
+
+不需要建项目，`createSourceFile` 直接解析一段文本：
+
+```ts no-check
+import { API } from "typescript/sync"
+import { SyntaxKind, type Node } from "typescript/ast"
+
+using api = new API()
+
+function findAny(text: string) {
+  using lease = api.createSourceFile("x.ts", text)
+  const file = lease.sourceFile
+  const hits: string[] = []
+  function visit(node: Node) {
+    if (node.kind === SyntaxKind.AnyKeyword) {
+      const { line } = file.getLineAndCharacterOfPosition(node.getStart())
+      hits.push(`第 ${line + 1} 行：${node.parent.getText()}`)
+    }
+    node.forEachChild(visit)
+  }
+  visit(file)
+  return hits
+}
+
+findAny("let a: any\nfunction f(x: any) {}")
+// ["第 1 行：a: any", "第 2 行：x: any"]
+```
+
+和旧 API 的区别：遍历子节点是节点自己的方法 `node.forEachChild(visit)`，不再是 `ts.forEachChild(node, visit)`。
+
+只能找到写出来的 `any`，推断出来的要靠检查器。
+
+## 用检查器：找出没处理的 Promise
+
+`save()` 和 `log()` 语法上一样，区别在返回值的类型，只有检查器知道：
+
+```ts no-check
+import { API, isUnionType, type Type } from "typescript/sync"
+import { createFileSystemWithLib } from "typescript/fs"
+import { isAwaitExpression, isExpressionStatement, isVoidExpression } from "typescript/ast/is"
+import type { Node } from "typescript/ast"
+import { resolve } from "node:path"
+
+const fileName = resolve("main.ts")
+const text = `declare function save(): Promise<void>
+declare function load(): Promise<string>
+async function run() {
+  save()
+  await save()
+  void save()
+  load().then(console.log)
+}`
+
+using api = new API()
+using snapshot = api.createSnapshot({
+  fileSystem: createFileSystemWithLib([[fileName, text]]),
+  createPrograms: [{ rootFiles: [fileName], compilerOptions: { strict: true, noEmit: true } }],
+})
+using program = snapshot.operation.createdPrograms[0]
+const checker = program.getProject().checker
+const file = program.getSourceFile(fileName)!
+
+const isPromiseLike = (type: Type): boolean => {
+  if (isUnionType(type)) return type.getTypes().some(isPromiseLike)
+  const then = checker.getPropertyOfType(type, "then")
+  return !!then && checker.getSignaturesOfType(checker.getTypeOfSymbol(then), 0).length > 0
+}
+
+const problems: string[] = []
+function visit(node: Node) {
+  if (isExpressionStatement(node)) {
+    const expr = node.expression
+    if (!isAwaitExpression(expr) && !isVoidExpression(expr) && isPromiseLike(checker.getTypeAtLocation(expr))) {
+      problems.push(expr.getText())
+    }
+  }
+  node.forEachChild(visit)
+}
+visit(file)
+console.log(problems) // ["save()", "load().then(console.log)"]
+```
+
+- **快照**（`createSnapshot`）是某一时刻所有项目、Program 的状态。改了文件用 `snapshot.update()` 得到新快照，旧的还能继续用
+- `createFileSystemWithLib` 建一个内存里的文件系统，带上标准库；不传 `fileSystem` 就读真实的磁盘
+- 检查器从 `program.getProject().checker` 拿
+
+### 读取项目的配置
+
+```ts no-check
+const parsed = api.parseConfigFile("tsconfig.json")
+using program = api.createProgram(parsed.fileNames, parsed.options)
+```
+
+### 常用的检查器方法
+
+| 方法 | 作用 |
+| --- | --- |
+| `getTypeAtLocation(node)` | 节点的类型 |
+| `getSymbolAtLocation(node)` | 名字对应的符号 |
+| `getPropertiesOfType(type)` | 类型的属性 |
+| `typeToString(type)` | 格式化成文字 |
+| `isTypeAssignableTo(a, b)` | 能不能赋值 |
+| `getSymbolOfSourceFile(fileName)` | 文件对应的模块符号 |
+| `getExportsOfModule(symbol)` | 模块导出了什么 |
+
+## 从类型生成文档
+
+```ts no-check
+const moduleSymbol = checker.getSymbolOfSourceFile(fileName)!
+for (const symbol of checker.getExportsOfModule(moduleSymbol)) {
+  const type = checker.getTypeOfSymbol(symbol)
+  for (const sig of checker.getSignaturesOfType(type, 0)) {
+    console.log(symbol.name + checker.signatureToString(sig))
+  }
+}
+```
+
+实际输出：
+
+```text
+createUser(name: string, age?: number): { name: string; age: number; }
+sum(...nums: number[]): number
+```
+
+返回类型没写也能列出来，因为用的是推断出来的类型。
+
+## 生成代码
+
+不要拼字符串，用工厂函数建节点，再打印：
+
+```ts no-check
+import { SyntaxKind } from "typescript/ast"
+import * as f from "typescript/ast/factory"
+
+const node = f.createTypeAliasDeclaration(
+  [f.createToken(SyntaxKind.ExportKeyword)],
+  f.createIdentifier("RouteName"),
+  undefined,
+  f.createTypeOperatorNode(SyntaxKind.KeyOfKeyword, f.createTypeQueryNode(f.createIdentifier("ROUTES")))
+)
+
+api.printer.printNode(node) // export type RouteName = keyof typeof ROUTES;
+```
+
+和旧 API 的区别：修饰符用 `createToken`，名字要自己 `createIdentifier`，打印器是 `api.printer`。
+
+## 误区
+
+1. **不释放对象**：Go 那边的内存不会被回收，长时间运行的工具会越占越多，一律用 `using`
+2. **在循环里一个个查**：每次调用都要跨进程，能批量就批量
+3. **混用不同快照的对象**：一个快照里拿到的类型、符号，不要拿到另一个快照的检查器里用
+4. **以为旧代码改个导入就能跑**：入口、函数签名都变了，自定义转换器也不再支持，基本要重写
+
+## 速查
+
+| 问题 | 答案 |
+| --- | --- |
+| 哪个版本有 API | 7.1 起；7.0 没有，旧工具用 `@typescript/typescript6` |
+| 原理 | 启动 `tsc --api` 子进程，msgpack 通信 |
+| 释放 | `dispose()` 或 `using` |
+| 只要语法 | `api.createSourceFile` 加 `node.forEachChild` |
+| 要类型 | `createSnapshot` 或 `createProgram`，`program.getProject().checker` |
+| 内存里的文件 | `typescript/fs` 的 `createFileSystemWithLib` |
+| 生成代码 | `typescript/ast/factory` 加 `api.printer.printNode` |

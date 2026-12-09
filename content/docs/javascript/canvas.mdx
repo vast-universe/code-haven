@@ -1,87 +1,58 @@
-Canvas 是一块可以用 JS 自由绘制的画布：图表、海报生成、图片处理、签名板、小游戏都会用到它。它画出来的是像素，画完就没有“元素”的概念了，这是它和 SVG、DOM 最大的区别。
-
-## 准备画布
-
-### 高清屏适配
-
-`canvas` 有两种尺寸：
-
-- `canvas.width`、`canvas.height`：画布实际有多少个像素
-- CSS 的 `width`、`height`：在页面上显示多大
-
-高清屏上一个 CSS 像素对应 2 个甚至 3 个物理像素。如果画布像素和 CSS 尺寸一样，图像会被拉伸，看起来很模糊。要按设备像素比放大画布：
+**Canvas 是一块用 JS 画像素的画布：高清屏要按 `devicePixelRatio` 放大，图形用路径画，动画是每帧清空重画。画完就只剩像素，没有“元素”了。**
 
 ```js filename="utils/setup-canvas.js"
 export function setupCanvas(canvas, width, height) {
   const dpr = window.devicePixelRatio || 1
-  canvas.width = Math.round(width * dpr)
+  canvas.width = Math.round(width * dpr)   // 实际像素
   canvas.height = Math.round(height * dpr)
-  canvas.style.width = `${width}px`
+  canvas.style.width = `${width}px`        // 显示大小
   canvas.style.height = `${height}px`
-
   const ctx = canvas.getContext("2d")
-  ctx.scale(dpr, dpr) // 之后都按 CSS 像素来画
+  ctx.scale(dpr, dpr) // 之后按 CSS 像素画
   return { ctx, dpr }
 }
 ```
 
-```js
-const { ctx, dpr } = setupCanvas(document.querySelector("canvas"), 600, 400)
-```
+画布像素和 CSS 尺寸一样的话，高清屏上会被拉伸、变模糊。
 
-注意：重新设置 `canvas.width` 会清空画布，并且重置所有状态（包括 `scale`）。容器尺寸变化时，用 ResizeObserver 重新调用一次，见 [几个 Observer](/docs/javascript/observers)。
+## 画图形
 
-## 绘制图形
-
-### 坐标系
-
-原点在左上角，x 轴向右，y 轴**向下**。
-
-### 矩形
+**原点在左上角，y 轴向下。**
 
 ```js
 ctx.fillStyle = "#3b82f6"
-ctx.fillRect(20, 20, 120, 80) // 填充的矩形：x、y、宽、高
-
-ctx.strokeStyle = "#171717"
-ctx.lineWidth = 2
+ctx.fillRect(20, 20, 120, 80)    // 填充：x、y、宽、高
 ctx.strokeRect(160, 20, 120, 80) // 只画边框
-
-ctx.clearRect(0, 0, 600, 400) // 清除一块区域
+ctx.clearRect(0, 0, 600, 400)    // 清除
 ```
 
-### 路径
-
-其他图形都用路径来画：
+**其他图形都用路径，先 `beginPath`：**
 
 ```js
-ctx.beginPath() // 开始一条新路径，忘了写会和之前的路径连在一起
-ctx.moveTo(50, 200) // 移动画笔，不画线
+ctx.beginPath()
+ctx.moveTo(50, 200)
 ctx.lineTo(150, 200)
 ctx.lineTo(100, 120)
-ctx.closePath() // 连回起点，形成三角形
-ctx.fillStyle = "#f97316"
+ctx.closePath() // 连回起点
 ctx.fill()
 
 ctx.beginPath()
-ctx.arc(300, 180, 40, 0, Math.PI * 2) // 圆：圆心、半径、起始和结束的弧度
+ctx.arc(300, 180, 40, 0, Math.PI * 2) // 圆：圆心、半径、起止弧度
 ctx.stroke()
 
 ctx.beginPath()
-ctx.roundRect(400, 140, 120, 80, 12) // 圆角矩形
+ctx.roundRect(400, 140, 120, 80, 12)
 ctx.fill()
 ```
 
-角度要换成弧度，见 [数学运算和随机数](/docs/javascript/math)。
-
-### 样式
+**样式：**
 
 ```js
 ctx.lineWidth = 4
-ctx.lineCap = "round" // 线的两端：butt、round、square
-ctx.lineJoin = "round" // 拐角：miter、round、bevel
-ctx.setLineDash([8, 4]) // 虚线：8 像素实线、4 像素空白
-ctx.globalAlpha = 0.5 // 透明度
+ctx.lineCap = "round"   // butt、round、square
+ctx.lineJoin = "round"  // miter、round、bevel
+ctx.setLineDash([8, 4]) // 虚线
+ctx.globalAlpha = 0.5
 
 const gradient = ctx.createLinearGradient(0, 0, 200, 0)
 gradient.addColorStop(0, "#3b82f6")
@@ -89,77 +60,66 @@ gradient.addColorStop(1, "#8b5cf6")
 ctx.fillStyle = gradient
 ```
 
-### 文字
+**文字**，不会自动换行，要自己按 `measureText` 的宽度切：
 
 ```js
 ctx.font = '16px "PingFang SC", sans-serif'
-ctx.fillStyle = "#171717"
-ctx.textAlign = "center" // 水平对齐：left、center、right
-ctx.textBaseline = "middle" // 垂直对齐：top、middle、bottom、alphabetic
+ctx.textAlign = "center"    // left、center、right
+ctx.textBaseline = "middle" // top、middle、bottom、alphabetic
 ctx.fillText("code-haven", 300, 50)
-
-ctx.measureText("code-haven").width // 测量文字宽度，用来手动换行或居中
+ctx.measureText("code-haven").width
 ```
 
-Canvas 不会自动换行，长文本要自己按宽度切分。用到网页字体时，要等字体加载完再画：`await document.fonts.load('16px "MyFont"')`。
-
-### 图片
+**图片**，等解码完再画：
 
 ```js
 const img = new Image()
 img.src = "/cover.jpg"
-await img.decode() // 等图片解码完成，否则可能画出空白
+await img.decode()
 
-ctx.drawImage(img, 0, 0) // 原尺寸
-ctx.drawImage(img, 0, 0, 300, 200) // 缩放到指定大小
-ctx.drawImage(img, 50, 50, 100, 100, 0, 0, 200, 200) // 截取原图的一块，再画到指定位置
+ctx.drawImage(img, 0, 0)                              // 原尺寸
+ctx.drawImage(img, 0, 0, 300, 200)                    // 缩放
+ctx.drawImage(img, 50, 50, 100, 100, 0, 0, 200, 200)  // 截取一块再画
 ```
 
-## 变换和状态
+## 状态和变换
 
-### save 和 restore
-
-`ctx` 的样式、变换都是全局状态，改了之后后面的绘制都会受影响。修改前 `save()`，画完 `restore()`：
+**样式和变换都是全局状态，用 `save`、`restore` 包起来：**
 
 ```js
 ctx.save()
 ctx.fillStyle = "red"
-ctx.globalAlpha = 0.5
 ctx.fillRect(0, 0, 100, 100)
-ctx.restore() // 恢复到 save 时的状态
+ctx.restore()
 ```
 
-### 绕中心旋转
-
-`rotate` 是绕原点旋转的。想绕图形自己的中心转，先把原点移过去：
+**`rotate` 绕原点转**，想绕图形中心转就先把原点移过去：
 
 ```js
 function drawRotatedRect(ctx, x, y, width, height, angle) {
   ctx.save()
-  ctx.translate(x + width / 2, y + height / 2) // 把原点移到矩形中心
+  ctx.translate(x + width / 2, y + height / 2)
   ctx.rotate(angle)
-  ctx.fillRect(-width / 2, -height / 2, width, height) // 以新原点为中心画
+  ctx.fillRect(-width / 2, -height / 2, width, height)
   ctx.restore()
 }
 ```
 
 ## 动画
 
-Canvas 的动画就是每一帧清空画布、重新画一遍：
+**每帧清空重画，位置按经过的时间算**，不同刷新率下速度一致：
 
 ```js
-const { ctx } = setupCanvas(canvas, 600, 400)
-const ball = { x: 100, y: 100, vx: 200, vy: 150, r: 20 } // 速度单位：像素每秒
-
+const ball = { x: 100, y: 100, vx: 200, vy: 150, r: 20 } // 像素每秒
 let last = performance.now()
 
 function frame(now) {
-  const dt = (now - last) / 1000 // 距离上一帧过了多少秒
+  const dt = (now - last) / 1000
   last = now
 
   ball.x += ball.vx * dt
   ball.y += ball.vy * dt
-  if (ball.x < ball.r || ball.x > 600 - ball.r) ball.vx *= -1 // 碰到边缘就反弹
+  if (ball.x < ball.r || ball.x > 600 - ball.r) ball.vx *= -1
   if (ball.y < ball.r || ball.y > 400 - ball.r) ball.vy *= -1
 
   ctx.clearRect(0, 0, 600, 400)
@@ -169,61 +129,34 @@ function frame(now) {
 
   requestAnimationFrame(frame)
 }
-
 requestAnimationFrame(frame)
 ```
 
-位置按经过的时间计算，在不同刷新率的屏幕上速度一致，见 [requestAnimationFrame 和空闲调度](/docs/javascript/raf-and-idle)。
+## 像素和导出
 
-## 像素处理
-
-### 读写像素
+**`getImageData` 读写像素**，每 4 个数是一个像素的 R、G、B、A：
 
 ```js
 const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-const { data } = imageData // Uint8ClampedArray：每 4 个数是一个像素的 R、G、B、A，取值 0 到 255
+const { data } = imageData // Uint8ClampedArray，超过 255 截成 255
 
 for (let i = 0; i < data.length; i += 4) {
   const gray = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114
-  data[i] = gray
-  data[i + 1] = gray
-  data[i + 2] = gray // 透明度 data[i + 3] 不变
+  data[i] = data[i + 1] = data[i + 2] = gray
 }
-
-ctx.putImageData(imageData, 0, 0) // 写回去：变成了黑白图片
+ctx.putImageData(imageData, 0, 0) // 变黑白
 ```
 
-- `getImageData` 用的是画布的实际像素坐标，不受 `scale` 等变换影响
-- 结果是 `Uint8ClampedArray`，赋值超过 255 会被截成 255，见 [二进制数据](/docs/javascript/binary-data)
-- 简单的滤镜也可以直接用 `ctx.filter = "grayscale(1) blur(2px)"`，写法和 CSS 的 `filter` 一样
+用的是实际像素坐标，不受 `scale` 影响。简单滤镜直接 `ctx.filter = "grayscale(1) blur(2px)"`。
 
-### 跨域图片会污染画布
-
-画了一张没有 CORS 许可的跨域图片后，画布就被“污染”了：`getImageData`、`toBlob`、`toDataURL` 都会报安全错误。解决办法是图片服务器返回 CORS 响应头，并且加载时声明：
+**导出：**
 
 ```js
-const img = new Image()
-img.crossOrigin = "anonymous" // 要在设置 src 之前写
-img.src = "https://cdn.example.com/photo.jpg"
+canvas.toBlob((blob) => upload(blob), "image/jpeg", 0.85) // 质量只对 jpeg、webp 有效
+canvas.toDataURL("image/png") // base64，体积大，适合小图
 ```
 
-## 导出图片
-
-```js
-canvas.toBlob(
-  (blob) => {
-    // blob 可以直接上传，或者生成下载链接
-  },
-  "image/jpeg",
-  0.85, // 质量，只对 jpeg 和 webp 有效
-)
-
-const dataUrl = canvas.toDataURL("image/png") // base64 字符串，体积大，适合小图
-```
-
-### 上传前压缩图片
-
-手机拍的照片动不动就几 MB，可以先用 Canvas 缩小、压缩再上传：
+**上传前压缩照片：**
 
 ```js filename="utils/compress-image.js"
 export async function compressImage(file, { maxWidth = 1600, quality = 0.8 } = {}) {
@@ -240,58 +173,66 @@ export async function compressImage(file, { maxWidth = 1600, quality = 0.8 } = {
 }
 ```
 
-上传的方法见 [Blob、File 和文件处理](/docs/javascript/blob-and-file)。
+## 常见误区
 
-## 点击检测
+1. **高清屏上模糊**：没按 `devicePixelRatio` 放大画布像素
+2. **重设 `canvas.width` 后画面没了**：它会清空画布并重置所有状态（包括 `scale`）。容器变化时用 ResizeObserver 重新 `setupCanvas`
+3. **忘了 `beginPath`**：新路径和之前的连在一起，越画越多
+4. **画了跨域图片后 `getImageData`、`toBlob` 报安全错误**：画布被污染了。图片服务器返回 CORS 头，并在设 `src` 前写 `img.crossOrigin = "anonymous"`
+5. **网页字体没加载就画文字**：先 `await document.fonts.load('16px "MyFont"')`
+6. **点击检测坐标不对**：`isPointInPath` 不受 `scale` 影响，要乘上 `dpr`
 
-Canvas 里没有元素，点击时只能自己算点到了哪个图形：
+## 进阶
+
+**点击检测**：Canvas 里没有元素，用 `Path2D` 保存路径，绘制和检测都能用：
 
 ```js
 const button = new Path2D()
-button.roundRect(20, 20, 120, 40, 8) // 用 Path2D 保存路径，绘制和检测都能用
-
+button.roundRect(20, 20, 120, 40, 8)
 ctx.fill(button)
 
 canvas.addEventListener("click", (event) => {
   const rect = canvas.getBoundingClientRect()
-  const x = event.clientX - rect.left // 转成画布内的 CSS 像素坐标
+  const x = event.clientX - rect.left
   const y = event.clientY - rect.top
-  // isPointInPath 的坐标不受 scale 影响，要换算成画布的实际像素
-  if (ctx.isPointInPath(button, x * dpr, y * dpr)) {
-    console.log("点到了按钮")
-  }
+  if (ctx.isPointInPath(button, x * dpr, y * dpr)) console.log("点到了按钮")
 })
 ```
 
-图形很多时，一般自己维护一份图形列表，按坐标判断，或者用 Konva、Fabric.js 这类库，它们提供了类似 DOM 的事件和图层。
+图形很多时自己维护图形列表，或用 Konva、Fabric.js，它们提供类似 DOM 的事件和图层。
 
-## 性能优化
+**性能优化：**
 
-- **分层**：不变的背景和频繁变化的内容放在两个叠在一起的 `canvas` 上，每帧只重画上面那层
-- **离屏预渲染**：复杂但不常变化的图形，先画在一个不显示的 `canvas` 上，每帧用 `drawImage` 贴过来
-- **减少状态切换**：同样颜色的图形放在一起画，少切换 `fillStyle`
-- **避免小数坐标**：小数坐标会触发抗锯齿，画 1 像素的线时可以偏移 0.5 像素让线更清晰
-- **少用阴影和模糊**：`shadowBlur` 很耗性能
-- **放到 Worker 里**：`canvas.transferControlToOffscreen()` 把画布交给 [Web Worker](/docs/javascript/web-worker) 绘制，主线程完全不受影响
+- **分层**：不变的背景和变化的内容放两个叠着的 `canvas`，每帧只重画上层
+- **离屏预渲染**：复杂但不常变的图形先画在不显示的 `canvas` 上，每帧 `drawImage` 贴过来
+- **少切换状态**：同颜色的放一起画
+- **避免小数坐标**：会抗锯齿，画 1 像素线时偏移 0.5
+- **少用 `shadowBlur`**
+- **放进 Worker**：`canvas.transferControlToOffscreen()` 交给 Worker 画
 
-## Canvas 和 SVG 怎么选
+**Canvas 和 SVG：**
 
 | 对比项 | Canvas | SVG |
 | --- | --- | --- |
-| 本质 | 像素 | 矢量图形，每个图形都是 DOM 元素 |
-| 放大 | 会模糊 | 不会模糊 |
-| 事件 | 要自己计算 | 每个图形都能直接绑定事件 |
-| 图形数量很多时 | 性能好 | DOM 节点太多，性能差 |
-| 样式 | 用 JS 设置 | 可以用 CSS |
-| 适合 | 大量数据的图表、游戏、图片处理 | 图标、简单的图表、需要交互的图形 |
+| 本质 | 像素 | 矢量，每个图形是 DOM 元素 |
+| 放大 | 模糊 | 不模糊 |
+| 事件 | 自己算 | 直接绑定 |
+| 图形很多 | 性能好 | 节点多性能差 |
+| 适合 | 大数据图表、游戏、图片处理 | 图标、简单图表、交互图形 |
 
-需要 3D 或者更高性能的绘制，用 WebGL 或更新的 WebGPU，一般借助 Three.js、PixiJS 这类库。ECharts 默认也是用 Canvas 渲染图表。
+3D 或更高性能用 WebGL、WebGPU，一般借助 Three.js、PixiJS。ECharts 默认用 Canvas 渲染。
 
-## 小结
+## 速查
 
-- 高清屏要按 `devicePixelRatio` 放大画布像素，再 `scale` 回来；重设宽高会清空画布
-- 图形用路径画，记得 `beginPath`；样式和变换是全局状态，用 `save`、`restore` 包起来
-- 动画是每帧清空重画，位置按时间计算
-- `getImageData` 读写像素；跨域图片要 CORS 和 `crossOrigin`，否则画布被污染
-- `toBlob` 导出图片，可以用来上传前压缩
-- 点击检测用 `Path2D` 和 `isPointInPath`，坐标要换算成实际像素
+| 想做什么 | 写法 |
+| --- | --- |
+| 高清屏 | 画布像素 × `dpr`，再 `scale(dpr, dpr)` |
+| 矩形 | `fillRect` / `strokeRect` |
+| 其他图形 | `beginPath` + `moveTo` / `lineTo` / `arc` + `fill` / `stroke` |
+| 临时改样式 | `save()` / `restore()` |
+| 绕中心旋转 | `translate` 到中心再 `rotate` |
+| 动画 | rAF + `clearRect` + 按时间算位置 |
+| 读写像素 | `getImageData` / `putImageData` |
+| 导出 | `toBlob` |
+| 跨域图片 | CORS + `crossOrigin = "anonymous"` |
+| 点击检测 | `Path2D` + `isPointInPath` |

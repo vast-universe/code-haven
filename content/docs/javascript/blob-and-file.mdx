@@ -1,65 +1,56 @@
-`Blob` 表示一段不可修改的二进制数据，`File` 是带有文件名和修改时间的 `Blob`。选择文件、图片预览、导出下载、上传进度、大文件分片上传，都围绕这两个对象展开。
+**`Blob` 是一段不可修改的二进制数据，`File` 是带文件名的 `Blob`。预览用 `URL.createObjectURL`，下载用 `a` 标签加 `download`，上传用 `FormData`，上传进度要用 `XMLHttpRequest`。**
+
+```js
+picker.addEventListener("change", () => {
+  const file = picker.files[0]
+  img.src = URL.createObjectURL(file) // 预览
+})
+```
 
 ## Blob
-
-### 创建
 
 ```js
 const text = new Blob(["你好，", "code-haven"], { type: "text/plain;charset=utf-8" })
 const json = new Blob([JSON.stringify({ a: 1 })], { type: "application/json" })
-const binary = new Blob([new Uint8Array([137, 80, 78, 71])])
 
 text.size // 字节数
-text.type // "text/plain;charset=utf-8"
+text.type
 ```
 
-第一个参数是一个数组，可以放字符串、`ArrayBuffer`、TypedArray，或者其他 `Blob`，它们会被依次拼起来。
-
-### 读取内容
+第一个参数是数组，可以放字符串、`ArrayBuffer`、TypedArray、别的 `Blob`，依次拼起来。
 
 ```js
-await blob.text() // 字符串
-await blob.arrayBuffer() // ArrayBuffer，见二进制数据
-blob.stream() // ReadableStream，可以边读边处理，不用一次性全部读进内存
-blob.slice(0, 1024) // 截取一部分，得到新的 Blob，不会复制数据
+await blob.text()
+await blob.arrayBuffer()
+blob.stream()        // 边读边处理
+blob.slice(0, 1024)  // 截取，不复制数据
 ```
 
-`ArrayBuffer`、TypedArray 的用法见 [二进制数据](/docs/javascript/binary-data)。
-
 ## 选择文件
-
-### input 标签
 
 ```html
 <input type="file" id="picker" accept="image/*,.pdf" multiple />
 ```
 
 ```js
-const picker = document.querySelector("#picker")
-
 picker.addEventListener("change", () => {
   for (const file of picker.files) {
     console.log(file.name, file.type, file.size, new Date(file.lastModified))
   }
-  picker.value = "" // 清空，否则再次选择同一个文件时不会触发 change
+  picker.value = "" // 清空，否则再选同一个文件不触发 change
 })
 ```
 
-- `accept` 限制可以选的类型，可以写 MIME 类型（`image/*`）或扩展名（`.pdf`）
-- `multiple` 允许多选
-- 手机上加 `capture="environment"`，可以直接调起后置摄像头拍照
+- `accept`：MIME 类型（`image/*`）或扩展名（`.pdf`）
+- `multiple`：多选
+- 手机上 `capture="environment"`：直接调后置摄像头
 
-### 其他来源
+拖拽来的在 `event.dataTransfer.files`，粘贴来的在 `event.clipboardData.files`。
 
-- 拖拽：`event.dataTransfer.files`
-- 粘贴：`event.clipboardData.files`
-
-两种的写法见 [剪贴板和拖拽](/docs/javascript/clipboard-and-drag)。
-
-### 校验文件
+**校验：**
 
 ```js
-const MAX_SIZE = 10 * 1024 * 1024 // 10MB
+const MAX_SIZE = 10 * 1024 * 1024
 
 function validate(file) {
   if (file.size > MAX_SIZE) return "文件不能超过 10MB"
@@ -68,79 +59,41 @@ function validate(file) {
 }
 ```
 
-`file.type` 是浏览器根据扩展名猜的，改了扩展名就能骗过去。需要更可靠时读文件开头的魔数判断，见 [二进制数据](/docs/javascript/binary-data)；最终还是要靠服务器校验。
-
-## 预览
-
-### 对象 URL
+## 预览和读取
 
 ```js
 function previewImage(file, img) {
-  const url = URL.createObjectURL(file) // 类似 "blob:https://example.com/3b2c…"
+  const url = URL.createObjectURL(file) // "blob:https://..."
   img.src = url
-  img.onload = () => URL.revokeObjectURL(url) // 用完要释放，否则文件会一直占着内存
+  img.onload = () => URL.revokeObjectURL(url) // 用完释放
 }
 ```
 
-在 React 里，在 `useEffect` 的清理函数里调用 `revokeObjectURL`。
-
-### 对象 URL 和 data URL
-
 | 对比项 | 对象 URL | data URL |
 | --- | --- | --- |
-| 样子 | `blob:` 开头的短地址 | `data:image/png;base64,` 开头的长字符串 |
-| 生成速度 | 同步，几乎不耗时 | 要把整个文件转成 base64 |
-| 体积 | 只是一个引用 | 比原文件大三分之一 |
-| 有效范围 | 当前页面，关闭就失效 | 可以保存下来，在别处使用 |
-| 释放 | 要手动 `revokeObjectURL` | 不需要 |
+| 样子 | `blob:` 短地址 | `data:image/png;base64,...` |
+| 生成 | 同步，几乎不耗时 | 要转整个文件 |
+| 体积 | 只是引用 | 比原文件大三分之一 |
+| 有效范围 | 当前页面 | 可以保存到别处 |
+| 释放 | 手动 `revokeObjectURL` | 不需要 |
 
-预览、下载用对象 URL；需要把小图片嵌进 JSON 或 CSS 里时才用 data URL。
+预览、下载用对象 URL；要把小图嵌进 JSON 或 CSS 才用 data URL。
 
-## 读取文件内容
-
-### 现代写法
-
-```js
-const text = await file.text()
-const buffer = await file.arrayBuffer()
-```
-
-### FileReader
-
-更早的 API，基于事件。需要显示读取进度、或者要得到 data URL 时还会用到：
+**读内容**：`await file.text()`、`await file.arrayBuffer()`。要读取进度或 data URL 时用老的 `FileReader`：
 
 ```js
 function readAsDataURL(file, onProgress) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
-    reader.onprogress = (event) => {
-      if (event.lengthComputable) onProgress?.(event.loaded / event.total)
-    }
+    reader.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total)
     reader.onload = () => resolve(reader.result)
     reader.onerror = () => reject(reader.error)
-    reader.readAsDataURL(file) // 还有 readAsText、readAsArrayBuffer
+    reader.readAsDataURL(file)
   })
 }
 ```
 
-### 读取 CSV
-
-```js
-async function readCsv(file) {
-  const text = await file.text()
-  return text
-    .replace(/^\uFEFF/, "") // 去掉 Excel 导出的文件开头可能带的 BOM
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .map((line) => line.split(","))
-}
-```
-
-这个简单版本不处理带引号、带逗号的单元格，真实的 CSV 建议用 Papa Parse 这类库解析。中文乱码的处理见 [二进制数据](/docs/javascript/binary-data) 里的 `TextDecoder`。
-
 ## 下载和导出
-
-### 下载一个 Blob
 
 ```js filename="utils/download.js"
 export function downloadBlob(blob, filename) {
@@ -155,14 +108,9 @@ export function downloadBlob(blob, filename) {
 }
 ```
 
-### 导出 JSON 和 CSV
+**导出 CSV**：单元格里有逗号、引号、换行要用双引号包起来，引号写两次；开头加 BOM，Excel 才认 UTF-8：
 
 ```js
-downloadBlob(
-  new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
-  "data.json",
-)
-
 const escapeCell = (value) => {
   const text = String(value ?? "")
   return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
@@ -173,59 +121,40 @@ const rows = [
   ["小明", "喜欢 JS, 也喜欢 CSS"],
 ]
 const csv = rows.map((row) => row.map(escapeCell).join(",")).join("\n")
-
-// 开头加上 BOM，Excel 打开时才能正确识别 UTF-8，中文不会乱码
 downloadBlob(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }), "导出.csv")
 ```
 
-单元格里有逗号、引号、换行时，要用双引号包起来，引号本身写两次。
-
-### 从接口下载
+**从接口下载**，文件名从响应头取，优先 `filename*` 的 UTF-8 名字（两种常常同时出现，要分开匹配）：
 
 ```js
 async function downloadFromApi(url) {
   const res = await fetch(url)
   if (!res.ok) throw new Error(`下载失败：${res.status}`)
-
-  // 从响应头里取文件名，优先用 filename* 里 UTF-8 编码的名字
   const disposition = res.headers.get("Content-Disposition") ?? ""
-  const match = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(disposition)
-  const filename = match ? decodeURIComponent(match[1] ?? match[2]) : "download"
-
+  const utf8Name = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1] // 优先 UTF-8 编码的名字
+  const plainName = /filename="?([^";]+)"?/i.exec(disposition)?.[1]
+  const filename = utf8Name ? decodeURIComponent(utf8Name) : plainName ?? "download"
   downloadBlob(await res.blob(), filename)
 }
 ```
 
-注意：
-
-- 跨域请求时，要服务器设置 `Access-Control-Expose-Headers: Content-Disposition`，前端才能读到这个响应头
-- `a` 标签的 `download` 属性对跨域地址无效，所以要先用 `fetch` 拿到 Blob
-- 这种方式要把整个文件读进内存；几百 MB 的大文件，直接跳转到下载地址，由服务器返回 `Content-Disposition: attachment`，让浏览器自己下载
-
 ## 上传
-
-### 普通上传
 
 ```js
 const form = new FormData()
 form.append("file", file)
-form.append("folder", "avatars")
-
-await fetch("/api/upload", { method: "POST", body: form }) // 不要手动设置 Content-Type
+await fetch("/api/upload", { method: "POST", body: form }) // 不要手动设 Content-Type
 ```
 
-### 显示上传进度
-
-`fetch` 拿不到上传进度，要用 `XMLHttpRequest`：
+**上传进度，`fetch` 拿不到，用 XHR：**
 
 ```js filename="utils/upload.js"
 export function uploadWithProgress(url, file, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open("POST", url)
-
-    xhr.upload.addEventListener("progress", (event) => {
-      if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100))
+    xhr.upload.addEventListener("progress", (e) => {
+      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100))
     })
     xhr.addEventListener("load", () => {
       if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response)
@@ -233,7 +162,6 @@ export function uploadWithProgress(url, file, onProgress) {
     })
     xhr.addEventListener("error", () => reject(new Error("网络错误")))
     xhr.addEventListener("abort", () => reject(new Error("已取消")))
-
     const form = new FormData()
     form.append("file", file)
     xhr.send(form)
@@ -241,11 +169,9 @@ export function uploadWithProgress(url, file, onProgress) {
 }
 ```
 
-要取消上传，调用 `xhr.abort()`。
+取消用 `xhr.abort()`。
 
-### 显示下载进度
-
-下载进度可以用 `fetch` 读取响应流：
+**下载进度**，用 `fetch` 读流：
 
 ```js
 async function fetchWithProgress(url, onProgress) {
@@ -254,7 +180,6 @@ async function fetchWithProgress(url, onProgress) {
   const reader = res.body.getReader()
   const chunks = []
   let loaded = 0
-
   while (true) {
     const { done, value } = await reader.read()
     if (done) break
@@ -262,27 +187,30 @@ async function fetchWithProgress(url, onProgress) {
     loaded += value.length
     if (total) onProgress(Math.round((loaded / total) * 100))
   }
-
   return new Blob(chunks)
 }
 ```
 
-服务器开启了压缩时，`Content-Length` 是压缩后的大小，和实际读到的字节数对不上，进度可能不准。
+## 常见误区
 
-### 上传前压缩图片
-
-用 Canvas 缩小、转成 JPEG 再上传，见 [Canvas 绘图](/docs/javascript/canvas) 里的 `compressImage`。
+1. **相信 `file.type`**：是浏览器按扩展名猜的，改扩展名就能骗过。可靠一点读魔数，最终靠服务器校验
+2. **不 `revokeObjectURL`**：浏览器一直保留文件，图片列表反复切换时内存一直涨。React 里在 effect 清理函数里释放
+3. **跨域地址直接用 `a download`**：`download` 对跨域无效，先 `fetch` 拿 Blob
+4. **跨域读不到 `Content-Disposition`**：服务器要设 `Access-Control-Expose-Headers: Content-Disposition`
+5. **几百 MB 的文件也 `fetch` 成 Blob 再下载**：整个读进内存。直接跳转到下载地址，服务器返回 `Content-Disposition: attachment`
+6. **导出的 CSV 中文乱码**：开头没加 BOM
+7. **压缩过的响应算下载进度**：`Content-Length` 是压缩后的大小，进度不准
 
 ## 大文件分片上传
 
-几百 MB、几个 GB 的文件，一次性上传容易超时，失败了也只能从头再来。常见的做法是分片上传：
+几 GB 的文件一次传容易超时，失败只能从头再来。步骤：
 
-1. **切片**：用 `file.slice` 把文件切成固定大小的块，比如每块 5MB
-2. **计算文件的哈希**：作为文件的唯一标识
-3. **秒传**：先问服务器这个哈希的文件是否已经存在，存在就直接完成
-4. **断点续传**：服务器返回已经收到了哪些分片，只上传缺少的
-5. **并发上传**：同时上传几个分片，限制并发数量
-6. **合并**：全部上传完成后，通知服务器按顺序合并
+1. **切片**：`file.slice` 按固定大小切，比如 5MB
+2. **算哈希**：作为文件唯一标识
+3. **秒传**：问服务器这个哈希的文件有没有，有就直接完成
+4. **断点续传**：服务器返回已收到的分片，只传缺的
+5. **并发**：同时传几片，限制数量
+6. **合并**：全部完成后通知服务器按顺序合并
 
 ```js filename="utils/upload-large-file.js"
 const CHUNK_SIZE = 5 * 1024 * 1024
@@ -290,25 +218,25 @@ const CHUNK_SIZE = 5 * 1024 * 1024
 function createChunks(file) {
   const chunks = []
   for (let start = 0; start < file.size; start += CHUNK_SIZE) {
-    chunks.push(file.slice(start, start + CHUNK_SIZE)) // slice 不复制数据，很快
+    chunks.push(file.slice(start, start + CHUNK_SIZE))
   }
   return chunks
 }
 
 export async function uploadLargeFile(file, onProgress) {
-  const hash = await hashFile(file) // 见下文
+  const hash = await hashFile(file)
   const chunks = createChunks(file)
 
   const check = await fetch(`/api/upload/check?hash=${hash}`).then((r) => r.json())
-  if (check.done) return onProgress(100) // 服务器已经有这个文件：秒传
+  if (check.done) return onProgress(100) // 秒传
 
-  const uploaded = new Set(check.uploaded) // 已经收到的分片序号
+  const uploaded = new Set(check.uploaded)
   let finished = uploaded.size
-  const limit = createLimit(3) // 同时最多 3 个请求
+  const limit = createLimit(3) // 并发控制，见手写工具函数
 
   await Promise.all(
     chunks.map((chunk, index) => {
-      if (uploaded.has(index)) return null // 传过的跳过：断点续传
+      if (uploaded.has(index)) return null // 断点续传
       return limit(async () => {
         const form = new FormData()
         form.append("hash", hash)
@@ -330,43 +258,38 @@ export async function uploadLargeFile(file, onProgress) {
 }
 ```
 
-`createLimit` 见 [手写常用工具函数](/docs/javascript/handwritten-utils) 里的并发控制，每个分片还可以加上 [失败重试](/docs/javascript/handwritten-utils)。
+**大文件的哈希**：`crypto.subtle.digest` 要一次传入全部数据，会占满内存。用能分段计算的库（hash-wasm、spark-md5）逐块喂，放进 Web Worker。追求速度可以抽样：只取开头、结尾和中间若干片段加上文件大小，有极小概率误判。
 
-### 计算大文件的哈希
+## 进阶
 
-- `crypto.subtle.digest` 要一次性传入全部数据，几个 GB 的文件会占满内存，见 [二进制数据](/docs/javascript/binary-data)
-- 可以用支持分段计算的库（比如 hash-wasm、spark-md5），按分片逐块喂进去
-- 计算很耗时，放进 [Web Worker](/docs/javascript/web-worker)，不阻塞页面
-- 追求速度时可以“抽样哈希”：只取文件开头、结尾和中间的若干片段计算，再加上文件大小，速度快很多，但有极小的概率误判
+**读 CSV** 的简单版本（不处理带引号、逗号的单元格，真实场景用 Papa Parse）：
 
 ```js
-async function hashFile(file) {
-  // 小文件直接整体计算；大文件建议换成在 Worker 里分段计算的版本
-  return sha256(await file.arrayBuffer())
+async function readCsv(file) {
+  const text = await file.text()
+  return text
+    .replace(/^\uFEFF/, "") // 去掉 Excel 文件开头的 BOM
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => line.split(","))
 }
 ```
 
-`sha256` 见 [二进制数据](/docs/javascript/binary-data) 里的实现。
+**iPhone 照片显示不出来**：可能是 HEIC，`accept` 只允许常见格式，或服务器转换。
 
-## 常见问题
+**File System Access API**（Chromium）：`showSaveFilePicker()` 让用户选保存位置，`showOpenFilePicker()` 拿到能反复读写的文件句柄。其他浏览器不支持，要降级。
 
-### 对象 URL 导致内存一直上涨
+## 速查
 
-每次 `createObjectURL` 都会让浏览器保留对应的文件。图片列表反复切换时，旧的地址要及时 `revokeObjectURL`。
-
-### iPhone 上传的照片显示不出来
-
-iPhone 拍的照片可能是 HEIC 格式，部分浏览器不能直接显示。可以在 `accept` 里只允许常见格式，或者在服务器上转换。
-
-### 保存文件到指定位置
-
-Chromium 内核的浏览器支持 File System Access API：`showSaveFilePicker()` 能让用户选择保存位置，`showOpenFilePicker()` 能拿到可以反复读写的文件句柄。其他浏览器不支持，要做好降级。
-
-## 小结
-
-- `Blob` 是不可修改的二进制数据，`File` 是带文件名的 `Blob`；`slice` 截取不复制
-- 选择文件后清空 `input.value`；`file.type` 不可靠，最终靠服务器校验
-- 预览用 `createObjectURL`，用完 `revokeObjectURL`
-- 下载：创建 `a` 标签加 `download`；CSV 开头加 BOM；跨域要暴露 `Content-Disposition`
-- 上传进度用 `XMLHttpRequest`，下载进度用 `fetch` 读流
-- 大文件：切片、哈希、秒传、断点续传、并发上传、合并
+| 想做什么 | 写法 |
+| --- | --- |
+| 截取 | `blob.slice(start, end)` |
+| 读文本 / 字节 | `blob.text()` / `blob.arrayBuffer()` |
+| 再选同一文件 | `input.value = ""` |
+| 预览 | `createObjectURL` + `revokeObjectURL` |
+| 下载 | `a.download` + `click()` |
+| CSV 不乱码 | 开头加 `"\uFEFF"` |
+| 上传 | `FormData`，不设类型 |
+| 上传进度 | `xhr.upload.onprogress` |
+| 下载进度 | `fetch` 读流 |
+| 大文件 | 切片 + 哈希 + 秒传 + 续传 + 并发 + 合并 |

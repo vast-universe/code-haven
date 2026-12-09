@@ -11,6 +11,10 @@ export const LEVEL_STYLES: Record<DocLevel, { dot: string; badge: string }> = {
     dot: "bg-violet-500",
     badge: "bg-violet-500/10 text-violet-700 dark:text-violet-400",
   },
+  source: {
+    dot: "bg-sky-500",
+    badge: "bg-sky-500/10 text-sky-700 dark:text-sky-400",
+  },
   interview: {
     dot: "bg-orange-500",
     badge: "bg-orange-500/10 text-orange-700 dark:text-orange-400",
@@ -27,7 +31,7 @@ export function LevelDot({ level, className }: { level: DocLevel; className?: st
   );
 }
 
-/** 层级标签：基础 / 进阶 / 面试 */
+/** 层级标签：基础 / 进阶 / 源码 / 面试 */
 export function LevelBadge({ level, className }: { level: DocLevel; className?: string }) {
   return (
     <span

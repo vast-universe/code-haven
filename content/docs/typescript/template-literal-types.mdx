@@ -1,0 +1,111 @@
+**模板字面量类型就是类型版的模板字符串，用来拼出有规律的字符串类型：**
+
+```ts
+type Lang = "zh" | "en"
+type LocaleFile = `${Lang}.json` // "zh.json" | "en.json"
+```
+
+模板里放了联合类型，结果是**所有组合**：
+
+```ts
+type Size = "sm" | "lg"
+type Color = "primary" | "danger"
+type ButtonClass = `btn-${Size}-${Color}`
+// "btn-sm-primary" | "btn-sm-danger" | "btn-lg-primary" | "btn-lg-danger"
+```
+
+## 带上原始类型
+
+```ts
+type Px = `${number}px`
+
+const a: Px = "12px"
+const b: Px = "12" // 报错：Type '"12"' is not assignable to type '`${number}px`'.
+
+type CssVar = `--${string}`
+```
+
+## 改大小写
+
+```ts
+type A = Uppercase<"hello">    // "HELLO"
+type B = Capitalize<"click">   // "Click"
+type C = Uncapitalize<"Hello"> // "hello"
+
+type EventName<T extends string> = `on${Capitalize<T>}`
+type Handlers = EventName<"click" | "focus"> // "onClick" | "onFocus"
+```
+
+## 用 infer 拆字符串
+
+```ts
+type RemovePrefix<S> = S extends `on${infer Name}` ? Uncapitalize<Name> : S
+
+type A = RemovePrefix<"onClick">  // "click"
+type B = RemovePrefix<"disabled"> // "disabled"
+
+type Split<S extends string, D extends string> =
+  S extends `${infer Head}${D}${infer Tail}` ? [Head, ...Split<Tail, D>] : [S]
+
+type C = Split<"a,b,c", ","> // ["a", "b", "c"]
+```
+
+## 实用例子：从路由取参数
+
+```ts
+type Params<P extends string> =
+  P extends `${string}:${infer Name}/${infer Rest}` ? Name | Params<`/${Rest}`> :
+  P extends `${string}:${infer Name}` ? Name :
+  never
+
+type A = Params<"/users/:userId/posts/:postId"> // "userId" | "postId"
+
+declare function buildPath<P extends string>(path: P, params: Record<Params<P>, string>): string
+
+buildPath("/users/:id", { id: "42" })
+buildPath("/users/:id", { uid: "42" }) // 报错：Object literal may only specify known properties, and 'uid' does not exist in type 'Record<"id", string>'.
+```
+
+路径改了，所有调用的地方都会检查参数对不对得上。
+
+## 实用例子：文案的键
+
+```ts
+const messages = {
+  home: { title: "首页" },
+  user: { profile: { name: "姓名" } },
+}
+
+type LeafPaths<T> = {
+  [K in keyof T & string]: T[K] extends object ? `${K}.${LeafPaths<T[K]>}` : K
+}[keyof T & string]
+
+type MessageKey = LeafPaths<typeof messages> // "home.title" | "user.profile.name"
+
+declare function t(key: MessageKey): string
+t("home.titel") // 报错：Argument of type '"home.titel"' is not assignable to parameter of type
+```
+
+写错键名立刻标红，还能自动补全所有文案。
+
+## 别组合太多
+
+组合数是相乘的，超过 10 万就报错：
+
+```ts
+type D = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+type Five = `${D}${D}${D}${D}${D}` // 报错：Expression produces a union type that is too complex to represent.
+```
+
+要表示“任意数字字符串”，用 `` `${number}` ``。
+
+## 速查
+
+| 想做什么 | 写法 |
+| --- | --- |
+| 拼接 | `` `${A}-${B}` `` |
+| 任意数字加单位 | `` `${number}px` `` |
+| 固定开头 | `` `--${string}` `` |
+| 首字母大写 | `Capitalize<T>` |
+| 去掉前缀 | `` S extends `on${infer R}` ? R : S `` |
+| 按分隔符拆开 | 递归的 `Split` |

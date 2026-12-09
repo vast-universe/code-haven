@@ -1,190 +1,64 @@
-网络层面的性能优化，可以归结成四个方向：**少走路**（减少往返）、**少搬东西**（减少体积）、**不重复搬**（利用缓存）、**先搬重要的**（调整优先级）。每一条都能对应到前面各篇讲过的原理。衡量效果的指标（LCP、INP、CLS）见 [调试和性能分析](/docs/javascript/devtools-and-performance)。
+**网络优化就四件事：少往返、少体积、用缓存、排优先级。**先测量，找到真正的瓶颈再动手。
 
-## 先测量，再优化
+## 先测量
 
-- 用 DevTools 的 Network 面板，把网络限速设成 Slow 4G 或 Fast 4G，模拟真实用户的网络
-- 看请求的瀑布图：哪些请求在串行等待、哪些资源特别大、哪些阶段特别耗时，见 [一次请求的完整过程](/docs/network/request-lifecycle)
-- 用 Lighthouse、WebPageTest 生成报告；线上用 `web-vitals` 收集真实用户的数据
-
-不要凭感觉优化，先找到真正慢的地方。
+- 实验室：Lighthouse、WebPageTest，DevTools 里开 **Slow 4G** 模拟
+- 真实用户：Web Vitals（LCP、INP、CLS）上报
 
 ## 减少往返
 
-每个往返在移动网络上可能就是 50 到 200 毫秒。
-
-### 离用户近一点
-
-- 静态资源放在 CDN 上，动态请求也可以走 CDN 的动态加速，见 [CDN、反向代理和负载均衡](/docs/network/cdn-and-proxy)
-- 服务器部署在用户集中的地区
-
-### 复用连接，减少握手
-
-- 开启 HTTP/2 和 HTTP/3：一条连接并发所有请求，HTTP/3 首次连接只要一个往返，见 [HTTP/1.1、HTTP/2 和 HTTP/3](/docs/network/http-versions)
-- 使用 TLS 1.3 并开启会话恢复，见 [TLS 握手的细节](/docs/network/tls-in-depth)
-- 资源尽量放在少数几个域名下：每个新域名都要单独的 DNS、TCP、TLS
-- 服务端调用其他接口时，使用连接池和长连接
-
-### 提前建立连接
+| 做法 | 说明 |
+| --- | --- |
+| 用 CDN | 离用户近，往返短 |
+| HTTP/2、HTTP/3、TLS 1.3 | 少握手、多路复用 |
+| `preconnect` | 提前和关键的第三方域名建连 |
+| 避免重定向 | 每次重定向都是一个完整的往返 |
+| 消除请求瀑布 | 互不依赖的请求并行发，数据能在服务端取就在服务端取 |
 
 ```html
-<!-- 马上就会用到的关键第三方域名：提前完成 DNS、TCP、TLS -->
 <link rel="preconnect" href="https://fonts.example.com" crossorigin />
-
-<!-- 可能会用到的域名：只提前做 DNS 解析 -->
-<link rel="dns-prefetch" href="https://analytics.example.com" />
 ```
-
-- `preconnect` 会占用连接，只给最重要的一两个域名使用
-- 加载字体这类需要 CORS 的资源时要写 `crossorigin`，因为带和不带凭证的请求会使用不同的连接
-
-### 避免重定向
-
-每次重定向都多一个往返，如果跳到另一个域名，还要重新握手。
-
-- 链接直接写最终的地址，比如直接写 `https://` 而不是 `http://`
-- 用 HSTS 跳过 HTTP 到 HTTPS 的那一次跳转
-- 注意结尾斜杠的重定向：`/docs` 跳到 `/docs/`
-
-### 消除请求瀑布
-
-```text
-HTML ──→ 发现 CSS ──→ CSS 里引用了字体 ──→ 下载字体
-                                          ↑ 第三个往返才开始下载
-```
-
-- 让关键资源直接出现在 HTML 里，预加载扫描器能尽早发现它们
-- 用 `preload` 告诉浏览器提前下载后面才会发现的资源，比如字体和首屏大图：
-
-```html
-<link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin />
-<link rel="preload" href="/hero.avif" as="image" fetchpriority="high" />
-```
-
-- 服务器还在生成页面时，先返回 103 Early Hints，让浏览器提前开始下载
-- 接口请求也有瀑布：先请求用户信息、再根据用户信息请求列表。能并行的就用 `Promise.all` 并行；在服务端组件里获取数据，可以省掉“下载 JS、执行、再发请求”这几步
 
 ## 减少体积
 
-### 压缩
-
-- 文本资源（HTML、CSS、JS、JSON、SVG）开启 Brotli 或 gzip，体积通常能减少 70% 以上
-- 静态文件在构建时用最高级别预先压缩，动态内容用较低的级别实时压缩
-- 已经压缩过的格式（图片、视频、woff2 字体）不要再压缩
-
-见 [常用的 HTTP 头](/docs/network/http-headers)。
-
-### 代码
-
-- 打包工具的压缩和 Tree Shaking 会删掉没用到的代码，见 [代码是怎么被编译的](/docs/javascript/compilation)
-- 按路由拆分代码，只下载当前页面需要的部分；不是马上需要的组件用动态 `import()` 延迟加载
-- 检查依赖的体积：一个很大的库只用了其中一个函数，换成更小的库或者自己实现
-- 目标浏览器设置得太老，会多出大量语法转换的代码和 polyfill
-
-### 图片
-
-图片通常是页面上最大的资源：
-
-| 做法 | 说明 |
-| --- | --- |
-| 用新格式 | AVIF、WebP 比 JPEG、PNG 小得多，用 `picture` 标签提供多种格式，浏览器选自己支持的 |
-| 按显示尺寸提供 | 用 `srcset` 和 `sizes`，手机上不要下载给大屏幕准备的大图 |
-| 懒加载 | 首屏以外的图片加 `loading="lazy"` |
-| 首屏大图不要懒加载 | 反而要加 `fetchpriority="high"`，它通常就是 LCP 元素 |
-| 写上宽高 | 避免加载后页面跳动 |
-| 图标用 SVG | 小图标用 SVG，或者直接用图标组件 |
-
-Next.js 的 `next/image` 组件会自动处理格式转换、尺寸和懒加载。
-
-### 字体
-
-- 只用 woff2 格式
-- 中文字体非常大，按需要的字符做子集，或者使用系统字体
-- 用 `font-display: swap`，字体还没下载完时先用系统字体显示文字，避免文字长时间不可见
-- Next.js 的 `next/font` 会自动处理托管、预加载和子集
-
-### 请求本身的开销
-
-- Cookie 会随每个同域的请求发送，太大的 Cookie 会让所有请求都变大，见 [Cookie、Session 和 Token](/docs/network/cookie-session-token)
-- 接口只返回页面需要的字段，列表要分页
+- 文本开启 Brotli 或 gzip
+- 代码按路由拆分，首屏只加载需要的
+- 图片用 WebP、AVIF，按显示尺寸提供（`srcset`）
+- 字体只保留用到的字（子集化）
+- Cookie 别太大，每个请求都会带上
 
 ## 利用缓存
 
-- 带哈希的静态资源：`Cache-Control: public, max-age=31536000, immutable`
-- HTML：`no-cache`，保证每次都能拿到最新版本
-- 接口数据：按情况使用短时间缓存加 `stale-while-revalidate`
-
-详见 [HTTP 缓存](/docs/network/http-cache)。
-
-除了 HTTP 缓存：
-
-- **Service Worker**：离线访问、更灵活的缓存策略，见 [Service Worker 和离线缓存](/docs/javascript/service-worker)
-- **前端的数据缓存**：TanStack Query、SWR 这类库会缓存接口数据，切换页面再回来时直接显示，并在后台更新
-- **往返缓存**：不要使用 `unload` 事件，让页面能进入往返缓存，后退时瞬间恢复，见 [BOM](/docs/javascript/bom)
+| 资源 | 策略 |
+| --- | --- |
+| 带哈希的静态资源 | 缓存一年 + `immutable` |
+| HTML | `no-cache`，每次验证 |
+| 数据接口 | `stale-while-revalidate`，先显示旧的再更新 |
 
 ## 调整优先级
 
-浏览器有一套默认的优先级：HTML、CSS、首屏的字体最高，同步脚本较高，图片较低。可以调整它：
-
-| 手段 | 作用 |
-| --- | --- |
-| `fetchpriority="high"` | 提高首屏大图、关键请求的优先级 |
-| `fetchpriority="low"` | 降低轮播图里后面几张、非关键请求的优先级 |
-| `defer`、`async` | 脚本不阻塞 HTML 解析，见 [浏览器渲染原理](/docs/javascript/browser-rendering) |
-| 关键 CSS 内联 | 首屏需要的少量样式直接写在 HTML 里，省掉一个请求 |
-| 延迟第三方脚本 | 统计、客服、广告等脚本在页面加载完、或用户交互后再加载 |
-
-```js
-fetch("/api/recommendations", { priority: "low" }) // 不着急的请求降低优先级
-```
-
-### 首屏控制在 14KB 左右
-
-新连接受 TCP 慢启动的限制，第一个往返只能送达大约 14KB，见 [TCP 的可靠传输和拥塞控制](/docs/network/tcp-reliability)。首屏的 HTML 加关键 CSS 压缩后控制在这个范围内，第一个往返就能开始渲染。
-
-### 预测用户的下一步
-
 ```html
-<!-- 下一个页面很可能会用到的资源，空闲时低优先级下载 -->
-<link rel="prefetch" href="/docs/network/http-cache" />
+<link rel="preload" href="/fonts/main.woff2" as="font" type="font/woff2" crossorigin />
+<img src="hero.webp" fetchpriority="high" />
+<script src="analytics.js" defer></script>
 ```
 
-- Next.js 的 `Link` 组件会在链接进入视口或者鼠标悬停时预取目标页面
-- Speculation Rules 可以让浏览器提前在后台完整地渲染下一个页面，点击后瞬间切换，目前主要是 Chromium 内核的浏览器支持
-- 预取会消耗用户的流量，在省流量模式或慢速网络下要克制
+- 首屏的大图、字体：`preload` 或 `fetchpriority="high"`
+- 统计、客服这类第三方脚本：延迟加载
+- **首屏关键内容控制在约 14KB**，第一个往返就能开始渲染
+- 用户可能点击的下一页：`prefetch`
 
-## 弱网和移动端
+## 弱网
 
-- 移动网络的往返时间长、丢包多，往返次数比带宽更重要
-- 请求要设置超时，失败要能重试（只重试幂等的请求），见 [HTTP 报文、方法和状态码](/docs/network/http-messages)
-- 用 `navigator.connection` 可以粗略判断网络类型（部分浏览器支持），在慢速网络下加载低清晰度的图片
-- 关键的交互不要等网络：先在界面上显示结果（乐观更新），失败了再回滚
+- 请求设超时，幂等请求自动重试
+- 先显示缓存的内容，再更新
+- 操作做乐观更新，不等网络返回
 
-## 一份检查清单
+## 速查
 
-- 静态资源在 CDN 上，开启了 HTTP/2 或 HTTP/3、TLS 1.3
-- 文本资源开启了 Brotli 或 gzip
-- 带哈希的资源长期缓存，HTML 每次验证
-- 第三方关键域名用了 `preconnect`
-- 字体和首屏大图用 `preload`，首屏大图加 `fetchpriority="high"`，不懒加载
-- 图片使用 AVIF 或 WebP，按尺寸提供，非首屏的懒加载，都写了宽高
-- 按路由拆分代码，第三方脚本延迟加载
-- 没有多余的重定向，没有可以并行却在串行的请求
-- Cookie 不大，静态资源不带 Cookie
-
-## 常见问题
-
-### 合并文件还有必要吗
-
-HTTP/2 之后，不再需要把所有东西合成一个大文件，按路由和更新频率适当拆分反而更好：改了一部分代码，其他部分的缓存不受影响。但也不要拆成几百个很小的文件，每个请求仍有开销，小文件的压缩率也更低。
-
-### 内联资源和缓存怎么取舍
-
-内联可以省一个请求，但内联的内容无法单独缓存，每次加载 HTML 都要重新下载。适合内联的是很小的、首屏必需的内容，比如关键 CSS、很小的 SVG。
-
-## 小结
-
-- 减少往返：CDN、HTTP/2 和 HTTP/3、TLS 1.3、`preconnect`、避免重定向、消除请求瀑布
-- 减少体积：压缩、拆分代码、新的图片格式和合适的尺寸、字体子集、控制 Cookie
-- 利用缓存：带哈希的资源长期缓存，HTML 每次验证，数据用 `stale-while-revalidate`
-- 调整优先级：`preload`、`fetchpriority`、`defer`、延迟第三方脚本，首屏控制在约 14KB
-- 先测量再优化，用弱网模拟真实用户的环境
+| 问题 | 做法 |
+| --- | --- |
+| 还要合并文件吗 | HTTP/2 下不必强求，但别拆成几百个 |
+| 内联还是外链 | 很小的关键 CSS 内联，其他外链以便缓存 |
+| 第三方字体慢 | `preconnect` 或自己托管 |
+| 图片慢 | 现代格式 + 合适尺寸 + 懒加载 |

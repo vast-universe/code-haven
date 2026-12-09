@@ -1,18 +1,17 @@
-双指针、滑动窗口、二分、回溯、贪心和动态规划的高频算法题。这类题考的是“看出用哪种思路”，答案里都先说明为什么用这个方法。
+双指针、二分、回溯、贪心、动态规划和分治的高频算法题。这类题考的是“看出用哪种思路”。
 
 ## 双指针和滑动窗口
 
 <Question title="无重复字符的最长子串" hot>
 
-滑动窗口：右指针不断扩大窗口，遇到窗口里已有的字符，左指针跳到它上一次出现的位置之后：
+**滑动窗口：遇到窗口里已有的字符，左边界跳到它上次出现的位置之后。**O(n)。
 
 ```js
 function lengthOfLongestSubstring(s) {
   const last = new Map()
-  let left = 0
-  let best = 0
+  let left = 0, best = 0
   for (let right = 0; right < s.length; right++) {
-    if (last.has(s[right]) && last.get(s[right]) >= left) left = last.get(s[right]) + 1
+    if (last.get(s[right]) >= left) left = last.get(s[right]) + 1
     last.set(s[right], right)
     best = Math.max(best, right - left + 1)
   }
@@ -20,74 +19,45 @@ function lengthOfLongestSubstring(s) {
 }
 ```
 
-O(n)。注意判断 `last.get(...) >= left`：上一次出现的位置在窗口外面时，不能把左指针往回移。详见 [双指针和滑动窗口](/docs/algorithms/two-pointers-and-sliding-window)。
-
 </Question>
 
 <Question title="三数之和" hot>
 
-排序后固定第一个数，剩下两个用相向双指针找。排序后相同的数挨在一起，遇到和上一个相同的就跳过，用来去重：
+**排序，固定一个数，剩下的用相向双指针；跳过相同的数去重。**O(n²)。
 
 ```js
 function threeSum(nums) {
-  const a = [...nums].sort((x, y) => x - y)
+  nums.sort((a, b) => a - b)
   const result = []
-  for (let i = 0; i < a.length - 2; i++) {
-    if (i > 0 && a[i] === a[i - 1]) continue
-    let l = i + 1
-    let r = a.length - 1
+  for (let i = 0; i < nums.length - 2; i++) {
+    if (i > 0 && nums[i] === nums[i - 1]) continue
+    let l = i + 1, r = nums.length - 1
     while (l < r) {
-      const sum = a[i] + a[l] + a[r]
-      if (sum < 0) l++
-      else if (sum > 0) r--
-      else {
-        result.push([a[i], a[l], a[r]])
-        while (l < r && a[l] === a[l + 1]) l++
-        while (l < r && a[r] === a[r - 1]) r--
+      const sum = nums[i] + nums[l] + nums[r]
+      if (sum === 0) {
+        result.push([nums[i], nums[l], nums[r]])
+        while (nums[l] === nums[l + 1]) l++
         l++
         r--
-      }
+      } else if (sum < 0) l++
+      else r--
     }
   }
   return result
 }
 ```
 
-O(n²)。
-
 </Question>
 
 <Question title="盛最多水的容器">
 
-两个指针从两头往中间走，每次移动较矮的那一边：面积由较矮的一边决定，移动较高的一边只会让宽度变小、高度不会变大。O(n)，代码见 [双指针和滑动窗口](/docs/algorithms/two-pointers-and-sliding-window)。
+**两头往中间走，每次移动较矮的那一边**（移动高的那边面积不可能变大）。O(n)。
 
 </Question>
 
 <Question title="接雨水">
 
-每个位置能接的水 = 左右两边最高柱子中较矮的那个减去自己的高度。双指针从两边往中间走，较矮的一边可以直接确定答案：
-
-```js
-function trap(h) {
-  let l = 0
-  let r = h.length - 1
-  let leftMax = 0
-  let rightMax = 0
-  let water = 0
-  while (l < r) {
-    if (h[l] < h[r]) {
-      leftMax = Math.max(leftMax, h[l])
-      water += leftMax - h[l++]
-    } else {
-      rightMax = Math.max(rightMax, h[r])
-      water += rightMax - h[r--]
-    }
-  }
-  return water
-}
-```
-
-时间 O(n)，空间 O(1)。也可以用单调栈，见 [单调栈和单调队列](/docs/algorithms/monotonic-stack-queue)。
+**每个位置的水 = min(左边最高, 右边最高) − 自己。**双指针从两头走，哪边低就先算哪边，O(n)、O(1) 空间。
 
 </Question>
 
@@ -95,54 +65,13 @@ function trap(h) {
 
 <Question title="搜索旋转排序数组" hot>
 
-从中间分开，至少有一半是有序的。判断目标在不在有序的那一半里，在就去那一半找，否则去另一半：
-
-```js
-function search(nums, target) {
-  let left = 0
-  let right = nums.length - 1
-  while (left <= right) {
-    const mid = (left + right) >> 1
-    if (nums[mid] === target) return mid
-    if (nums[left] <= nums[mid]) {
-      if (nums[left] <= target && target < nums[mid]) right = mid - 1
-      else left = mid + 1
-    } else {
-      if (nums[mid] < target && target <= nums[right]) left = mid + 1
-      else right = mid - 1
-    }
-  }
-  return -1
-}
-```
-
-O(log n)。详见 [二分查找](/docs/algorithms/binary-search)。
+**每次至少有一半是有序的，判断目标在不在有序的那一半里。**O(log n)。
 
 </Question>
 
 <Question title="在排序数组中查找元素的第一个和最后一个位置">
 
-用两次二分：第一个大于等于目标的位置，和第一个大于目标的位置减一：
-
-```js
-function searchRange(nums, target) {
-  const bound = (strict) => {
-    let left = 0
-    let right = nums.length
-    while (left < right) {
-      const mid = (left + right) >> 1
-      if (nums[mid] < target || (strict && nums[mid] === target)) left = mid + 1
-      else right = mid
-    }
-    return left
-  }
-  const first = bound(false)
-  if (nums[first] !== target) return [-1, -1]
-  return [first, bound(true) - 1]
-}
-```
-
-O(log n)。找到目标后再向两边扫描，最坏会退化成 O(n)。
+**用两次 lowerBound：第一个 ≥ target 的位置，和第一个 > target 的位置减 1。**
 
 </Question>
 
@@ -150,66 +79,29 @@ O(log n)。找到目标后再向两边扫描，最坏会退化成 O(n)。
 
 <Question title="全排列和子集" hot>
 
-排列和顺序有关，每层从头选，用 `used` 记录用过的；子集和组合与顺序无关，用 `start` 只往后选：
+**排列用 `used` 数组，子集用 `start` 只往后选；存答案时要复制路径。**
 
 ```js
-function permute(nums) {
-  const result = []
-  const path = []
-  const used = new Array(nums.length).fill(false)
-  const backtrack = () => {
-    if (path.length === nums.length) return result.push([...path])
-    for (let i = 0; i < nums.length; i++) {
-      if (used[i]) continue
-      used[i] = true
-      path.push(nums[i])
-      backtrack()
-      path.pop()
-      used[i] = false
-    }
-  }
-  backtrack()
-  return result
-}
-
 function subsets(nums) {
   const result = []
-  const path = []
-  const backtrack = (start) => {
+  const dfs = (start, path) => {
     result.push([...path])
     for (let i = start; i < nums.length; i++) {
       path.push(nums[i])
-      backtrack(i + 1)
+      dfs(i + 1, path)
       path.pop()
     }
   }
-  backtrack(0)
+  dfs(0, [])
   return result
 }
 ```
-
-全排列 O(n × n!)，子集 O(n × 2ⁿ)。有重复元素时先排序，在同一层跳过相同的值。详见 [回溯](/docs/algorithms/backtracking)。
 
 </Question>
 
 <Question title="括号生成">
 
-左括号的数量不超过 n 时可以放左括号；右括号的数量少于左括号时可以放右括号：
-
-```js
-function generateParenthesis(n) {
-  const result = []
-  const build = (path, open, close) => {
-    if (path.length === 2 * n) return result.push(path)
-    if (open < n) build(path + "(", open + 1, close)
-    if (close < open) build(path + ")", open, close + 1)
-  }
-  build("", 0, 0)
-  return result
-}
-```
-
-两个条件本身就是剪枝，不会生成不合法的组合。
+**回溯：左括号还有就能放；右括号比左括号少才能放。**
 
 </Question>
 
@@ -217,40 +109,24 @@ function generateParenthesis(n) {
 
 <Question title="跳跃游戏：能不能到达最后一个位置">
 
-维护能到达的最远位置，遍历到一个超过这个范围的位置，就说明到不了：
-
-```js
-function canJump(nums) {
-  let farthest = 0
-  for (let i = 0; i < nums.length; i++) {
-    if (i > farthest) return false
-    farthest = Math.max(farthest, i + nums[i])
-  }
-  return true
-}
-```
-
-O(n)。求最少跳几次，相当于按“每一跳能覆盖的范围”分层，见 [贪心](/docs/algorithms/greedy)。
+**维护能到达的最远位置，走到一个到不了的位置就失败。**O(n)。
 
 </Question>
 
 <Question title="买卖股票的最佳时机：只能买卖一次" hot>
 
-遍历时记录到目前为止的最低价，用今天的价格减去最低价，更新最大利润：
+**遍历时记录到目前为止的最低价，用今天的价格减去它。**O(n)。
 
 ```js
 function maxProfit(prices) {
-  let minPrice = Infinity
-  let best = 0
-  for (const price of prices) {
-    minPrice = Math.min(minPrice, price)
-    best = Math.max(best, price - minPrice)
+  let min = Infinity, best = 0
+  for (const p of prices) {
+    min = Math.min(min, p)
+    best = Math.max(best, p - min)
   }
   return best
 }
 ```
-
-O(n)。可以多次交易时，把每一段上涨都加起来；限制次数、有冷冻期或手续费时，用动态规划，按“今天结束时手里有没有股票”定义两种状态。
 
 </Question>
 
@@ -258,179 +134,114 @@ O(n)。可以多次交易时，把每一段上涨都加起来；限制次数、�
 
 <Question title="爬楼梯" hot>
 
-到第 i 级的方法数 = 到第 i-1 级的方法数 + 到第 i-2 级的方法数，只需要保留前两个值：
+**到第 i 级 = 到第 i−1 级 + 到第 i−2 级，只保留两个变量。**O(n)。
 
 ```js
 function climbStairs(n) {
-  let prev = 1
-  let current = 1
-  for (let i = 2; i <= n; i++) [prev, current] = [current, prev + current]
-  return current
+  let [a, b] = [1, 1]
+  for (let i = 2; i <= n; i++) [a, b] = [b, a + b]
+  return b
 }
 ```
-
-时间 O(n)，空间 O(1)。不加缓存的递归是 O(2ⁿ)。
 
 </Question>
 
 <Question title="最大子数组和" hot>
 
-以每个位置结尾的最大和：要么接在前面的后面，要么从自己重新开始：
+**以每个位置结尾的最大和：要么接上前面的，要么从自己重新开始。**O(n)。
 
 ```js
 function maxSubArray(nums) {
-  let current = nums[0]
-  let best = nums[0]
+  let cur = nums[0], best = nums[0]
   for (let i = 1; i < nums.length; i++) {
-    current = Math.max(current + nums[i], nums[i])
-    best = Math.max(best, current)
+    cur = Math.max(cur + nums[i], nums[i])
+    best = Math.max(best, cur)
   }
   return best
 }
 ```
 
-O(n)，这叫 Kadane 算法。“以 i 结尾”是连续子数组类问题最常用的状态定义。
-
 </Question>
 
 <Question title="打家劫舍">
 
-第 i 家要么不偷，结果是前 i-1 家的最优；要么偷，结果是前 i-2 家的最优加上这一家：
-
-```js
-function rob(nums) {
-  let prev = 0
-  let current = 0
-  for (const money of nums) [prev, current] = [current, Math.max(current, prev + money)]
-  return current
-}
-```
-
-O(n)。房子围成一圈时，分成“不偷第一家”和“不偷最后一家”两种情况，各算一次取最大。
+**第 i 家：不偷就是前 i−1 家的最优，偷就是前 i−2 家的最优加这一家。**围成一圈时，分“不偷第一家”和“不偷最后一家”各算一次。
 
 </Question>
 
 <Question title="零钱兑换：最少需要几枚硬币" hot>
 
-`dp[a]` 是凑出金额 a 最少要几枚，枚举最后一枚硬币是哪个面额：
-
-```js
-function coinChange(coins, amount) {
-  const dp = new Array(amount + 1).fill(Infinity)
-  dp[0] = 0
-  for (let a = 1; a <= amount; a++) {
-    for (const coin of coins) {
-      if (coin <= a) dp[a] = Math.min(dp[a], dp[a - coin] + 1)
-    }
-  }
-  return dp[amount] === Infinity ? -1 : dp[amount]
-}
-```
-
-O(金额 × 面额数)。贪心（每次拿最大的）在面额是 1、3、4，凑 6 时会出错。详见 [动态规划](/docs/algorithms/dynamic-programming)。
+**`dp[a]` 是凑出 a 的最少枚数，枚举最后一枚是哪个面额。**贪心会错（面额 1、3、4 凑 6）。O(金额 × 面额数)。
 
 </Question>
 
 <Question title="最长递增子序列" hot>
 
-O(n²) 的做法：`dp[i]` 是以第 i 个元素结尾的最长长度，从前面比它小的元素里取最大值加一。
-
-O(n log n) 的做法：维护数组 `tails`，`tails[k]` 是长度为 k+1 的递增子序列的最小结尾，每个新数用二分找到位置替换或追加：
+**O(n²)：`dp[i]` 是以 i 结尾的最长长度。O(n log n)：维护每种长度的最小结尾，新数二分找位置替换。**
 
 ```js
 function lengthOfLIS(nums) {
   const tails = []
   for (const n of nums) {
-    let left = 0
-    let right = tails.length
-    while (left < right) {
-      const mid = (left + right) >> 1
-      if (tails[mid] < n) left = mid + 1
-      else right = mid
+    let l = 0, r = tails.length
+    while (l < r) {
+      const m = (l + r) >> 1
+      if (tails[m] < n) l = m + 1
+      else r = m
     }
-    tails[left] = n
+    tails[l] = n
   }
   return tails.length
 }
 ```
 
-注意 `tails` 本身不一定是一个真实的子序列，它的长度才是答案。Vue 3 的 diff 就用到了它，见 [前端里的算法](/docs/algorithms/frontend-algorithms)。
+Vue 3 的 diff 用到了它。
 
 </Question>
 
 <Question title="最长公共子序列和编辑距离">
 
-都是两个字符串的二维 DP，`dp[i][j]` 表示 a 的前 i 个字符和 b 的前 j 个字符：
+**都是 `dp[i][j]`：a 的前 i 个和 b 的前 j 个。**
 
-- 最长公共子序列：最后一个字符相同就是 `dp[i-1][j-1] + 1`，否则取 `dp[i-1][j]` 和 `dp[i][j-1]` 的较大值
-- 编辑距离：最后一个字符相同就是 `dp[i-1][j-1]`，否则是删除、插入、替换三种操作的最小值加一
-
-都是 O(m × n)，代码见 [动态规划](/docs/algorithms/dynamic-programming)。文本对比、拼写纠错的基础就是它们。
+- 最长公共子序列：末尾相同 `dp[i-1][j-1] + 1`，否则取上、左的较大值
+- 编辑距离：末尾相同 `dp[i-1][j-1]`，否则删、插、换三者最小值加一
 
 </Question>
 
 <Question title="0/1 背包和完全背包的区别是什么？">
 
-- **0/1 背包**：每件物品最多选一次。压缩成一维数组时，容量要**从大到小**遍历，保证用到的是上一件物品时的旧值
-- **完全背包**：每件物品可以选无限次。容量**从小到大**遍历，用到的值可能已经选过这件物品
-
-计数类的完全背包里，外层遍历物品得到组合数，外层遍历容量得到排列数。
+**0/1 背包每件只能选一次，一维时容量从大到小遍历；完全背包能选无限次，容量从小到大。**
 
 </Question>
 
 <Question title="买卖股票：可以交易多次、有冷冻期、最多交易 k 次" hot>
 
-用状态机 DP：每天结束时的处境分成几种状态，每种状态记一个最大收益。
+**状态机：每天结束时“持有”和“空仓”两种状态。**
 
 ```js
-// 可以交易多次：持有、空仓两种状态
-function maxProfit(prices) {
-  let hold = -Infinity
-  let free = 0
-  for (const p of prices) [hold, free] = [Math.max(hold, free - p), Math.max(free, hold + p)]
-  return free
-}
+let hold = -Infinity, free = 0
+for (const p of prices) [hold, free] = [Math.max(hold, free - p), Math.max(free, hold + p)]
 ```
 
-- 有冷冻期：空仓再拆成“今天刚卖出”和“不在冷冻期”，只能从后者买入
-- 有手续费：卖出时减去手续费
-- 最多 k 次：`buy[j]`、`sell[j]` 表示第 j 次交易的持有和空仓状态，`buy[j]` 从 `sell[j - 1]` 转移过来
-
-完整代码见 [动态规划进阶](/docs/algorithms/dynamic-programming-advanced)。
+冷冻期：空仓再拆成“刚卖出”和“能买”；最多 k 次：每个次数各有一组状态。
 
 </Question>
 
 <Question title="最长回文子序列">
 
-区间 DP，`dp[i][j]` 是 `s[i..j]` 里最长回文子序列的长度：两头相同就是 `dp[i + 1][j - 1] + 2`，不同就是 `max(dp[i + 1][j], dp[i][j - 1])`。因为要用到 `dp[i + 1]`，i 要从后往前遍历。O(n²)。
-
-和最长回文**子串**区分：子串必须连续，用中心扩展更简单。区间 DP 的另一道经典题是戳气球，关键是枚举区间里**最后一个**被戳的气球，见 [动态规划进阶](/docs/algorithms/dynamic-programming-advanced)。
+**区间 DP：两头相同 `dp[i+1][j-1] + 2`，否则 `max(dp[i+1][j], dp[i][j-1])`。i 从后往前遍历。**
 
 </Question>
 
 <Question title="打家劫舍 III：房子连成一棵二叉树">
 
-树形 DP：每个节点返回两个值，偷它和不偷它时子树里的最大收益，后序遍历：
-
-```js
-function rob(root) {
-  const dfs = (node) => {
-    if (!node) return [0, 0] // [不偷, 偷]
-    const [ls, lt] = dfs(node.left)
-    const [rs, rt] = dfs(node.right)
-    return [Math.max(ls, lt) + Math.max(rs, rt), node.val + ls + rs]
-  }
-  return Math.max(...dfs(root))
-}
-```
-
-O(n)。同类的题还有二叉树中的最大路径和：返回给父节点的是“一条往下的链”，更新答案用的是“左链 + 自己 + 右链”。
+**树形 DP：每个节点返回 [不偷自己, 偷自己] 两个值。**偷自己时孩子都不能偷；不偷自己时孩子随意。
 
 </Question>
 
 <Question title="什么时候用状态压缩 DP？">
 
-状态需要记录“哪些元素已经用过了”，并且元素不超过 20 个左右时：用一个整数的二进制位表示这个集合，作为 DP 的一维。比如旅行商问题，`dp[mask][i]` 是去过的城市集合为 mask、停在 i 时的最短距离，O(2ⁿ × n²)，比枚举所有顺序的 O(n!) 快得多。
+**要记录“哪些元素用过了”，并且元素不超过 20 个时，用二进制位表示集合作为状态。**
 
 </Question>
 
@@ -438,59 +249,19 @@ O(n)。同类的题还有二叉树中的最大路径和：返回给父节点的�
 
 <Question title="数组中的逆序对" hot>
 
-在归并排序的合并过程中计数：右边的 `arr[j]` 比左边的 `arr[i]` 小时，左边从 i 到 mid 的数都比它大，一次加上 `mid - i + 1`：
-
-```js
-function reversePairs(nums) {
-  const arr = [...nums]
-  const temp = new Array(arr.length)
-  const sort = (l, r) => {
-    if (l >= r) return 0
-    const mid = (l + r) >> 1
-    let count = sort(l, mid) + sort(mid + 1, r)
-    let i = l
-    let j = mid + 1
-    let k = l
-    while (i <= mid && j <= r) {
-      if (arr[i] <= arr[j]) temp[k++] = arr[i++]
-      else {
-        count += mid - i + 1
-        temp[k++] = arr[j++]
-      }
-    }
-    while (i <= mid) temp[k++] = arr[i++]
-    while (j <= r) temp[k++] = arr[j++]
-    for (let p = l; p <= r; p++) arr[p] = temp[p]
-    return count
-  }
-  return sort(0, arr.length - 1)
-}
-```
-
-O(n log n)。详见 [分治](/docs/algorithms/divide-and-conquer)。
+**在归并排序合并时计数：右边的数先放进去时，左边剩下的都比它大。**O(n log n)。
 
 </Question>
 
 <Question title="合并 K 个有序链表" hot>
 
-两种 O(N log k) 的做法（N 是节点总数）：
-
-- **分治**：把 k 个链表分成两半，分别合并好，再合并这两个。递归树有 log k 层，每层一共处理 N 个节点
-- **最小堆**：把每个链表的头节点放进堆，每次取出最小的，再把它的下一个节点放进去
-
-一个个按顺序合并是 O(N × k)，因为前面的节点会被反复处理。见 [分治](/docs/algorithms/divide-and-conquer) 和 [堆和优先队列](/docs/algorithms/heap)。
+**两两分治合并，或者用小顶堆每次取最小，都是 O(N log k)。**一个个按顺序合并是 O(N × k)。
 
 </Question>
 
 <Question title="分治的复杂度怎么算？">
 
-写成递推式 T(n) = aT(n/b) + f(n)：拆成 a 个规模为 n/b 的子问题，自己做 f(n) 的工作。常见的几种：
-
-- T(n) = T(n/2) + O(1)：二分查找，O(log n)
-- T(n) = 2T(n/2) + O(1)：遍历二叉树，O(n)
-- T(n) = 2T(n/2) + O(n)：归并排序，O(n log n)
-
-画出递归树，比较叶子的数量和每一层合并的工作量，就是主定理的思路。
+**写成 T(n) = a·T(n/b) + 合并的工作量。**二分 O(log n)，遍历树 O(n)，归并 O(n log n)。
 
 </Question>
 
@@ -498,42 +269,40 @@ O(n log n)。详见 [分治](/docs/algorithms/divide-and-conquer)。
 
 <Question title="怎么判断一道题该用回溯、贪心还是动态规划？" hot>
 
-- 要列出**所有具体的方案**：回溯
-- 求**最优值或方案数**，而且子问题有重叠：动态规划
-- 每一步选当前最好的就能得到全局最优，并且能证明或者找不到反例：贪心
-- 先想贪心，能找到反例就换成动态规划；动态规划可以先写暴力递归，再加缓存
+- 要**列出所有方案**：回溯
+- 求**最值或方案数**，子问题重复：动态规划
+- 每步选当前最好就行，且找不到反例：贪心
+
+先想贪心，有反例就改动态规划。
 
 </Question>
 
 <Question title="看到数据范围，怎么估计需要的复杂度？">
 
-- n 在 20 以内：O(2ⁿ) 或 O(n!)，回溯、状态压缩
-- n 在几百：O(n³)
-- n 在几千：O(n²)
-- n 在十万到百万：O(n log n) 或 O(n)，排序、二分、哈希、双指针
-- 更大：O(log n) 或 O(1)
-
-见 [复杂度分析](/docs/algorithms/complexity)。
+| n | 复杂度 |
+| --- | --- |
+| ≤ 20 | O(2ⁿ) |
+| ≤ 几百 | O(n³) |
+| ≤ 几千 | O(n²) |
+| ≤ 百万 | O(n log n)、O(n) |
 
 </Question>
 
 <Question title="手写快速排序和归并排序" hot>
 
-快速排序：随机选基准、原地分区、递归两边，平均 O(n log n)，最坏 O(n²)，不稳定。归并排序：分成两半排好再合并，总是 O(n log n)，稳定，需要 O(n) 的额外空间。
+- **快排**：随机选基准、分区、递归；平均 O(n log n)，最坏 O(n²)，不稳定
+- **归并**：分两半排好再合并；总是 O(n log n)，稳定，要 O(n) 空间
 
-两者的完整代码、为什么要随机选基准、为什么快速排序实际更快，见 [排序算法](/docs/algorithms/sorting)。
+代码见 [排序算法](/docs/algorithms/sorting)。
 
 </Question>
 
 <Question title="计数排序、桶排序、基数排序有什么区别？">
 
-三者都不靠比较，所以能突破 O(n log n) 的下限，但都对数据有要求：
+**都不靠比较，能突破 O(n log n)，但对数据有要求。**
 
-- **计数排序**：给每个可能的值一个格子，数出现次数。适合范围小的整数，O(n + k)
-- **桶排序**：把范围分成 k 段，每个元素放进对应的桶，桶内再排序。适合分布均匀的数据，最坏会退化
-- **基数排序**：从低位到高位，每一位做一次稳定的排序。适合位数不多的整数和等长的字符串，O(d × (n + r))
-
-希尔排序则是比较排序：分组做插入排序，间隔逐渐缩小到 1。代码见 [排序算法](/docs/algorithms/sorting)。
+- 计数：取值范围小的整数
+- 桶：分布均匀的数
+- 基数：位数不多的整数，逐位稳定排序
 
 </Question>
-

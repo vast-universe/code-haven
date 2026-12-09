@@ -1,76 +1,68 @@
-数组、字符串、链表、栈、队列和哈希表的高频算法题。每道题先想思路和复杂度，再点开看答案。答案里的链表节点沿用 [链表](/docs/algorithms/linked-list) 里的 `ListNode`。
+数组、链表、栈、哈希、位运算、字符串和设计类的高频算法题。每题先给思路和复杂度，再给代码。链表节点是 `{ val, next }`。
 
 ## 数组和哈希表
 
 <Question title="两数之和：找出和为目标值的两个数的下标" hot>
 
-边遍历边用 `Map` 记录“值到下标”，对每个数查一下需要的另一半有没有出现过：
+**边遍历边用 Map 记“值 → 下标”，查需要的另一半有没有出现过。**O(n)。
 
 ```js
 function twoSum(nums, target) {
   const seen = new Map()
   for (let i = 0; i < nums.length; i++) {
-    const need = target - nums[i]
-    if (seen.has(need)) return [seen.get(need), i]
+    if (seen.has(target - nums[i])) return [seen.get(target - nums[i]), i]
     seen.set(nums[i], i)
   }
-  return null
 }
 ```
-
-时间 O(n)，空间 O(n)。暴力的双重循环是 O(n²)。如果数组已经排好序，可以用相向双指针做到空间 O(1)，见 [双指针和滑动窗口](/docs/algorithms/two-pointers-and-sliding-window)。
 
 </Question>
 
 <Question title="字母异位词分组" hot>
 
-把每个单词排序后的结果作为键，键相同的放进同一组：
+**排序后的字符串作为键分组。**O(n·k log k)。
 
 ```js
 function groupAnagrams(words) {
-  const groups = new Map()
-  for (const word of words) {
-    const key = [...word].sort().join("")
-    if (!groups.has(key)) groups.set(key, [])
-    groups.get(key).push(word)
+  const map = new Map()
+  for (const w of words) {
+    const key = [...w].sort().join("")
+    map.set(key, [...(map.get(key) ?? []), w])
   }
-  return [...groups.values()]
+  return [...map.values()]
 }
 ```
-
-时间 O(n × k log k)，k 是单词长度。只有小写字母时，可以用“26 个字母各出现几次”拼成的字符串做键，做到 O(n × k)。
 
 </Question>
 
 <Question title="最长连续序列：要求 O(n)">
+
+**放进 Set，只从“前一个数不存在”的地方开始往后数。**每个数最多被数一次，O(n)。
 
 ```js
 function longestConsecutive(nums) {
   const set = new Set(nums)
   let best = 0
   for (const n of set) {
-    if (set.has(n - 1)) continue // 只从序列的起点开始数
-    let length = 1
-    while (set.has(n + length)) length++
-    best = Math.max(best, length)
+    if (set.has(n - 1)) continue
+    let len = 1
+    while (set.has(n + len)) len++
+    best = Math.max(best, len)
   }
   return best
 }
 ```
 
-关键是只从起点开始数，每个数最多被访问两次，所以是 O(n)。排序的做法是 O(n log n)，不满足要求。详见 [哈希表](/docs/algorithms/hash-table)。
-
 </Question>
 
 <Question title="和为 K 的子数组有几个">
 
-前缀和加哈希表：子数组的和等于 k，相当于找“前面有几个前缀和等于当前前缀和减 k”：
+**前缀和 + 哈希表：看“当前前缀和 − k”出现过几次。**有负数时不能用滑动窗口。O(n)。
 
 ```js
 function subarraySum(nums, k) {
   const count = new Map([[0, 1]])
-  let sum = 0
-  let result = 0
+  let sum = 0, result = 0
   for (const n of nums) {
     sum += n
     result += count.get(sum - k) ?? 0
@@ -80,22 +72,16 @@ function subarraySum(nums, k) {
 }
 ```
 
-O(n)。数组有负数，不能用滑动窗口。详见 [数组和字符串](/docs/algorithms/arrays-and-strings)。
-
 </Question>
 
 <Question title="除自身以外数组的乘积：不能用除法">
 
-每个位置的答案 = 左边所有数的乘积 × 右边所有数的乘积。先从左往右算一遍，再从右往左乘上去：
+**每个位置 = 左边所有数的乘积 × 右边所有数的乘积，两遍扫描。**O(n)。
 
 ```js
 function productExceptSelf(nums) {
   const result = new Array(nums.length).fill(1)
-  let left = 1
-  for (let i = 0; i < nums.length; i++) {
-    result[i] = left
-    left *= nums[i]
-  }
+  for (let i = 1; i < nums.length; i++) result[i] = result[i - 1] * nums[i - 1]
   let right = 1
   for (let i = nums.length - 1; i >= 0; i--) {
     result[i] *= right
@@ -103,53 +89,41 @@ function productExceptSelf(nums) {
   }
   return result
 }
-
-productExceptSelf([1, 2, 3, 4]) // [24, 12, 8, 6]
 ```
-
-时间 O(n)，除了结果数组外空间 O(1)。
 
 </Question>
 
 <Question title="移动零：把 0 移到末尾，保持其他元素的顺序">
 
-快慢指针，慢指针左边都是非零的数：
+**快慢指针：快指针遇到非零就和慢指针交换。**O(n)，原地。
 
 ```js
 function moveZeroes(nums) {
   let slow = 0
   for (let fast = 0; fast < nums.length; fast++) {
-    if (nums[fast] !== 0) {
-      ;[nums[slow], nums[fast]] = [nums[fast], nums[slow]]
-      slow++
-    }
+    if (nums[fast] !== 0) [nums[slow++], nums[fast]] = [nums[fast], nums[slow]]
   }
-  return nums
 }
 ```
-
-O(n)，原地修改。
 
 </Question>
 
 <Question title="合并区间" hot>
 
-按开始时间排序，依次判断当前区间和结果里最后一个区间是否重叠：
+**按开始时间排序，和上一个重叠就合并。**O(n log n)。
 
 ```js
 function merge(intervals) {
-  const sorted = [...intervals].sort((a, b) => a[0] - b[0])
+  intervals.sort((a, b) => a[0] - b[0])
   const result = []
-  for (const [start, end] of sorted) {
+  for (const [s, e] of intervals) {
     const last = result.at(-1)
-    if (last && start <= last[1]) last[1] = Math.max(last[1], end)
-    else result.push([start, end])
+    if (last && s <= last[1]) last[1] = Math.max(last[1], e)
+    else result.push([s, e])
   }
   return result
 }
 ```
-
-O(n log n)，主要是排序。详见 [贪心](/docs/algorithms/greedy)。
 
 </Question>
 
@@ -157,82 +131,57 @@ O(n log n)，主要是排序。详见 [贪心](/docs/algorithms/greedy)。
 
 <Question title="反转链表" hot>
 
-迭代：三个指针，修改 `next` 之前先保存下一个节点：
+**三个指针，逐个把 next 指向前一个。**O(n)。
 
 ```js
-function reverseList(head) {
+function reverse(head) {
   let prev = null
-  let current = head
-  while (current) {
-    const next = current.next
-    current.next = prev
-    prev = current
-    current = next
+  let cur = head
+  while (cur) {
+    const next = cur.next
+    cur.next = prev
+    prev = cur
+    cur = next
   }
   return prev
 }
 ```
 
-递归：
-
-```js
-function reverseRecursive(head) {
-  if (!head || !head.next) return head
-  const newHead = reverseRecursive(head.next)
-  head.next.next = head
-  head.next = null
-  return newHead
-}
-```
-
-都是 O(n)。迭代的空间是 O(1)，递归要 O(n) 的调用栈。详见 [链表](/docs/algorithms/linked-list)。
-
 </Question>
 
 <Question title="判断链表有没有环，并找到环的入口" hot>
 
-快慢指针：快的每次走两步，慢的走一步，有环就一定会相遇。相遇后让一个指针回到头部，两个指针都每次走一步，再次相遇的地方就是环的入口：
+**快慢指针相遇说明有环；相遇后一个回到头，两个都一次一步，再次相遇就是入口。**O(n)，O(1) 空间。
 
 ```js
 function detectCycle(head) {
-  let slow = head
-  let fast = head
-  while (fast && fast.next) {
+  let slow = head, fast = head
+  while (fast?.next) {
     slow = slow.next
     fast = fast.next.next
     if (slow === fast) {
-      let p = head
-      while (p !== slow) {
-        p = p.next
-        slow = slow.next
-      }
-      return p
+      slow = head
+      while (slow !== fast) [slow, fast] = [slow.next, fast.next]
+      return slow
     }
   }
   return null
 }
 ```
 
-时间 O(n)，空间 O(1)。用 `Set` 记录访问过的节点也可以，但空间是 O(n)。为什么第二次相遇的地方是入口，推导见 [链表](/docs/algorithms/linked-list)。
-
 </Question>
 
 <Question title="合并两个有序链表">
 
-用一个虚拟头节点，每次接上两个链表里较小的那个：
+**虚拟头节点 + 双指针，每次接上较小的。**O(m + n)。
 
 ```js
-function mergeTwoLists(a, b) {
-  const dummy = new ListNode(null)
+function mergeTwo(a, b) {
+  const dummy = { next: null }
   let tail = dummy
   while (a && b) {
-    if (a.value <= b.value) {
-      tail.next = a
-      a = a.next
-    } else {
-      tail.next = b
-      b = b.next
-    }
+    if (a.val <= b.val) [tail.next, a] = [a, a.next]
+    else [tail.next, b] = [b, b.next]
     tail = tail.next
   }
   tail.next = a ?? b
@@ -240,77 +189,42 @@ function mergeTwoLists(a, b) {
 }
 ```
 
-O(m + n)。合并 k 个有序链表用小顶堆，O(n log k)，见 [堆和优先队列](/docs/algorithms/heap)。
-
 </Question>
 
 <Question title="删除链表的倒数第 N 个节点">
 
-快指针先走 n + 1 步，然后快慢指针一起走，快指针到末尾时，慢指针正好在要删除的节点前面：
+**快指针先走 n 步，再一起走，快指针到头时慢指针就在要删的前一个。**用虚拟头处理删头节点的情况。
 
 ```js
 function removeNthFromEnd(head, n) {
-  const dummy = new ListNode(null, head)
-  let fast = dummy
-  let slow = dummy
-  for (let i = 0; i <= n; i++) fast = fast.next
-  while (fast) {
-    fast = fast.next
-    slow = slow.next
-  }
+  const dummy = { next: head }
+  let fast = dummy, slow = dummy
+  for (let i = 0; i < n; i++) fast = fast.next
+  while (fast.next) [fast, slow] = [fast.next, slow.next]
   slow.next = slow.next.next
   return dummy.next
 }
 ```
 
-只遍历一次。用虚拟头节点处理删除的正好是头节点的情况。
-
 </Question>
 
 <Question title="两个链表的相交节点">
 
-两个指针分别从两个链表的头出发，走到末尾后，跳到**另一个**链表的头继续走。两个指针走过的总长度相同，所以一定会在相交的节点相遇；不相交时，会同时走到 `null`：
+**两个指针各走一遍自己的再走对方的，走过的总长度相同，会在交点相遇。**
 
 ```js
-function getIntersectionNode(headA, headB) {
-  let a = headA
-  let b = headB
-  while (a !== b) {
-    a = a ? a.next : headB
-    b = b ? b.next : headA
-  }
-  return a
+function getIntersection(a, b) {
+  let p = a, q = b
+  while (p !== q) [p, q] = [p ? p.next : b, q ? q.next : a]
+  return p
 }
 ```
-
-时间 O(m + n)，空间 O(1)。
 
 </Question>
 
 <Question title="判断回文链表">
 
-用快慢指针找到中点，反转后半部分，再和前半部分逐个比较：
-
-```js
-function isPalindromeList(head) {
-  let slow = head
-  let fast = head
-  while (fast && fast.next) {
-    slow = slow.next
-    fast = fast.next.next
-  }
-  let second = reverseList(slow) // 上面的 reverseList
-  let first = head
-  while (second) {
-    if (first.value !== second.value) return false
-    first = first.next
-    second = second.next
-  }
-  return true
-}
-```
-
-时间 O(n)，空间 O(1)。面试时可以提一句：比较完最好把后半部分再反转回来，不改变输入。
+**快慢指针找中点，反转后半段，再和前半段逐个比较。**O(n)，O(1) 空间。最简单的写法是先转成数组再用双指针。
 
 </Question>
 
@@ -318,7 +232,7 @@ function isPalindromeList(head) {
 
 <Question title="有效的括号" hot>
 
-遇到左括号入栈，遇到右括号就和栈顶比较：
+**遇到左括号入栈，遇到右括号就弹出看是否配对，最后栈要为空。**O(n)。
 
 ```js
 function isValid(s) {
@@ -327,69 +241,29 @@ function isValid(s) {
   for (const ch of s) {
     if (ch in pairs) {
       if (stack.pop() !== pairs[ch]) return false
-    } else {
-      stack.push(ch)
-    }
+    } else stack.push(ch)
   }
   return stack.length === 0
 }
 ```
 
-O(n)。最后栈要为空，否则还有没关闭的括号。详见 [栈和队列](/docs/algorithms/stack-and-queue)。
-
 </Question>
 
 <Question title="最小栈：在 O(1) 时间内拿到最小值">
 
-另开一个栈，同步记录每个位置“到目前为止的最小值”：
-
-```js
-class MinStack {
-  #items = []
-  #mins = []
-  push(value) {
-    this.#items.push(value)
-    this.#mins.push(Math.min(value, this.#mins.at(-1) ?? Infinity))
-  }
-  pop() {
-    this.#mins.pop()
-    return this.#items.pop()
-  }
-  min() {
-    return this.#mins.at(-1)
-  }
-}
-```
+**再用一个栈，同步记录“到这里为止的最小值”。**push 时压入 `min(x, 当前最小)`，pop 时一起弹出。
 
 </Question>
 
 <Question title="用两个栈实现队列">
 
-入队都放进输入栈；出队时，如果输出栈是空的，就把输入栈里的元素全部倒进输出栈，顺序正好反过来：
-
-```js
-class MyQueue {
-  #input = []
-  #output = []
-  push(value) {
-    this.#input.push(value)
-  }
-  pop() {
-    if (this.#output.length === 0) {
-      while (this.#input.length > 0) this.#output.push(this.#input.pop())
-    }
-    return this.#output.pop()
-  }
-}
-```
-
-每个元素最多被倒一次，均摊 O(1)。
+**入队压进栈 A；出队时栈 B 空了就把 A 全倒进 B，再从 B 弹出。**每个元素最多倒一次，均摊 O(1)。
 
 </Question>
 
 <Question title="实现 LRU 缓存：get 和 put 都要 O(1)" hot>
 
-利用 `Map` 保持插入顺序：每次访问就删掉再重新插入，移到“最新”的位置；超过容量时，删掉第一个（最久没用的）：
+**`Map` 保持插入顺序：访问时删掉再插入，移到最新；满了删第一个。**
 
 ```js
 class LRUCache {
@@ -412,7 +286,7 @@ class LRUCache {
 }
 ```
 
-面试官如果要求不用 `Map` 的顺序特性，就用“哈希表 + 双向链表”：哈希表 O(1) 找到节点，双向链表 O(1) 把节点移到头部或删除尾部，见 [链表](/docs/algorithms/linked-list)。
+经典写法是哈希表 + 双向链表。
 
 </Question>
 
@@ -420,52 +294,39 @@ class LRUCache {
 
 <Question title="只出现一次的数字：其他数都出现两次" hot>
 
-相同的数异或得 0，任何数和 0 异或不变，异或又满足交换律，所以把所有数异或起来，成对的都抵消了：
+**全部异或，成对的会抵消。**O(n)，O(1) 空间。
 
 ```js
 const singleNumber = (nums) => nums.reduce((acc, n) => acc ^ n, 0)
 ```
 
-时间 O(n)，空间 O(1)。其他数出现三次时，异或不再有效，要按位统计每一位上 1 出现的次数再对 3 取余，见 [位运算](/docs/algorithms/bit-manipulation)。
-
 </Question>
 
 <Question title="判断一个数是不是 2 的幂，统计二进制里 1 的个数">
 
-`n & (n - 1)` 会去掉 n 最低位的那个 1：
+**`n & (n - 1)` 去掉最低位的 1。**
 
 ```js
-const isPowerOfTwo = (n) => n > 0 && (n & (n - 1)) === 0 // 2 的幂只有一个 1
-
+const isPowerOfTwo = (n) => n > 0 && (n & (n - 1)) === 0
 function countOnes(n) {
-  let count = 0
-  while (n !== 0) {
-    n &= n - 1
-    count++
-  }
-  return count
+  let c = 0
+  for (; n; n &= n - 1) c++
+  return c
 }
 ```
-
-注意 JS 的位运算只有 32 位，`1 << 31` 是负数，超过 32 位要用 `BigInt`。
 
 </Question>
 
 <Question title="用位运算实现权限控制">
 
-每种权限占一位，用按位或组合、按位与判断、与上取反来收回：
+**每种权限占一位，`|` 授予，`&` 判断，`& ~` 收回。**
 
 ```js
-const READ = 1 << 0
-const WRITE = 1 << 1
-const DELETE = 1 << 2
-
+const READ = 1, WRITE = 2, DELETE = 4
 let role = READ | WRITE
 const canWrite = (role & WRITE) !== 0
 role &= ~WRITE
 ```
-
-Vue 3 的 PatchFlags、React 的 lanes 都是这样用一个整数表示一组标记的。
 
 </Question>
 
@@ -473,51 +334,41 @@ Vue 3 的 PatchFlags、React 的 lanes 都是这样用一个整数表示一组�
 
 <Question title="实现 strStr：找出模式串在主串里第一次出现的位置，说说 KMP 的思路" hot>
 
-暴力匹配失败时主串的指针要回退，最坏 O(n × m)。KMP 先求出 next 数组：`next[i]` 是模式串前 i+1 个字符里最长的相等前后缀的长度。匹配失败时，模式串跳到 `next[j - 1]` 接着比，主串的指针不回退：
+**预先算出 next 数组（每个前缀最长的相等前后缀），匹配失败时模式串跳到 `next[j - 1]`，主串不回退。**O(n + m)。
 
 ```js
-function buildNext(p) {
-  const next = new Array(p.length).fill(0)
+function strStr(text, p) {
+  if (!p) return 0
+  const next = [0]
   for (let i = 1, k = 0; i < p.length; i++) {
-    while (k > 0 && p[i] !== p[k]) k = next[k - 1]
+    while (k && p[i] !== p[k]) k = next[k - 1]
     if (p[i] === p[k]) k++
     next[i] = k
   }
-  return next
-}
-
-function strStr(text, p) {
-  if (p === "") return 0
-  const next = buildNext(p)
   for (let i = 0, j = 0; i < text.length; i++) {
-    while (j > 0 && text[i] !== p[j]) j = next[j - 1]
+    while (j && text[i] !== p[j]) j = next[j - 1]
     if (text[i] === p[j]) j++
-    if (j === p.length) return i - p.length + 1
+    if (j === p.length) return i - j + 1
   }
   return -1
 }
 ```
 
-O(n + m)。求 next 数组就是模式串自己匹配自己。详见 [字符串匹配](/docs/algorithms/string-matching)。
-
 </Question>
 
 <Question title="重复的子字符串：判断字符串能不能由某个子串重复多次构成">
 
-用 KMP 的 next 数组：设最长相等前后缀的长度是 `len = next[n - 1]`，如果 `len > 0` 并且 `n % (n - len) === 0`，前 `n - len` 个字符就是重复的单元。
+**把两个 s 拼起来，去掉首尾各一个字符，里面还能找到 s 就是。**
 
-还有一个更巧的写法：`(s + s).slice(1, -1).includes(s)`。把两个 s 拼起来，去掉头尾各一个字符，如果里面还能找到 s，说明 s 是由重复的子串构成的。
+```js
+const repeated = (s) => (s + s).slice(1, -1).includes(s)
+```
 
 </Question>
 
 <Question title="什么是字符串哈希？有什么用？">
 
-把字符串看成一个 B 进制的数，对一个大质数取余，得到一个数字。比较两个数字是 O(1)，比逐个比较字符快得多。
-
-- **Rabin-Karp**：主串上滑动一个长度为 m 的窗口，用滚动哈希在 O(1) 时间里算出下一个窗口的哈希
-- **前缀哈希**：预处理所有前缀的哈希后，任意子串的哈希都能 O(1) 得到，常和二分配合，比如求最长的重复子串
-
-哈希相同不代表字符串一定相同，需要逐字确认或者用双哈希。JS 的数字只有 53 位整数精度，模数太大时乘法会丢精度。
+**把字符串看成 B 进制数取模，比较字符串变成比较数字。**滚动哈希能 O(1) 算出下一个窗口；前缀哈希能 O(1) 比较任意两个子串。哈希相同还要再确认。
 
 </Question>
 
@@ -525,32 +376,21 @@ O(n + m)。求 next 数组就是模式串自己匹配自己。详见 [字符串�
 
 <Question title="实现 LFU 缓存：get 和 put 都要 O(1)" hot>
 
-淘汰访问次数最少的；次数相同时淘汰最久没访问的。用三样东西：
-
-- `entries`：键 → 值和访问次数
-- `byFreq`：次数 → 有这个次数的键组成的 `Set`，`Set` 按插入顺序遍历，第一个就是最久没访问的
-- `minFreq`：当前最小的次数
-
-访问一个键时，把它从次数 f 的集合移到 f + 1 的集合；f 的集合空了并且 f 是最小次数，就把 `minFreq` 加 1。插入新键时，满了就从 `byFreq.get(minFreq)` 里删掉第一个，新键的次数是 1，`minFreq` 设为 1。完整代码见 [LFU、布隆过滤器和跳表](/docs/algorithms/lfu-bloom-skiplist)。
+**三样东西：键 → 值和次数；次数 → 键的 Set（按插入顺序）；当前最小次数。**访问时把键从次数 f 的集合移到 f + 1；满了删除最小次数集合里的第一个。代码见 [LFU、布隆过滤器和跳表](/docs/algorithms/lfu-bloom-skiplist)。
 
 </Question>
 
 <Question title="布隆过滤器的原理是什么？有什么缺点？" hot>
 
-一个位数组加 k 个哈希函数。添加时把 k 个位置都设成 1；查询时只要有一个位置是 0，就**一定不存在**，全是 1 则**可能存在**。
+**位数组 + 几个哈希函数：查询时有一位是 0 就一定不存在，全是 1 只是可能存在。**
 
-- 优点：内存极小，误判率 1% 时每个元素只要约 9.6 位，和元素本身的长度无关
-- 缺点：有误判（只会把不存在判成存在）；不能删除；要提前估计元素数量
-
-常用来防止缓存穿透、爬虫 URL 去重、存储引擎里减少读磁盘。
+缺点：有误判、不能删除、要提前估计数量。
 
 </Question>
 
 <Question title="跳表是什么？Redis 为什么用跳表而不是红黑树？">
 
-在有序链表上加多层“快速通道”，每个节点的层数随机决定（每多一层的概率是一半），查找时从最高层往右走，走不动就下一层，期望 O(log n)。
-
-Redis 的有序集合用它，是因为范围查询简单（找到起点后沿最底层往后走）、实现比红黑树简单、不需要旋转。
+**有序链表加多层快速通道，层数随机，期望 O(log n)。**Redis 用它是因为实现简单、范围查询方便。
 
 </Question>
 
@@ -558,54 +398,32 @@ Redis 的有序集合用它，是因为范围查询简单（找到起点后沿�
 
 <Question title="字符串相加和字符串相乘：不用 BigInt" hot>
 
-模拟竖式。相加时从最低位开始逐位相加，记住进位，循环条件里要带上进位：
+**模拟竖式：从低位开始逐位计算，记住进位。**
 
 ```js
 function addStrings(a, b) {
-  let i = a.length - 1
-  let j = b.length - 1
-  let carry = 0
-  const digits = []
+  let i = a.length - 1, j = b.length - 1, carry = 0, out = ""
   while (i >= 0 || j >= 0 || carry) {
-    const sum = (i >= 0 ? Number(a[i--]) : 0) + (j >= 0 ? Number(b[j--]) : 0) + carry
-    digits.push(sum % 10)
+    const sum = (+a[i--] || 0) + (+b[j--] || 0) + carry
+    out = (sum % 10) + out
     carry = Math.floor(sum / 10)
   }
-  return digits.reverse().join("")
+  return out
 }
 ```
 
-相乘时，`a[i] × b[j]` 的结果落在第 `i + j` 和 `i + j + 1` 位，用一个长度为 m + n 的数组累加，最后去掉开头的 0。代码见 [常用的数学算法](/docs/algorithms/math-algorithms)。
+相乘：`a[i] × b[j]` 加到结果的第 `i + j + 1` 位，进位加到第 `i + j` 位。
 
 </Question>
 
 <Question title="从一个未知长度的数据流里，等概率地随机取 k 个">
 
-蓄水池抽样：前 k 个直接放进去；第 i 个（i > k）以 k / i 的概率替换掉随机的一个。
-
-```js
-function reservoirSample(iterable, k) {
-  const sample = []
-  let i = 0
-  for (const item of iterable) {
-    i++
-    if (sample.length < k) sample.push(item)
-    else {
-      const j = Math.floor(Math.random() * i)
-      if (j < k) sample[j] = item
-    }
-  }
-  return sample
-}
-```
-
-第 i 个被选进来的概率是 k / i，之后每一步留下来的概率依次是 i / (i + 1)、(i + 1) / (i + 2)……乘起来正好是 k / n。
+**蓄水池抽样：前 k 个直接放；第 i 个以 k/i 的概率替换一个随机位置。**每个元素最终留下的概率都是 k/n。
 
 </Question>
 
 <Question title="按权重随机：实现一个抽奖">
 
-把权重求前缀和，在 `[0, 总权重)` 里取一个随机数，用二分查找第一个大于它的前缀和，对应的就是抽中的项。预处理 O(n)，每次抽取 O(log n)。真正的抽奖结果要由服务端决定。
+**权重求前缀和，在 [0, 总和) 里取随机数，二分找它落在哪一段。**预处理 O(n)，每次 O(log n)。真正的抽奖要在服务端做。
 
 </Question>
-

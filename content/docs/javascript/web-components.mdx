@@ -1,8 +1,4 @@
-Web Components 是浏览器原生的组件方案：不依赖任何框架，自己定义一个 HTML 标签，样式和结构都封装在里面，在 React、Vue 或者普通页面里都能用。它由三项技术组成：自定义元素、Shadow DOM 和模板。
-
-## 自定义元素
-
-### 定义一个元素
+**Web Components 是浏览器原生的组件：继承 `HTMLElement` 定义一个自己的标签，用 Shadow DOM 隔离样式和结构，在任何框架里都能用。**
 
 ```js filename="components/hello-tag.js"
 class HelloTag extends HTMLElement {
@@ -19,58 +15,46 @@ customElements.define("hello-tag", HelloTag)
 <script type="module" src="/components/hello-tag.js"></script>
 ```
 
-标签名**必须包含短横线**，比如 `user-card`，这样不会和现在或将来的原生标签冲突。自定义元素不能写成自闭合的形式，要写完整的开始和结束标签。
+由三项技术组成：自定义元素、Shadow DOM、模板。
 
-### 生命周期回调
+## 自定义元素
+
+**标签名必须带短横线**（如 `user-card`），避免和原生标签冲突；不能写成自闭合。
 
 | 回调 | 什么时候调用 |
 | --- | --- |
-| `constructor` | 元素被创建时；这时还不能读取属性和子元素 |
-| `connectedCallback` | 元素被插入页面时；适合渲染、绑定事件、请求数据 |
-| `disconnectedCallback` | 元素从页面上移除时；适合清理事件监听、定时器 |
-| `attributeChangedCallback` | `observedAttributes` 里列出的属性变化时 |
-| `adoptedCallback` | 元素被移到另一个文档时，很少用到 |
+| `constructor` | 创建时；还不能读属性和子元素 |
+| `connectedCallback` | 插入页面时；渲染、绑事件、请求数据 |
+| `disconnectedCallback` | 移出页面时；清理监听、定时器 |
+| `attributeChangedCallback` | `observedAttributes` 里的属性变化时 |
+| `adoptedCallback` | 移到另一个文档，很少用 |
 
-元素可能被反复移除、插入，`connectedCallback` 会执行多次，初始化逻辑要能承受多次调用。
+元素可能反复移除、插入，`connectedCallback` 会执行多次，初始化要能承受多次调用。
 
 ## Shadow DOM
 
-### 样式隔离
-
-Shadow DOM 给元素创建一棵独立的 DOM 子树：
-
-- 里面的样式不会影响外面，外面的样式也影响不到里面
-- 外部用 `document.querySelector` 找不到里面的元素
+**给元素一棵独立的 DOM 子树：里外样式互不影响，外部 `querySelector` 找不到里面。**
 
 ```js
 const shadow = this.attachShadow({ mode: "open" })
 shadow.innerHTML = `
   <style>
-    p { color: tomato; } /* 只作用于这个组件内部的 p */
+    p { color: tomato; } /* 只作用于组件内部 */
   </style>
   <p>组件内部</p>
 `
 ```
 
-`mode: "open"` 时外部可以通过 `element.shadowRoot` 访问内部；`"closed"` 时访问不到，但实际意义不大，一般用 `open`。
+`open` 时外部能用 `element.shadowRoot` 访问，一般用它。浏览器自带的 `video` 控件就是 Shadow DOM 做的。
 
-浏览器自带的 `video`、`input type="range"` 内部的控件，也是用 Shadow DOM 实现的。
-
-### 组件内部的特殊选择器
-
-| 选择器 | 作用 |
+| 内部选择器 | 作用 |
 | --- | --- |
-| `:host` | 选中组件本身 |
-| `:host([disabled])` | 组件本身带有 `disabled` 属性时 |
-| `:host(.dark)` | 组件本身带有某个 class 时 |
-| `::slotted(span)` | 选中被放进插槽的元素，只能选中直接放进来的那一层 |
+| `:host` | 组件本身 |
+| `:host([disabled])` | 组件带某个属性时 |
+| `:host(.dark)` | 组件带某个 class 时 |
+| `::slotted(span)` | 放进插槽的元素（只有直接那一层） |
 
-### 从外部定制样式
-
-样式隔离之后，使用者还需要一些定制的能力，有两种方式：
-
-- **CSS 变量**：变量可以穿透 Shadow DOM，组件内部用 `var(--card-radius, 8px)` 读取
-- **`part` 属性**：组件内部给元素加上 `part="button"`，外部用 `user-card::part(button)` 选中它
+**从外部定制样式**：CSS 变量能穿透 Shadow DOM；内部元素加 `part="button"`，外部用 `::part(button)` 选中：
 
 ```css
 user-card {
@@ -85,42 +69,27 @@ user-card::part(button) {
 
 ## 插槽
 
-插槽让使用者可以把自己的内容放进组件指定的位置：
+**让使用者把内容放进组件指定的位置：**
 
 ```html
-<!-- 组件内部的结构 -->
+<!-- 组件内部 -->
 <div class="card">
   <slot name="title">默认标题</slot>
   <slot></slot>
 </div>
-```
 
-```html
 <!-- 使用时 -->
 <info-card>
   <h3 slot="title">闭包</h3>
-  <p>没有指定 slot 的内容，会放进默认插槽。</p>
+  <p>没指定 slot 的放进默认插槽</p>
 </info-card>
 ```
 
-- 带 `name` 的是具名插槽，内容用 `slot="名字"` 指定放到哪里
-- 不带 `name` 的是默认插槽
-- 插槽里写的内容是默认值，使用者没有提供内容时才显示
-- 放进插槽的元素仍然属于外部的 DOM，外部的样式对它们有效
-
-## 模板
-
-`template` 标签里的内容不会被渲染，也不会执行里面的脚本，专门用来存放要反复克隆的结构：
-
-```js
-const template = document.createElement("template")
-template.innerHTML = `<style>/* ... */</style><div class="card"><slot></slot></div>`
-
-// 每个组件实例克隆一份，比每次都解析 innerHTML 快
-shadow.append(template.content.cloneNode(true))
-```
+插槽里写的是默认内容；放进来的元素仍属于外部 DOM，外部样式对它有效。
 
 ## 完整的例子
+
+`template` 里的内容不渲染，每个实例克隆一份比每次解析 `innerHTML` 快：
 
 ```js filename="components/user-card.js"
 const template = document.createElement("template")
@@ -135,9 +104,6 @@ template.innerHTML = `
     :host([highlight]) {
       border-color: orange;
     }
-    .name {
-      font-weight: 600;
-    }
   </style>
   <div class="name" part="name"></div>
   <slot name="desc">暂无简介</slot>
@@ -145,8 +111,7 @@ template.innerHTML = `
 `
 
 class UserCard extends HTMLElement {
-  // 只有列在这里的属性变化时，才会调用 attributeChangedCallback
-  static observedAttributes = ["name"]
+  static observedAttributes = ["name"] // 只有这些属性变化才回调
 
   constructor() {
     super()
@@ -166,13 +131,12 @@ class UserCard extends HTMLElement {
     if (oldValue !== newValue) this.#render()
   }
 
-  // 属性和 HTML 特性保持同步：card.name = "小红" 等于 setAttribute("name", "小红")
   get name() {
     return this.getAttribute("name") ?? ""
   }
 
   set name(value) {
-    this.setAttribute("name", value)
+    this.setAttribute("name", value) // 属性和特性保持同步
   }
 
   #onFollow = () => {
@@ -180,7 +144,7 @@ class UserCard extends HTMLElement {
       new CustomEvent("follow", {
         detail: { name: this.name },
         bubbles: true,
-        composed: true, // 让事件能穿出 Shadow DOM，被外部监听到
+        composed: true, // 让事件穿出 Shadow DOM
       }),
     )
   }
@@ -197,65 +161,47 @@ customElements.define("user-card", UserCard)
 <user-card name="小明" highlight>
   <span slot="desc">前端开发，喜欢写技术笔记</span>
 </user-card>
-
-<script type="module">
-  import "./components/user-card.js"
-
-  document.addEventListener("follow", (event) => {
-    console.log("关注了：", event.detail.name)
-  })
-</script>
 ```
 
-## 事件和 Shadow DOM
+## 常见误区
 
-- 组件内部派发的事件默认出不了 Shadow DOM，要设置 `composed: true`
-- 点击这类原生事件本身就是 `composed` 的，能被外部监听到
-- 事件穿出 Shadow DOM 后，外部拿到的 `event.target` 会被改成组件本身，看不到内部的具体元素，这叫事件重定向
-- 需要完整的路径时用 `event.composedPath()`
+1. **自定义事件外面收不到**：要 `composed: true` 才能穿出 Shadow DOM；点击这类原生事件本身就是 composed 的
+2. **外部拿 `event.target` 找内部元素**：穿出后被改成组件本身（事件重定向），要完整路径用 `event.composedPath()`
+3. **脚本没加载完时内容闪一下**：浏览器还不认识这个标签。先隐藏，或等定义完成
 
-## 定义之前的闪烁
+   ```css
+   user-card:not(:defined) {
+     visibility: hidden;
+   }
+   ```
 
-脚本还没加载完时，浏览器不认识 `user-card`，会把它当成普通的未知元素显示，内容可能闪一下。可以先隐藏没定义好的元素：
+   `await customElements.whenDefined("user-card")` 能等它定义完
 
-```css
-user-card:not(:defined) {
-  visibility: hidden;
-}
-```
+4. **在 `constructor` 里读属性和子元素**：还读不到，放到 `connectedCallback`
+5. **Next.js 服务端注册**：没有 `customElements`，在客户端注册
 
-```js
-await customElements.whenDefined("user-card") // 等元素定义完成
-```
+   ```jsx filename="components/user-card-loader.jsx"
+   "use client"
 
-## 在框架里使用
+   import { useEffect } from "react"
 
-### React
+   export function UserCardLoader() {
+     useEffect(() => {
+       import("./user-card.js")
+     }, [])
+     return null
+   }
+   ```
 
-React 19 对自定义元素的支持已经比较完整：可以直接给自定义元素传对象、函数等属性，也能用 `onFollow` 这样的写法监听自定义事件。之前的版本只能传字符串属性，事件要用 `ref` 手动 `addEventListener`。
+   TypeScript 里还要给自定义标签声明 JSX 类型
 
-### Next.js
+6. **单个框架内部的业务组件也用它**：框架自己的组件在状态管理、SSR、开发工具上更成熟
 
-服务端渲染时没有 `customElements`，定义组件的脚本要在客户端加载：
+## 进阶
 
-```jsx filename="components/user-card-loader.jsx"
-"use client"
+**React 19** 对自定义元素支持比较完整：能直接传对象、函数属性，能用 `onFollow` 监听自定义事件。之前只能传字符串，事件要用 `ref` 手动绑定。
 
-import { useEffect } from "react"
-
-export function UserCardLoader() {
-  useEffect(() => {
-    import("./user-card.js") // 只在浏览器里注册
-  }, [])
-  return null
-}
-```
-
-用 TypeScript 时，还要给自定义标签声明类型，否则在 JSX 里写 `user-card` 会报错。
-
-### 服务端渲染 Shadow DOM
-
-声明式 Shadow DOM 可以直接写在 HTML 里，不需要 JS 就能渲染出 Shadow DOM 的内容，用于服务端渲染：
+**声明式 Shadow DOM** 直接写在 HTML 里，不用 JS 就能渲染，用于服务端渲染：
 
 ```html
 <user-card>
@@ -268,9 +214,7 @@ export function UserCardLoader() {
 </user-card>
 ```
 
-## 表单组件
-
-自定义的输入组件想像原生 `input` 一样参与表单提交、表单验证，需要声明自己是表单关联元素：
+**表单组件**：想像原生 `input` 一样参与提交和验证，声明为表单关联元素：
 
 ```js
 class RatingInput extends HTMLElement {
@@ -278,28 +222,23 @@ class RatingInput extends HTMLElement {
   #internals = this.attachInternals()
 
   set value(score) {
-    this.#internals.setFormValue(String(score)) // 提交表单时带上这个值
+    this.#internals.setFormValue(String(score))
   }
 }
 ```
 
-## 什么时候用
+**适合**：跨框架、跨项目共用的组件（设计系统、嵌入第三方网站的小部件），不想引框架的简单页面。原生 API 繁琐，常用 Lit 来写。
 
-适合：
+## 速查
 
-- 要在多个框架、多个项目之间共用的组件，比如公司的设计系统、嵌入第三方网站的小部件
-- 不想引入框架的简单页面
-
-不太适合：
-
-- 单个框架内部的业务组件，用框架自己的组件更方便：状态管理、服务端渲染、开发工具都更成熟
-
-直接写原生 API 比较繁琐，常用 Lit 这类库来写 Web Components，它提供了响应式属性和模板语法。
-
-## 小结
-
-- 自定义元素：继承 `HTMLElement`，用 `customElements.define` 注册，标签名必须带短横线
-- 生命周期：`connectedCallback` 初始化，`disconnectedCallback` 清理，`attributeChangedCallback` 配合 `observedAttributes`
-- Shadow DOM 隔离样式和结构；外部用 CSS 变量和 `::part` 定制样式
-- 插槽分具名插槽和默认插槽；自定义事件要 `composed: true` 才能传出组件
-- 适合跨框架共用的组件；在 Next.js 里要在客户端注册
+| 想做什么 | 写法 |
+| --- | --- |
+| 注册 | `customElements.define("x-y", Class)` |
+| 初始化 / 清理 | `connectedCallback` / `disconnectedCallback` |
+| 监听属性 | `static observedAttributes` + `attributeChangedCallback` |
+| 样式隔离 | `attachShadow({ mode: "open" })` |
+| 选中组件自己 | `:host` |
+| 外部定制 | CSS 变量 / `::part()` |
+| 放入内容 | `<slot>`，具名用 `slot="名字"` |
+| 事件传出去 | `composed: true` |
+| 防闪烁 | `:not(:defined)` |

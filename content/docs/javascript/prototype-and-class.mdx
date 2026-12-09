@@ -1,37 +1,23 @@
-JS 的继承是基于原型的。ES6 的 `class` 只是原型的语法糖，写起来更像其他语言，底层还是原型链。
-
-## 原型和原型链
-
-### 每个对象都有原型
-
-每个对象内部都有一个指向另一个对象的链接，这个对象就是它的原型。读取属性时，自己身上没有，就去原型上找：
+**对象自己没有的属性，会去它的原型上找，一层层找到 `null`，这就是原型链。`class` 只是原型的语法糖。**
 
 ```js
-const animal = {
-  eat() {
-    return "吃东西"
-  },
-}
-
-const dog = Object.create(animal) // 以 animal 为原型创建对象
+const animal = { eat: () => "吃东西" }
+const dog = Object.create(animal) // 以 animal 为原型
 dog.name = "旺财"
 
-dog.name // "旺财"：自己的属性
-dog.eat() // "吃东西"：自己没有，从原型上找到的
+dog.name  // "旺财"：自己的
+dog.eat() // "吃东西"：从原型上找到的
 Object.getPrototypeOf(dog) === animal // true
 ```
 
-获取原型用 `Object.getPrototypeOf`。`obj.__proto__` 也能拿到，但已经不推荐使用。
+## prototype 和 new
 
-### prototype 和构造函数
-
-函数有一个 `prototype` 属性。用 `new` 调用函数时，新对象的原型会指向这个函数的 `prototype`：
+**用 `new` 调用函数，新对象的原型指向这个函数的 `prototype`。** 方法放在 `prototype` 上，所有实例共用一份：
 
 ```js
 function Person(name) {
   this.name = name
 }
-
 Person.prototype.sayHi = function () {
   return `我是${this.name}`
 }
@@ -41,200 +27,53 @@ p.sayHi() // "我是小明"
 Object.getPrototypeOf(p) === Person.prototype // true
 ```
 
-方法放在 `prototype` 上，所有实例共用一份，不用每个实例都存一遍。
-
-### 属性查找的过程
-
-```text
-p  ──→  Person.prototype  ──→  Object.prototype  ──→  null
-        （sayHi）               （toString、hasOwnProperty…）
-```
-
-`p.toString()` 能调用，就是沿着这条链在 `Object.prototype` 上找到的。一直找到 `null` 还没有，就返回 `undefined`。这条链就是原型链，`instanceof` 也是沿着它判断的。
-
-区分自己的属性和原型上的属性：
-
-```js
-Object.hasOwn(p, "name") // true
-Object.hasOwn(p, "sayHi") // false：在原型上
-"sayHi" in p // true：in 会查整条原型链
-```
-
-## 原型链的全貌
-
-函数也是对象，所以它们自己也有原型。把常见的几个对象画在一起：
-
 ```text
 p ──→ Person.prototype ──→ Object.prototype ──→ null
-                                 ↑
-Person ──→ Function.prototype ───┘
-Object ──→ Function.prototype
-Function ──→ Function.prototype   （Function 自己也是一个函数）
+      （sayHi）            （toString、hasOwnProperty…）
 ```
 
-- 所有普通对象的原型链最终都到 `Object.prototype`，再往上是 `null`
-- 所有函数（包括 `Object`、`Function` 本身）的原型都是 `Function.prototype`，它的原型又是 `Object.prototype`
-
-所以会出现这样看起来很绕的结果：
+`p.toString()` 能用，就是沿这条链在 `Object.prototype` 上找到的。`instanceof` 也是沿这条链判断。
 
 ```js
-Object instanceof Function // true：Object 是一个函数
-Function instanceof Object // true：函数也是对象
-Object.getPrototypeOf(Function) === Function.prototype // true
+Object.hasOwn(p, "name")  // true
+Object.hasOwn(p, "sayHi") // false：在原型上
+"sayHi" in p              // true：in 查整条链
 ```
 
-`instanceof` 的判断就是沿着左边的原型链往上找，看能不能找到右边的 `prototype`，手写实现见 [手写基础函数](/docs/javascript/handwritten-basics)。
-
-## ES5 的几种继承
-
-在 `class` 出现之前，继承要手动连接原型链，有好几种写法。它们是一步步改进出来的，面试也经常问。下面都用这个父类：
-
-```js
-function Animal(name) {
-  this.name = name
-  this.tags = [] // 引用类型的属性，用来看出问题
-}
-Animal.prototype.eat = function () {
-  return `${this.name} 在吃东西`
-}
-```
-
-### 原型链继承
-
-```js
-function Dog() {}
-Dog.prototype = new Animal("共享的名字")
-
-const a = new Dog()
-const b = new Dog()
-a.tags.push("黑色")
-b.tags // ["黑色"]：所有实例共用原型上的同一个数组
-```
-
-问题：父类的实例属性跑到了原型上，被所有子类实例**共享**；创建子类实例时也没法给父类传参数。
-
-### 构造函数继承
-
-```js
-function Dog(name) {
-  Animal.call(this, name) // 在子类的 this 上执行一遍父类的构造函数
-}
-
-const d = new Dog("旺财")
-d.tags // []：每个实例有自己的属性
-d.eat  // undefined：拿不到父类原型上的方法
-```
-
-解决了共享和传参的问题，但只继承了属性，没有继承原型上的方法。
-
-### 组合继承
-
-把上面两种合起来：
-
-```js
-function Dog(name) {
-  Animal.call(this, name) // 第一次调用父类构造函数：继承属性
-}
-Dog.prototype = new Animal() // 第二次调用父类构造函数：继承方法
-Dog.prototype.constructor = Dog
-```
-
-功能上没有问题了，但父类的构造函数被调用了**两次**，`Dog.prototype` 上还多了一份没用的 `name` 和 `tags`。
-
-### 原型式继承和寄生式继承
-
-- **原型式继承**：不要构造函数，直接以一个对象为原型创建新对象，就是 `Object.create(obj)`
-- **寄生式继承**：在原型式继承的基础上，再给新对象加上一些方法后返回
-
-```js
-function createDog(animal) {
-  const dog = Object.create(animal) // 原型式
-  dog.bark = () => "汪"            // 寄生式：增强这个对象
-  return dog
-}
-```
-
-它们本身用得不多，但给最后一种写法提供了思路：**不调用父类构造函数，也能拿到一个以父类原型为原型的对象**。
-
-### 寄生组合继承
-
-```js
-function Dog(name) {
-  Animal.call(this, name) // 只在这里调用一次父类构造函数
-}
-
-// 不再 new Animal()，而是直接以 Animal.prototype 为原型创建一个对象
-Dog.prototype = Object.create(Animal.prototype, {
-  constructor: { value: Dog, writable: true, configurable: true }, // 不可枚举，和原生的一样
-})
-Dog.prototype.bark = function () {
-  return "汪"
-}
-
-const d = new Dog("旺财")
-d.eat()            // "旺财 在吃东西"
-d instanceof Animal // true
-d.constructor === Dog // true
-```
-
-父类构造函数只调用一次，原型上也没有多余的属性，是 ES5 里最理想的写法。`class` 的 `extends` 做的就是这件事，另外还会让 `Object.getPrototypeOf(Dog) === Animal`，这样子类也能继承父类的**静态**方法。
-
-### 几种写法对比
-
-| 写法 | 继承属性 | 继承方法 | 引用属性被共享 | 父类构造函数调用次数 |
-| --- | --- | --- | --- | --- |
-| 原型链继承 | 放在原型上 | 能 | 是 | 1，但不能传参 |
-| 构造函数继承 | 能 | 不能 | 否 | 1 |
-| 组合继承 | 能 | 能 | 否 | 2 |
-| 寄生组合继承 | 能 | 能 | 否 | 1 |
+获取原型用 `Object.getPrototypeOf`，不用 `__proto__`。
 
 ## class
-
-### 基本写法
 
 ```js
 class Person {
   constructor(name) {
     this.name = name
   }
-
   sayHi() {
-    return `我是${this.name}`
+    return `我是${this.name}` // 放在 Person.prototype 上
   }
 }
 
-const p = new Person("小明")
-p.sayHi() // "我是小明"
-```
-
-`sayHi` 和前面一样是放在 `Person.prototype` 上的。
-
-### extends 和 super
-
-```js
 class Student extends Person {
   constructor(name, school) {
-    super(name) // 必须先调用 super，才能使用 this
+    super(name) // 必须先调 super 才能用 this
     this.school = school
   }
-
   sayHi() {
     return `${super.sayHi()}，在${this.school}上学`
   }
 }
 
-const s = new Student("小红", "一中")
-s.sayHi() // "我是小红，在一中上学"
-s instanceof Person // true
+new Student("小红", "一中").sayHi() // "我是小红，在一中上学"
 ```
 
-### 字段、静态成员和私有字段
+**字段、私有、静态、getter：**
 
 ```js
 class Counter {
-  count = 0 // 实例字段
-  #step = 1 // 私有字段：类外部访问不到
-  static instances = 0 // 静态字段：挂在类本身上
+  count = 0            // 实例字段
+  #step = 1            // 私有字段，类外访问是语法错误
+  static instances = 0 // 静态字段，挂在类上
 
   constructor(step = 1) {
     this.#step = step
@@ -245,41 +84,23 @@ class Counter {
     this.count += this.#step
   }
 
-  get double() {
-    return this.count * 2 // getter：像属性一样读取
+  get double() {       // 像属性一样读
+    return this.count * 2
   }
 
   static create() {
     return new Counter()
   }
 }
-
-const c = new Counter(2)
-c.increase()
-c.count // 2
-c.double // 4
-c.#step // SyntaxError：外部不能访问私有字段
-Counter.instances // 1
 ```
 
-### 静态初始化块
+**`class` 和构造函数的区别：**
 
-需要用比较复杂的逻辑初始化静态字段时，用 `static` 块，它在类定义完成时执行一次，里面能访问私有字段：
-
-```js
-class Config {
-  static defaults
-
-  static {
-    const lang = navigator.language.startsWith("zh") ? "zh" : "en"
-    Config.defaults = Object.freeze({ lang, pageSize: 20 })
-  }
-}
-```
-
-### 继承内置的类
-
-`class` 可以继承 `Array`、`Error`、`Map` 这些内置的类，这是 ES5 的写法做不到的：
+- 必须用 `new` 调用
+- 有暂时性死区，不能提前用
+- 内部自动严格模式
+- 方法不可枚举，`for...in` 遍历不到
+- 能继承 `Array`、`Error`、`Map` 这些内置类
 
 ```js
 class Stack extends Array {
@@ -287,17 +108,85 @@ class Stack extends Array {
     return this.at(-1)
   }
 }
-
-const stack = Stack.from([1, 2, 3])
-stack.peek()                        // 3
-stack.map((n) => n * 2) instanceof Stack // true：数组方法返回的也是 Stack
+Stack.from([1, 2, 3]).peek() // 3
 ```
 
-最常见的用法是自定义错误类型，见 [错误处理](/docs/javascript/error-handling)。
+## 常见误区
 
-### Mixin：组合多个能力
+1. **箭头函数当构造函数**：它没有 `prototype` 和 `this`，`new` 会报 `TypeError`
+2. **给 `Array.prototype` 加方法**：影响所有数组，还可能和以后的标准冲突，写成工具函数
+3. **方法当回调传出去**：`this` 会丢，见 this 指向那篇
+4. **原型上放数组、对象**：所有实例共用同一个，改一个全变
 
-JS 只能单继承，一个类只能 `extends` 一个父类。想给类加上几种互不相关的能力，可以用返回类的函数：
+## ES5 的继承
+
+面试常问，是一步步改进出来的。都用这个父类：
+
+```js
+function Animal(name) {
+  this.name = name
+  this.tags = []
+}
+Animal.prototype.eat = function () {
+  return `${this.name} 在吃东西`
+}
+```
+
+| 写法 | 做法 | 问题 |
+| --- | --- | --- |
+| 原型链继承 | `Dog.prototype = new Animal()` | `tags` 被所有实例共享，不能传参 |
+| 构造函数继承 | `Animal.call(this, name)` | 拿不到原型上的方法 |
+| 组合继承 | 上面两个一起用 | 父构造函数调了两次 |
+| 寄生组合继承 | `call` + `Object.create` | 没问题，`extends` 就是这么做的 |
+
+**寄生组合继承：**
+
+```js
+function Dog(name) {
+  Animal.call(this, name) // 只调一次父构造函数，继承属性
+}
+
+Dog.prototype = Object.create(Animal.prototype, {
+  constructor: { value: Dog, writable: true, configurable: true },
+}) // 不 new Animal，直接以 Animal.prototype 为原型，继承方法
+
+const d = new Dog("旺财")
+d.eat()             // "旺财 在吃东西"
+d instanceof Animal // true
+```
+
+`extends` 还会让 `Object.getPrototypeOf(Dog) === Animal`，所以子类也能继承静态方法。
+
+## 进阶
+
+**函数也有原型链：**
+
+```text
+p ──→ Person.prototype ──→ Object.prototype ──→ null
+                                 ↑
+Person ──→ Function.prototype ───┘
+Object、Function ──→ Function.prototype
+```
+
+所有函数（包括 `Object`、`Function`）的原型都是 `Function.prototype`，它的原型又是 `Object.prototype`。所以：
+
+```js
+Object instanceof Function // true
+Function instanceof Object // true
+```
+
+**静态初始化块**在类定义完成时执行一次，能访问私有字段：
+
+```js
+class Config {
+  static defaults
+  static {
+    Config.defaults = Object.freeze({ pageSize: 20 })
+  }
+}
+```
+
+**Mixin**：JS 只能单继承，要组合几种能力可以用返回类的函数。每个 Mixin 在原型链上加一层，多了不好追踪，很多时候直接组合对象更简单：
 
 ```js
 const Serializable = (Base) =>
@@ -307,55 +196,20 @@ const Serializable = (Base) =>
     }
   }
 
-const Comparable = (Base) =>
-  class extends Base {
-    equals(other) {
-      return JSON.stringify(this) === JSON.stringify(other)
-    }
-  }
-
-class Point {
-  constructor(x, y) {
-    this.x = x
-    this.y = y
-  }
-}
-
-class SmartPoint extends Comparable(Serializable(Point)) {}
-
-new SmartPoint(1, 2).equals(new SmartPoint(1, 2)) // true
+class Point {}
+class SmartPoint extends Serializable(Point) {}
 ```
 
-每个 Mixin 都在原型链上插入一层。能力很多时原型链会很长，也不容易看出一个方法来自哪里。很多时候，把功能写成普通的函数、或者把另一个对象作为属性组合进来，比继承更简单。
+## 速查
 
-### class 和构造函数的区别
-
-- `class` 必须用 `new` 调用，直接调用会报错
-- `class` 声明不会像函数声明那样提前可用，有暂时性死区
-- `class` 内部自动是严格模式
-- 方法默认不可枚举，`for...in` 遍历不到
-
-## 常见问题
-
-### 箭头函数不能当构造函数
-
-箭头函数没有 `prototype`，也没有自己的 `this`，用 `new` 调用会报 `TypeError`。
-
-### 不要修改内置对象的原型
-
-给 `Array.prototype`、`Object.prototype` 加方法，所有数组、对象都会受影响，还可能和以后的新标准冲突。要扩展功能，写成普通的工具函数。
-
-### 方法丢了 this
-
-把 `class` 的方法当回调传出去时 `this` 会丢，见 [this 指向](/docs/javascript/this)。
-
-## 小结
-
-- 读属性时自己没有就去原型上找，一直找到 `null`，这就是原型链
-- 用 `new` 创建的对象，原型指向构造函数的 `prototype`
-- `class` 是原型的语法糖，用 `extends` 继承，`super` 调用父类
-- 所有函数的原型都是 `Function.prototype`，所以 `Object instanceof Function` 和 `Function instanceof Object` 都是 `true`
-- ES5 的继承从原型链继承、构造函数继承、组合继承一路改进到寄生组合继承：只调用一次父类构造函数，用 `Object.create` 连接原型，这也是 `extends` 做的事
-- `class` 能继承 `Array`、`Error` 等内置类；需要组合多种能力时可以用 Mixin，但组合往往比继承更简单
-- 私有字段用 `#` 开头，静态成员用 `static`
-- 判断自有属性用 `Object.hasOwn`
+| 想做什么 | 写法 |
+| --- | --- |
+| 取原型 | `Object.getPrototypeOf(obj)` |
+| 指定原型创建 | `Object.create(proto)` |
+| 判断自有属性 | `Object.hasOwn(obj, key)` |
+| 判断实例 | `obj instanceof Class` |
+| 继承 | `class B extends A`，构造里先 `super()` |
+| 调父类方法 | `super.method()` |
+| 私有字段 | `#name` |
+| 静态成员 | `static` |
+| ES5 最佳继承 | `A.call(this)` + `Object.create(A.prototype)` |

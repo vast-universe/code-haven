@@ -1,0 +1,145 @@
+**TS 的类就是 JS 的类，只是字段要声明类型，还多了几个修饰符：**
+
+```ts
+class User {
+  name: string
+  age = 18           // 有初始值，自动推断
+  nickname?: string  // 可选
+
+  constructor(name: string) {
+    this.name = name
+  }
+}
+```
+
+字段必须初始化，否则报错。确定会在别处赋值时，加 `!`：`email!: string`。
+
+## 访问修饰符
+
+| 修饰符 | 类内部 | 子类 | 外部 |
+| --- | --- | --- | --- |
+| `public`（默认） | 能 | 能 | 能 |
+| `protected` | 能 | 能 | 不能 |
+| `private` | 能 | 不能 | 不能 |
+
+```ts
+class Account {
+  private balance = 0
+  readonly id = "a1" // 只能在构造时赋值
+}
+
+const acc = new Account()
+acc.balance // 报错：Property 'balance' is private and only accessible within class 'Account'.
+```
+
+**`private` 只在编译时检查**，运行时用 `acc["balance"]` 照样能拿到。要真正私有，用 JS 的 `#`：
+
+```ts
+class Wallet {
+  #pin = "1234" // 运行时真正私有
+}
+```
+
+## 参数属性
+
+构造函数参数前加修饰符，一步完成声明和赋值：
+
+```ts
+class Point {
+  constructor(public x: number, public y: number) {}
+}
+
+new Point(1, 2).x
+```
+
+方便，但它会生成额外的代码，在只删类型的工具里（比如 Node 直接运行 `.ts`）不能用。
+
+## implements
+
+检查类有没有实现接口要求的东西：
+
+```ts
+interface KeyValueStore {
+  get(key: string): string | null
+  set(key: string, value: string): void
+}
+
+class MemoryStore implements KeyValueStore { // 报错：Class 'MemoryStore' incorrectly implements interface 'KeyValueStore'.
+  get(key: string) {
+    return null
+  }
+}
+```
+
+## 抽象类
+
+不能直接 `new`，用来给子类提供共用的代码，并要求子类实现某些方法：
+
+```ts
+abstract class Shape {
+  abstract area(): number
+  describe() {
+    return `面积 ${this.area()}`
+  }
+}
+
+class Circle extends Shape {
+  constructor(private r: number) {
+    super()
+  }
+  area() {
+    return Math.PI * this.r ** 2
+  }
+}
+
+new Shape() // 报错：Cannot create an instance of an abstract class.
+```
+
+## 枚举
+
+```ts
+enum Status {
+  Active = "active",
+  Disabled = "disabled",
+}
+
+function setStatus(status: Status) {}
+
+setStatus(Status.Active)
+setStatus("active") // 报错：Argument of type '"active"' is not assignable to parameter of type 'Status'.
+```
+
+`enum` 有几个不方便的地方：不能直接传字符串、会生成运行时代码、在只删类型的工具里不能用。
+
+**新代码推荐用联合类型代替：**
+
+```ts
+// 只需要类型
+type Status = "active" | "disabled"
+
+function setStatus(status: Status) {}
+setStatus("active") // 直接传字符串
+```
+
+运行时也需要这些值时，用 `as const` 对象：
+
+```ts
+const Status = {
+  Active: "active",
+  Disabled: "disabled",
+} as const
+
+type StatusValue = (typeof Status)[keyof typeof Status] // "active" | "disabled"
+```
+
+## 速查
+
+| 想做什么 | 写法 |
+| --- | --- |
+| 只能内部访问 | `private`，真正私有用 `#` |
+| 子类也能访问 | `protected` |
+| 只读 | `readonly` |
+| 声明加赋值 | `constructor(public x: number)` |
+| 检查是否实现接口 | `implements` |
+| 必须由子类实现 | `abstract` |
+| 一组固定的值 | `"a" \| "b"`，或 `as const` 对象 |

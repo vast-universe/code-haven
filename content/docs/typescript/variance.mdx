@@ -1,0 +1,118 @@
+**`Dog` 能当 `Animal` 用；包了一层之后能不能，要看这一层是“产出” `T` 还是“接收” `T`。**
+
+```ts
+interface Animal { name: string }
+interface Dog extends Animal { bark(): void }
+```
+
+`Dog` 有 `Animal` 的全部属性，所以 `Dog` 能赋给 `Animal`。反过来不行。
+
+## 一句话规则
+
+**函数对“产出”的东西是同向的，对“接收”的东西是反向的。**
+
+| 位置 | 规则 | 例子 |
+| --- | --- | --- |
+| 返回值 | 同向（协变） | `() => Dog` 能赋给 `() => Animal` |
+| 参数 | 反向（逆变） | `(a: Animal) => void` 能赋给 `(d: Dog) => void` |
+
+## 返回值：同向
+
+```ts
+interface Animal { name: string }
+interface Dog extends Animal { bark(): void }
+
+let getAnimal = (): Animal => ({ name: "某只动物" })
+let getDog = (): Dog => ({ name: "旺财", bark() {} })
+
+getAnimal = getDog // 可以：要一只动物，给了一只狗
+getDog = getAnimal // 报错：Type '() => Animal' is not assignable to type '() => Dog'.
+```
+
+## 参数：反向
+
+```ts
+interface Animal { name: string }
+interface Dog extends Animal { bark(): void }
+
+let handleAnimal = (a: Animal) => console.log(a.name)
+let handleDog = (d: Dog) => d.bark()
+
+handleDog = handleAnimal // 可以：能处理任何动物，当然能处理狗
+handleAnimal = handleDog // 报错：Type '(d: Dog) => void' is not assignable to type '(a: Animal) => void'.
+```
+
+为什么第二行不行？`handleAnimal` 以后可能收到一只猫，猫不会 `bark()`。
+
+## 例外：方法写法会放宽
+
+```ts
+interface Animal { name: string }
+interface Dog extends Animal { bark(): void }
+
+interface WithMethod {
+  handle(animal: Animal): void // 方法写法：两个方向都允许
+}
+interface WithProperty {
+  handle: (animal: Animal) => void // 属性写法：严格检查
+}
+
+const a: WithMethod = { handle: (dog: Dog) => dog.bark() } // 能通过
+const b: WithProperty = { handle: (dog: Dog) => dog.bark() } // 报错：Type '(dog: Dog) => void' is not assignable to type '(animal: Animal) => void'.
+```
+
+**想要严格检查，接口里的函数用属性写法。**
+
+## 数组的坑
+
+```ts
+interface Animal { name: string }
+interface Dog extends Animal { bark(): void }
+interface Cat extends Animal { meow(): void }
+
+const dogs: Dog[] = []
+const animals: Animal[] = dogs // 可以
+
+animals.push({ name: "咪咪", meow() {} } as Cat) // 也可以
+dogs[0].bark() // 编译通过，运行时出错：dogs 里混进了一只猫
+```
+
+`animals` 和 `dogs` 是同一个数组。**只读取的数组参数，写成 `readonly`**，就没有这个问题：
+
+```ts
+interface Animal { name: string }
+
+function printNames(list: readonly Animal[]) {
+  list.forEach((a) => console.log(a.name))
+}
+```
+
+## 泛型也一样
+
+编译器会根据类型参数用在哪里，自动判断方向：
+
+```ts
+interface Animal { name: string }
+interface Dog extends Animal { bark(): void }
+
+type Getter<T> = () => T            // 只出现在返回值：同向
+type Setter<T> = (value: T) => void // 只出现在参数：反向
+
+declare let getDog: Getter<Dog>
+declare let setAnimal: Setter<Animal>
+
+const g: Getter<Animal> = getDog
+const s: Setter<Dog> = setAnimal
+```
+
+也可以用 `out`、`in` 写明：`interface Producer<out T>`、`interface Consumer<in T>`。业务代码一般用不到。
+
+## 速查
+
+| 情况 | 能不能赋值 |
+| --- | --- |
+| `Dog` → `Animal` | 能 |
+| `() => Dog` → `() => Animal` | 能 |
+| `(a: Animal) => void` → `(d: Dog) => void` | 能 |
+| `(d: Dog) => void` → `(a: Animal) => void` | 不能（方法写法例外） |
+| `Dog[]` → `Animal[]` | 能，但修改时不安全，参数用 `readonly` |

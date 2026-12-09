@@ -1,0 +1,140 @@
+**一句话：发射器把语法树交给一串转换器，每个只做一件事（删类型、降级语法、改模块格式），最后打印成代码。**
+
+源码：转换器的顺序写在 `tsc/internal/compiler/emitter.go` 的 `getScriptTransformers`，各个转换器在 `tsc/internal/transformers/` 下，打印在 `tsc/internal/printer/printer.go`。
+
+```text
+语法树
+  → 删掉 TS 语法          tstransforms/typeeraser.go
+  → 删掉没用的导入         tstransforms/importelision.go
+  → enum、namespace、参数属性   tstransforms/runtimesyntax.go
+  → JSX                   jsxtransforms
+  → 降级到 target 的版本   estransforms
+  → "use strict"
+  → 改写 import / export   moduletransforms
+  → 打印成 .js 和 .map
+另一条线：语法树 → 只保留类型 → .d.ts   transformers/declarations
+```
+
+**每个文件单独转换、单独打印，多个文件并行。**类型有错也能发射，除非开了 `noEmitOnError`。
+
+## target 决定经过几个转换器
+
+**降级转换器是一条链，`target` 越低，链越长**（`estransforms/definitions.go`）：
+
+```go filename="tsc/internal/transformers/estransforms/definitions.go"
+NewES2021Transformer = transformers.Chain(NewESNextTransformer, newLogicalAssignmentTransformer)
+NewES2020Transformer = transformers.Chain(NewES2021Transformer, newNullishCoalescingTransformer, newOptionalChainTransformer)
+NewES2019Transformer = transformers.Chain(NewES2020Transformer, newOptionalCatchTransformer)
+NewES2018Transformer = transformers.Chain(NewES2019Transformer, newObjectRestSpreadTransformer, ...)
+NewES2017Transformer = transformers.Chain(NewES2018Transformer, newAsyncTransformer)
+```
+
+`target` 是 ES2019，就要处理 ES2020 和 ES2021 引入的语法：`??`、`?.`、`||=`。用 7.0.2 实测：
+
+| target | `u?.name ?? used` | `async` | `#pin` |
+| --- | --- | --- | --- |
+| ES2022 | 原样 | 原样 | 原样 |
+| ES2019 | 三元表达式 | 原样 | `WeakMap` |
+| ES2016 | 三元表达式 | `__awaiter` 加生成器 | `WeakMap` |
+
+**最低只能到 ES2015**，`ES5` 在 7.0 里已经删掉了，`downlevelIteration` 也随之去掉。
+
+转换器只改语法。`arr.at(0)` 在语法上就是一次普通的方法调用，不会被处理，所以 **`lib` 不提供 polyfill**。
+
+## 删掉 TS 语法
+
+| 原来 | 输出 | 哪个转换器 |
+| --- | --- | --- |
+| 类型标注、泛型参数 | 删掉 | `typeeraser` |
+| `interface`、`type` | 整条删掉 | `typeeraser` |
+| `as`、`!`、`satisfies` | 只留表达式 | `typeeraser` |
+| `enum`、`namespace` | **生成**一段代码 | `runtimesyntax` |
+| 构造函数的参数属性 | **生成**赋值语句 | `runtimesyntax` |
+
+前三行只是删除，后两行要生成新代码，分在两个不同的转换器里。**这就是 Node 直接运行 `.ts`、`erasableSyntaxOnly` 不支持 `enum` 的原因**：它们只会删，不会生成。开了 `erasableSyntaxOnly`，`enum`、`namespace`、参数属性都报 `This syntax is not allowed when 'erasableSyntaxOnly' is enabled.`
+
+`enum` 实际生成的代码：
+
+```js
+export var Status;
+(function (Status) {
+    Status["Active"] = "active";
+    Status["Disabled"] = "disabled";
+})(Status || (Status = {}));
+```
+
+## 导入会被删掉吗
+
+```ts no-check
+import { User } from "./types"     // 只当类型用：删掉
+import { helper } from "./helper"  // 没用到：删掉
+import { used } from "./used"      // 当值用了：保留
+import "./side-effect"             // 保留
+```
+
+删不删要问检查器“这个名字有没有被当成值用”，所以 `importelision` 要用到检查器的结果。
+
+开了 `verbatimModuleSyntax`，这个转换器**根本不加入流水线**（`importElisionEnabled := !options.VerbatimModuleSyntax.IsTrue() && ...`），没写 `type` 的导入全部保留；只当类型用却没写 `type` 的，报 `'User' is a type and must be imported using a type-only import when 'verbatimModuleSyntax' is enabled.` 是不是类型由你写的 `type` 决定，Vite、esbuild 也能处理得和 `tsc` 一样。
+
+## 两个有意思的输出
+
+**低版本的私有字段变成 `WeakMap`：**
+
+```js
+_Account_pin.set(this, "0000");
+```
+
+**CommonJS 里调用导入的函数写成 `(0, fn)()`：**
+
+```js
+(0, format_1.formatName)(this.owner.name);
+```
+
+直接写 `format_1.formatName()` 会让函数里的 `this` 变成模块对象，用逗号表达式取出函数本身再调用，`this` 就和 ES Module 一样是 `undefined`。
+
+## 声明文件
+
+生成 `.d.ts` 要用检查器推断出的类型：
+
+```ts no-check
+export function createUser(name: string) {
+  return { id: Date.now(), name }
+}
+```
+
+生成：
+
+```ts no-check
+export declare function createUser(name: string): {
+    id: number;
+    name: string;
+};
+```
+
+所以生成声明文件比生成 JS 慢。`isolatedDeclarations` 要求导出的东西都写清类型，这样不用检查器、单个文件就能生成；上面的写法在它下面会报错。
+
+## 误区
+
+1. **以为 `target` 会补上缺少的 API**：只改语法，`at`、`toSorted` 要自己加 polyfill
+2. **以为 `enum` 和类型标注一样会被擦掉**：`enum` 要生成代码，只会擦类型的工具处理不了
+3. **以为没用到的导入总会被删**：开了 `verbatimModuleSyntax` 就全部保留，只当类型用的要写 `import type`
+
+## 进阶：自定义转换器
+
+5.x 可以给 `program.emit` 传自己的转换器（比如删掉所有 `console.log`）。**7.0 和 7.1 的 API 都不支持自定义转换器**，7.1 的 `emit` 只接受“输出哪些文件”这一个参数。需要的话有两条路：
+
+- 继续用 6.0 的 API（`@typescript/typescript6`）
+- 放到打包工具里做，比如 Babel、SWC、esbuild 的插件
+
+## 速查
+
+| 问题 | 答案 |
+| --- | --- |
+| 流水线在哪 | `compiler/emitter.go` 的 `getScriptTransformers` |
+| 顺序 | 删类型 → 删导入 → enum 等 → JSX → 降级 → 模块 |
+| target | 每低一个版本多一段降级，最低 ES2015 |
+| 只删除的语法 | 类型、`interface`、`as`，所有工具都能处理 |
+| 要生成代码的 | `enum`、`namespace`、参数属性，`erasableSyntaxOnly` 禁止 |
+| 导入省略 | 要问检查器；`verbatimModuleSyntax` 时不做 |
+| 声明文件 | 要用检查器的推断结果；`isolatedDeclarations` 免去这一步 |
+| 自定义转换器 | 7.x 不支持，用 6.0 API 或打包工具插件 |

@@ -1,11 +1,19 @@
-Service Worker 是运行在页面和网络之间的一段脚本：页面发出的请求会先经过它，它可以直接从缓存返回、去网络请求，或者两者结合。靠它，网站可以离线访问、秒开，还能接收推送通知。它也是 PWA（可安装的网页应用）的基础。
+**Service Worker 是页面和网络之间的一段脚本：请求先经过它，它决定从缓存还是网络返回。静态资源缓存优先，HTML 网络优先，新版本要等旧页面关闭才接管。**
+
+```js filename="public/sw.js"
+self.addEventListener("fetch", (event) => {
+  event.respondWith(caches.match(event.request).then((cached) => cached ?? fetch(event.request)))
+})
+```
+
+靠它网站能离线访问、秒开、接收推送，它也是 PWA 的基础。
 
 ## 它是什么
 
-- 运行在独立的线程里，和 [Web Worker](/docs/javascript/web-worker) 一样不能访问 DOM
-- 页面关闭后，它也可以被浏览器唤醒处理推送等事件；空闲时会被浏览器停掉，所以不能在全局变量里保存状态
-- 只能在 HTTPS 下使用（localhost 除外），因为它能拦截所有请求，权力很大
-- 它控制的范围（scope）由脚本所在的路径决定：`/sw.js` 能控制整个网站，`/app/sw.js` 默认只能控制 `/app/` 下的页面
+- 独立线程，和 Web Worker 一样不能访问 DOM
+- 页面关了也能被唤醒处理推送；空闲时会被停掉，**不能在全局变量里存状态**
+- 只能在 HTTPS 下（localhost 除外），因为它能拦截所有请求
+- 控制范围由脚本路径决定：`/sw.js` 管整站，`/app/sw.js` 默认只管 `/app/`
 
 ## 注册
 
@@ -14,7 +22,7 @@ if ("serviceWorker" in navigator) {
   window.addEventListener("load", async () => {
     try {
       const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" })
-      console.log("注册成功，控制范围：", registration.scope)
+      console.log("控制范围：", registration.scope)
     } catch (error) {
       console.error("注册失败：", error)
     }
@@ -22,30 +30,26 @@ if ("serviceWorker" in navigator) {
 }
 ```
 
-等页面加载完再注册，避免和首屏资源抢带宽。`sw.js` 要放在网站根目录，在 Next.js 里就是 `public/sw.js`。
+等页面加载完再注册，别和首屏抢带宽。Next.js 里放 `public/sw.js`。
 
 ## 生命周期
 
 ```text
-注册 → 下载、解析 → install（安装）→ waiting（等待）→ activate（激活）→ 控制页面
+注册 → 下载解析 → install → waiting → activate → 控制页面
 ```
 
 | 阶段 | 发生了什么 | 适合做什么 |
 | --- | --- | --- |
-| `install` | 新的 Service Worker 第一次被安装 | 预缓存核心资源 |
-| `waiting` | 已经装好，但旧版本还在控制打开着的页面 | 等待，或者提示用户刷新 |
-| `activate` | 旧版本不再控制任何页面，新版本接管 | 清理旧版本的缓存 |
-| 控制页面 | 拦截页面的请求 | 处理 `fetch` 事件 |
+| `install` | 新版本第一次安装 | 预缓存核心资源 |
+| `waiting` | 装好了，旧版本还控制着打开的页面 | 等待，或提示刷新 |
+| `activate` | 旧版本不再控制任何页面 | 清理旧缓存 |
+| 控制页面 | 拦截请求 | 处理 `fetch` |
 
-### 为什么新版本要等待
+**为什么要等**：新版本一装好就接管已打开的页面，同一页面可能一半资源是旧的、一半是新的。所以要等**所有**旧页面关闭。只刷新不够，刷新时新页面又被旧版本接管了。
 
-假设旧版本缓存的是旧的 JS，新版本缓存的是新的 JS。如果新版本一安装就接管已经打开的页面，同一个页面里就可能一半资源是旧的、一半是新的，出现各种奇怪的错误。所以默认情况下，**要等所有被旧版本控制的页面都关闭**，新版本才会激活。只刷新页面是不够的，因为刷新时旧页面还没完全关掉，新页面又被旧版本接管了。
+**第一次访问不会被控制**：页面加载在注册之前。想激活后马上控制当前页面，在 `activate` 里 `self.clients.claim()`。
 
-### 第一次访问时不会被控制
-
-第一次打开页面时，页面加载在 Service Worker 注册之前，所以这一次的请求不会被拦截。下次访问才会生效。想让它激活后马上控制当前页面，在 `activate` 里调用 `self.clients.claim()`。
-
-## 缓存核心资源
+## 预缓存和清理
 
 ```js filename="public/sw.js"
 const VERSION = "v2"
@@ -53,7 +57,7 @@ const CACHE_NAME = `static-${VERSION}`
 const PRECACHE_URLS = ["/", "/offline.html", "/styles.css", "/logo.svg"]
 
 self.addEventListener("install", (event) => {
-  // waitUntil：等这些资源都缓存好，才算安装成功；有一个失败，整个安装就失败
+  // 都缓存好才算安装成功，有一个失败整个安装失败
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)))
 })
 
@@ -68,31 +72,24 @@ self.addEventListener("activate", (event) => {
 })
 ```
 
-`caches` 是 Cache Storage，专门用来存请求和响应。版本号变了，`activate` 时就把旧版本的缓存清掉。
-
-## 拦截请求和缓存策略
+## 缓存策略
 
 ```js filename="public/sw.js"
 self.addEventListener("fetch", (event) => {
   const { request } = event
-  if (request.method !== "GET") return // 只处理 GET，其他的直接走网络
-
+  if (request.method !== "GET") return
   const url = new URL(request.url)
-  if (url.origin !== location.origin) return // 跨域请求不处理
+  if (url.origin !== location.origin) return
 
-  if (request.mode === "navigate") {
-    event.respondWith(networkFirst(request)) // 页面：优先拿最新的
-  } else if (/\.(css|js|png|jpg|svg|woff2)$/.test(url.pathname)) {
-    event.respondWith(cacheFirst(request)) // 静态资源：优先用缓存
-  } else if (url.pathname.startsWith("/api/")) {
-    event.respondWith(staleWhileRevalidate(request, event)) // 接口：先用缓存，后台更新
-  }
+  if (request.mode === "navigate") event.respondWith(networkFirst(request))
+  else if (/\.(css|js|png|jpg|svg|woff2)$/.test(url.pathname)) event.respondWith(cacheFirst(request))
+  else if (url.pathname.startsWith("/api/")) event.respondWith(staleWhileRevalidate(request, event))
 })
 ```
 
-没有调用 `respondWith` 的请求，浏览器会按正常的方式去网络请求。
+没调 `respondWith` 的请求照常走网络。
 
-### 缓存优先
+**缓存优先**，适合带哈希的静态资源（内容变了文件名也变）：
 
 ```js
 async function cacheFirst(request) {
@@ -101,15 +98,13 @@ async function cacheFirst(request) {
   const response = await fetch(request)
   if (response.ok) {
     const cache = await caches.open(CACHE_NAME)
-    cache.put(request, response.clone()) // 响应体只能读一次，存一份副本
+    cache.put(request, response.clone()) // 响应体只能读一次
   }
   return response
 }
 ```
 
-适合文件名带哈希的静态资源，比如 `app.3f9a.js`，内容变了文件名也会变。
-
-### 网络优先
+**网络优先**，适合 HTML 和重要接口：
 
 ```js
 async function networkFirst(request) {
@@ -119,15 +114,12 @@ async function networkFirst(request) {
     cache.put(request, response.clone())
     return response
   } catch {
-    // 断网了：用缓存，缓存也没有就显示离线页面
     return (await caches.match(request)) ?? (await caches.match("/offline.html"))
   }
 }
 ```
 
-适合 HTML 页面和需要最新数据的接口。
-
-### 先用缓存，后台更新
+**先用缓存，后台更新**，适合头像、配置、不要求实时的列表：
 
 ```js
 async function staleWhileRevalidate(request, event) {
@@ -137,37 +129,27 @@ async function staleWhileRevalidate(request, event) {
     if (response.ok) cache.put(request, response.clone())
     return response
   })
-  event.waitUntil(network.catch(() => {})) // 让 Service Worker 等后台更新完成，不要提前被停掉
+  event.waitUntil(network.catch(() => {})) // 别在后台更新完成前被停掉
   return cached ?? network
 }
 ```
 
-立刻返回缓存（可能有点旧），同时在后台请求最新的数据更新缓存，下次访问就是新的。适合头像、配置、不要求绝对实时的列表。
-
-### 选哪种
-
-| 策略 | 速度 | 数据新鲜度 | 适合 |
+| 策略 | 速度 | 新鲜度 | 适合 |
 | --- | --- | --- | --- |
 | 缓存优先 | 最快 | 可能旧 | 带哈希的静态资源、字体 |
-| 网络优先 | 取决于网络 | 最新，断网时降级 | HTML 页面、重要接口 |
-| 先用缓存后台更新 | 快 | 下次访问才是新的 | 不要求实时的数据 |
-| 只走网络 | 取决于网络 | 最新 | 支付、登录等不能缓存的请求 |
+| 网络优先 | 看网络 | 最新，断网降级 | HTML、重要接口 |
+| 先缓存后更新 | 快 | 下次才新 | 不要求实时的数据 |
+| 只走网络 | 看网络 | 最新 | 支付、登录 |
 
 ## 版本更新
 
-### 浏览器什么时候检查更新
+**每次访问被控制的页面，浏览器重新请求 `sw.js`，有任何字节不同就当新版本安装。** 检查时绕过 HTTP 缓存，最长 24 小时一定检查一次，也可以手动 `registration.update()`。
 
-- 每次访问被控制的页面时，浏览器会重新请求 `sw.js`，内容有任何字节不同，就当成新版本安装
-- 检查更新时会绕过 HTTP 缓存，最长不超过 24 小时一定会检查一次
-- 也可以手动调用 `registration.update()`
-
-### 提示用户刷新
-
-常见的做法是：发现新版本在等待，就提示“有新版本，点击刷新”，用户点了再让新版本立刻激活：
+**提示用户刷新**：发现新版本在等，提示“有新版本”，用户点了再立刻激活：
 
 ```js filename="public/sw.js"
 self.addEventListener("message", (event) => {
-  if (event.data === "SKIP_WAITING") self.skipWaiting() // 跳过等待，立刻激活
+  if (event.data === "SKIP_WAITING") self.skipWaiting()
 })
 ```
 
@@ -177,14 +159,13 @@ const registration = await navigator.serviceWorker.register("/sw.js")
 registration.addEventListener("updatefound", () => {
   const worker = registration.installing
   worker?.addEventListener("statechange", () => {
-    // 新版本装好了，而且当前页面已经被旧版本控制：说明是更新，而不是第一次安装
+    // 装好了且当前页面已被旧版本控制：是更新，不是第一次安装
     if (worker.state === "installed" && navigator.serviceWorker.controller) {
       showUpdateToast(() => worker.postMessage("SKIP_WAITING"))
     }
   })
 })
 
-// 新版本接管后刷新页面，让页面也用上新的资源
 let refreshing = false
 navigator.serviceWorker.addEventListener("controllerchange", () => {
   if (refreshing) return
@@ -193,16 +174,23 @@ navigator.serviceWorker.addEventListener("controllerchange", () => {
 })
 ```
 
-不提示、直接在 `install` 里调用 `skipWaiting()` 也可以，但要确保新旧版本的资源混用不会出问题。
+也可以直接在 `install` 里 `skipWaiting()`，但要确保新旧资源混用没问题。
 
-## 推送和后台同步
+## 常见误区
 
-- **推送通知**：用户授权后，服务器通过浏览器厂商的推送服务发消息，Service Worker 收到 `push` 事件，再用 `self.registration.showNotification()` 显示通知。页面关着也能收到
-- **后台同步**：断网时提交的表单，等网络恢复后由 Service Worker 自动重发。目前主要是 Chromium 内核的浏览器支持
+1. **用缓存优先缓存 HTML**：页面永远从缓存取，新资源地址永远加载不到，用户一直看旧版本。HTML 用网络优先；`sw.js` 本身不要设长缓存
+2. **想停用就删掉 `sw.js`**：已安装的还会继续工作。发布一个“自杀”版本，在 `activate` 里清缓存并注销，或页面里 `registration.unregister()`
+3. **缓存没有 CORS 头的跨域资源**：是不透明响应，看不到状态码，配额按很大的体积计算。尽量只缓存同源资源
+4. **在全局变量里存状态**：Service Worker 空闲会被停掉，状态丢失
+5. **以为刷新一下新版本就生效**：要等所有旧页面关闭，或者 `skipWaiting`
 
-## 可安装的网页应用
+## 进阶
 
-再加一个 manifest 文件，网站就能像应用一样安装到桌面或手机主屏幕：
+**推送通知**：用户授权后，服务器通过浏览器厂商的推送服务发消息，Service Worker 收到 `push` 事件，用 `self.registration.showNotification()` 显示，页面关着也能收到。
+
+**后台同步**：断网时提交的表单，网络恢复后自动重发，目前主要 Chromium 支持。
+
+**可安装的网页应用**：再加一个 manifest，就能安装到桌面或主屏幕：
 
 ```json filename="public/manifest.json"
 {
@@ -219,36 +207,21 @@ navigator.serviceWorker.addEventListener("controllerchange", () => {
 }
 ```
 
-在 Next.js 里也可以用 `app/manifest.ts` 生成这个文件。
+Next.js 里也可以用 `app/manifest.ts` 生成。手写缓存逻辑容易出错，实际项目用 Workbox；Next.js 可以用基于它的 Serwist。
 
-手写缓存逻辑容易出错，实际项目常用 Workbox 生成 Service Worker；Next.js 项目可以用 Serwist 这类基于 Workbox 的插件。
+**调试**：DevTools 的 Application 面板。Service workers 里勾 Update on reload（每次刷新装新版本）、Bypass for network（跳过 Service Worker）、手动注销；Cache storage 看缓存；Storage 里 Clear site data 一键清空。
 
-## 调试
+## 速查
 
-Chrome DevTools 的 Application 面板：
-
-- **Service workers**：查看状态，勾选 Update on reload 让每次刷新都安装新版本，Bypass for network 让请求跳过 Service Worker，还可以手动注销
-- **Cache storage**：查看和删除缓存的内容
-- **Storage**：Clear site data 一键清空所有数据
-
-## 常见问题
-
-### 用户一直看到旧版本
-
-最常见的原因是用缓存优先的策略缓存了 HTML 页面：页面永远从缓存里取，新版本的资源地址就永远加载不到。HTML 要用网络优先。另外 `sw.js` 本身不要设置长时间的 HTTP 缓存。
-
-### 不再需要 Service Worker 了怎么办
-
-直接删掉 `sw.js` 不够，已经安装的还会继续工作。要发布一个“自杀”版本：在 `activate` 里清空缓存并注销自己，或者在页面里调用 `registration.unregister()`。
-
-### 跨域资源缓存后占用空间很大
-
-用 `no-cors` 请求的跨域资源（比如没有 CORS 头的 CDN 图片）是“不透明响应”，看不到状态码，浏览器会按很大的体积计算占用的配额。尽量只缓存同源资源，或者让 CDN 返回 CORS 响应头。
-
-## 小结
-
-- Service Worker 拦截页面的请求，只能在 HTTPS 下使用，控制范围由脚本路径决定
-- 生命周期：install 预缓存，waiting 等旧页面关闭，activate 清理旧缓存
-- 缓存策略：静态资源缓存优先，HTML 网络优先，普通数据先用缓存后台更新
-- 更新：发现新版本在等待就提示用户，用户确认后 `skipWaiting`，在 `controllerchange` 里刷新
-- 不要用缓存优先缓存 HTML；用 DevTools 的 Application 面板调试
+| 想做什么 | 写法 |
+| --- | --- |
+| 注册 | `navigator.serviceWorker.register("/sw.js")` |
+| 预缓存 | `install` + `cache.addAll` |
+| 清旧缓存 | `activate` + `caches.delete` |
+| 马上控制页面 | `self.clients.claim()` |
+| 拦截请求 | `fetch` + `event.respondWith` |
+| 静态资源 | 缓存优先 |
+| HTML | 网络优先 + 离线页 |
+| 立刻激活新版本 | `self.skipWaiting()` |
+| 新版本接管后刷新 | `controllerchange` |
+| 停用 | 发“自杀”版本或 `unregister()` |

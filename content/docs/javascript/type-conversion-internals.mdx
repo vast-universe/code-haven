@@ -1,64 +1,62 @@
-[数据类型](/docs/javascript/data-types) 里列了类型转换的结果，这一篇讲规则本身。规范定义了几个“抽象操作”，所有隐式转换都是调用它们完成的。搞懂之后，`[] == ![]` 这类题就能自己推出来。
+**所有隐式转换都是调用四个“抽象操作”完成的：ToPrimitive、ToNumber、ToString、ToBoolean。记住它们，`[] == ![]` 这类题就能自己推出来。**
+
+```js
+[] == ![] // true
+// ![] 是 false → [] == false → [] == 0 → "" == 0 → 0 == 0
+```
 
 ## 四个抽象操作
 
-| 抽象操作 | 作用 | 什么时候用到 |
+| 操作 | 作用 | 什么时候用 |
 | --- | --- | --- |
-| ToPrimitive | 对象转成原始值 | 对象参与运算、比较、拼接时 |
-| ToNumber | 转成数字 | 减乘除、比较大小、宽松相等 |
-| ToString | 转成字符串 | 字符串拼接、模板字符串、作为属性名 |
-| ToBoolean | 转成布尔值 | `if`、`!`、三目运算、逻辑运算 |
+| ToPrimitive | 对象转原始值 | 对象参与运算、比较、拼接 |
+| ToNumber | 转数字 | 减乘除、比较大小、`==` |
+| ToString | 转字符串 | 拼接、模板字符串、属性名 |
+| ToBoolean | 转布尔 | `if`、`!`、三元、逻辑运算 |
 
-ToBoolean 最简单：只有 8 个假值，其余都是 `true`。对象永远是 `true`，不会调用 ToPrimitive。
+**ToBoolean 最简单**：只有 8 个假值，对象永远是 `true`，不会调用 ToPrimitive。
 
 ## ToPrimitive
 
-### 转换顺序
+**对象转原始值时带一个提示（hint）：**
 
-对象要变成原始值时，会带上一个提示（hint），表示更想要什么类型：
+- `"number"`：数学运算、比较大小
+- `"string"`：`String(obj)`、模板字符串、属性名
+- `"default"`：`+` 和 `==`
 
-- `"number"`：用于数学运算、比较大小
-- `"string"`：用于 `String(obj)`、模板字符串、作为属性名
-- `"default"`：用于加号和 `==`，不确定要什么
+**步骤：**
 
-转换步骤：
+1. 有 `Symbol.toPrimitive` 就调它，传入 hint
+2. hint 是 `"string"`：先 `toString()`，不是原始值再 `valueOf()`
+3. 否则顺序反过来：先 `valueOf()`，再 `toString()`
+4. 都不行就报 `TypeError`
 
-1. 对象有 `Symbol.toPrimitive` 方法，就调用它，把 hint 传进去
-2. 否则 hint 是 `"string"` 时，先调 `toString()`，结果不是原始值再调 `valueOf()`
-3. hint 是 `"number"` 或 `"default"` 时，顺序反过来：先 `valueOf()`，再 `toString()`
-4. 两个都没返回原始值，抛出 `TypeError`
-
-普通对象和数组的 `valueOf()` 返回自己，不是原始值，所以最后用的都是 `toString()`：
+普通对象和数组的 `valueOf()` 返回自己，所以最后用的都是 `toString()`：
 
 ```js
-const list = [1, 2]
-list.valueOf() === list // true：返回自己
-list.toString() // "1,2"
-String([]) // ""
-String({}) // "[object Object]"
+String([])     // ""
+String([1, 2]) // "1,2"
+String({})     // "[object Object]"
 ```
 
-### 自己控制转换
+**自己控制：**
 
 ```js
 const price = {
   amount: 99,
   [Symbol.toPrimitive](hint) {
-    if (hint === "string") return `¥${this.amount}`
-    return this.amount
+    return hint === "string" ? `¥${this.amount}` : this.amount
   },
 }
 
 String(price) // "¥99"
-price * 2 // 198
-price + 1 // 100：hint 是 "default"，返回了数字
+price * 2     // 198
+price + 1     // 100
 ```
 
-`Date` 是个例外：hint 为 `"default"` 时它按 `"string"` 处理，所以 `new Date() + 1` 是字符串拼接。
+`Date` 例外：hint 为 `"default"` 时按 `"string"` 处理，所以 `new Date() + 1` 是拼接。
 
-## ToNumber 和 ToString
-
-### 转成数字
+## ToNumber
 
 | 值 | 结果 |
 | --- | --- |
@@ -66,123 +64,96 @@ price + 1 // 100：hint 是 "default"，返回了数字
 | `null` | `0` |
 | `true` / `false` | `1` / `0` |
 | `""`、`"   "` | `0` |
-| `" 12 "` | `12`，首尾空白会被去掉 |
+| `" 12 "` | `12` |
 | `"0x10"`、`"1e3"` | `16`、`1000` |
 | `"12px"` | `NaN` |
-| `[]` | `0`，先变成 `""` |
-| `[5]` | `5`，先变成 `"5"` |
-| `[1, 2]` | `NaN`，先变成 `"1,2"` |
-| `{}` | `NaN`，先变成 `"[object Object]"` |
-| `Symbol()` | 抛出 `TypeError` |
+| `[]` / `[5]` / `[1, 2]` | `0` / `5` / `NaN` |
+| `{}` | `NaN` |
+| `Symbol()` | `TypeError` |
 
-对象转数字 = 先 ToPrimitive（hint 是 number），再对结果做 ToNumber。
+**对象转数字 = 先 ToPrimitive，再 ToNumber。** `parseInt("12px")` 是 `12`，它是另一套“从头解析到不能解析为止”的规则。
 
-`Number("12px")` 是 `NaN`，`parseInt("12px")` 是 `12`：`parseInt` 从头解析到不能解析为止，和 ToNumber 是两套规则。
-
-### 转成字符串
+## ToString
 
 ```js
-String(null) // "null"
-String(undefined) // "undefined"
-String(-0) // "0"
-String([1, [2, 3]]) // "1,2,3"：嵌套数组会一起展开再用逗号连接
-String([null, undefined]) // ","：null 和 undefined 变成空字符串
-String(Symbol("id")) // "Symbol(id)"：显式转换可以
-"" + Symbol("id") // TypeError：隐式转换不行
+String(null)              // "null"
+String(-0)                // "0"
+String([1, [2, 3]])       // "1,2,3"
+String([null, undefined]) // ","
+String(Symbol("id"))      // "Symbol(id)"
+"" + Symbol("id")         // TypeError：隐式转不行
 ```
 
-## 加号的规则
+## 加号
 
-加号是唯一一个既能做加法、又能做拼接的运算符，步骤是：
-
-1. 两边都做 ToPrimitive（hint 是 default）
-2. 只要有一边是字符串，两边都 ToString，然后拼接
-3. 否则两边都 ToNumber，然后相加
+1. 两边 ToPrimitive（hint 是 default）
+2. **有一边是字符串，就都转字符串拼接**
+3. 否则都转数字相加
 
 ```js
-const empty = []
-
-1 + "2" // "12"
-1 + null // 1：null 变成 0
-"1" + null // "1null"
+1 + "2"     // "12"
+1 + null    // 1
+"1" + null  // "1null"
 true + true // 2
-empty + empty // ""：两个 "" 拼接
-empty + {} // "[object Object]"
-1 + [2] // "12"：[2] 先变成 "2"
+;[] + []    // ""
+;[] + {}    // "[object Object]"
+1 + [2]     // "12"
 ```
 
-经典的坑：在浏览器控制台直接输入 `{} + []`，结果是 `0`。开头的 `{}` 被当成了空代码块，实际执行的是 `+[]`，也就是把 `[]` 转成数字。
+## 宽松相等
 
-## 宽松相等的算法
-
-`a == b` 的判断步骤：
-
-1. 类型相同：直接按 `===` 比较
-2. `null` 和 `undefined` 互相相等，和其他任何值都不相等
-3. 数字和字符串：把字符串转成数字
-4. 有一边是布尔值：把布尔值转成数字，`true` 是 1，`false` 是 0
-5. 对象和原始值：把对象 ToPrimitive
-6. 重复上面的步骤，直到类型相同
-
-用它来推几道题：
+1. 类型相同：按 `===`
+2. **`null` 和 `undefined` 互相相等，和其他都不等**
+3. 数字和字符串：字符串转数字
+4. 有布尔值：布尔转数字
+5. 对象和原始值：对象 ToPrimitive
+6. 重复直到类型相同
 
 ```js
-const arr = []
-
-arr == false
-// 第 4 步：false 变成 0，即 arr == 0
-// 第 5 步：arr 变成 ""，即 "" == 0
-// 第 3 步："" 变成 0，即 0 == 0，结果 true
-
-arr == !arr
-// 先算 !arr：对象是真值，所以是 false，变成 arr == false，结果 true
-
-null == 0 // false：第 2 步，null 只和 undefined 相等
-"1" == 1 // true
-NaN == NaN // false：NaN 和谁都不相等
+[] == false // true：false→0，[]→""，""→0
+null == 0   // false：第 2 步
+"1" == 1    // true
+NaN == NaN  // false
 ```
 
-## 比较大小的规则
-
-大于、小于这类比较：
+## 比较大小
 
 - 两边先 ToPrimitive（hint 是 number）
-- 两边都是字符串：按字符的编码逐个比较
-- 否则都转成数字比较
+- **两边都是字符串：按字符编码逐个比**
+- 否则都转数字
 
 ```js
-"10" < "9" // true：都是字符串，比较 "1" 和 "9"
-"10" < 9 // false：一边是数字，变成 10 < 9
-null >= 0 // true：null 转成 0
-null == 0 // false：== 不会把 null 转成数字
-undefined >= 0 // false：undefined 转成 NaN
+"10" < "9"     // true：比的是 "1" 和 "9"
+"10" < 9       // false
+null >= 0      // true：null 转成 0
+null == 0      // false：== 不把 null 转数字
+undefined >= 0 // false：转成 NaN
 ```
 
-## 常见问题
+## 常见误区
 
-### 比较数字字符串
+1. **比较输入框里的数字**：都是字符串，`"10"` 比 `"9"` 小，先转数字
+2. **用对象做属性名**：都变成 `"[object Object]"`，互相覆盖，用 `Map`
 
-从输入框、URL 拿到的都是字符串，比较前先转成数字，否则 `"10"` 会被判断成比 `"9"` 小。
+   ```js
+   const cache = {}
+   cache[{ id: 1 }] = "A"
+   cache[{ id: 2 }] = "B"
+   Object.keys(cache) // ["[object Object]"]
+   ```
 
-### 用对象做属性名
+3. **控制台输入 `{} + []` 得到 `0`**：开头的 `{}` 被当成代码块，实际执行的是 `+[]`
+4. **以为 `null >= 0` 为真所以 `null == 0` 也真**：`==` 对 `null` 有单独的规则
 
-对象作为属性名时会 ToString，所有普通对象都变成 `"[object Object]"`，互相覆盖：
+## 速查
 
-```js
-const cache = {}
-const a = { id: 1 }
-const b = { id: 2 }
-cache[a] = "A"
-cache[b] = "B"
-cache[a] // "B"
-```
-
-想用对象做键，用 `Map`，见 [Map 和 Set](/docs/javascript/map-and-set)。
-
-## 小结
-
-- 隐式转换都是调用 ToPrimitive、ToNumber、ToString、ToBoolean 完成的
-- 对象转原始值：先看 `Symbol.toPrimitive`，再按 hint 决定 `valueOf` 和 `toString` 的顺序
-- 加号只要有一边是字符串就拼接，否则相加
-- `==` 会把布尔值、字符串转成数字，把对象转成原始值；`null` 只等于 `undefined`
-- 比较大小时两边都是字符串，就按字符逐个比较
+| 表达式 | 结果 | 原因 |
+| --- | --- | --- |
+| `[] + []` | `""` | 都转 `""` 再拼接 |
+| `[] + {}` | `"[object Object]"` | 有字符串就拼接 |
+| `[] == false` | `true` | 都变成 `0` |
+| `[] == ![]` | `true` | 同上 |
+| `null == 0` | `false` | `null` 只等于 `undefined` |
+| `null >= 0` | `true` | 比较大小时转成 `0` |
+| `"10" < "9"` | `true` | 字符串逐字比 |
+| `new Date() + 1` | 字符串 | Date 的 default 按 string |

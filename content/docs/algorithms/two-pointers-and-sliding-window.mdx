@@ -1,283 +1,90 @@
-双指针用两个下标在数组或字符串上移动，代替暴力的双重循环，把 O(n²) 降到 O(n)。滑动窗口是双指针的一种：两个指针围出一个区间，像窗口一样在数据上滑动，专门解决“满足条件的连续子数组或子串”问题。
+**双指针用两个下标代替两层循环，把 O(n²) 降到 O(n)。**三种常见形式：
+
+| 形式 | 怎么走 | 典型题 |
+| --- | --- | --- |
+| 相向双指针 | 从两头往中间 | 有序数组两数之和、盛水最多、三数之和 |
+| 同向双指针 | 快的遍历，慢的记录写入位置 | 移动零、去重 |
+| 滑动窗口 | 右边扩大，左边收缩 | 最长无重复子串、最小覆盖子串 |
 
 ## 相向双指针
 
-两个指针分别从两头出发，往中间走。前提通常是数组**有序**，或者问题本身关于两端对称。
-
-### 有序数组的两数之和
+**通常要求有序，每一步排除一个元素。**
 
 ```js
 function twoSumSorted(nums, target) {
-  let left = 0
-  let right = nums.length - 1
-  while (left < right) {
-    const sum = nums[left] + nums[right]
-    if (sum === target) return [left, right]
-    if (sum < target) left++ // 和太小，左边换一个更大的
-    else right-- // 和太大，右边换一个更小的
+  let l = 0
+  let r = nums.length - 1
+  while (l < r) {
+    const sum = nums[l] + nums[r]
+    if (sum === target) return [l, r]
+    if (sum < target) l++
+    else r--
   }
-  return null
+  return []
 }
 ```
 
-为什么可以放心地移动：如果和太小，`nums[left]` 和当前最大的 `nums[right]` 加起来都不够，它和其他任何数加起来更不够，可以把它排除掉。每一步都排除一个元素，所以是 O(n)。
-
-### 盛水最多的容器
-
-数组里每个数是一条竖线的高度，选两条线和 x 轴组成容器，求最多能装多少水：
-
-```js
-function maxArea(heights) {
-  let left = 0
-  let right = heights.length - 1
-  let best = 0
-  while (left < right) {
-    const area = Math.min(heights[left], heights[right]) * (right - left)
-    best = Math.max(best, area)
-    if (heights[left] < heights[right]) left++ // 移动较矮的那一边
-    else right--
-  }
-  return best
-}
-
-maxArea([1, 8, 6, 2, 5, 4, 8, 3, 7]) // 49
-```
-
-面积由较矮的那条线决定。如果移动较高的那条，宽度变小、高度不会超过较矮的那条，面积只会更小；只有移动较矮的那条，才有可能变大。
-
-### 三数之和
-
-找出所有和为 0、且不重复的三元组。先排序，固定一个数，剩下的两个数用相向双指针找：
-
-```js
-function threeSum(nums) {
-  const a = [...nums].sort((x, y) => x - y)
-  const result = []
-  for (let i = 0; i < a.length - 2; i++) {
-    if (a[i] > 0) break // 最小的都大于 0，后面不可能凑出 0
-    if (i > 0 && a[i] === a[i - 1]) continue // 跳过重复的第一个数
-    let left = i + 1
-    let right = a.length - 1
-    while (left < right) {
-      const sum = a[i] + a[left] + a[right]
-      if (sum === 0) {
-        result.push([a[i], a[left], a[right]])
-        while (left < right && a[left] === a[left + 1]) left++ // 跳过重复
-        while (left < right && a[right] === a[right - 1]) right--
-        left++
-        right--
-      } else if (sum < 0) {
-        left++
-      } else {
-        right--
-      }
-    }
-  }
-  return result
-}
-
-threeSum([-1, 0, 1, 2, -1, -4]) // [[-1, -1, 2], [-1, 0, 1]]
-```
-
-O(n²)。去重是这道题的难点：排序之后，相同的数挨在一起，遇到和上一个相同的就跳过。
-
-### 反转和回文
-
-反转字符串、判断回文，都是两头往中间走，见 [数组和字符串](/docs/algorithms/arrays-and-strings)。
+**三数之和**：排序，固定一个数，剩下的用相向双指针；跳过相同的数来去重。
 
 ## 同向双指针
 
-两个指针从同一边出发，一个快、一个慢。
-
-### 移动零
-
-把所有的 0 移到末尾，其他元素保持原来的顺序，原地操作：
-
 ```js
 function moveZeroes(nums) {
-  let slow = 0 // slow 左边都是非零的数
+  let slow = 0
   for (let fast = 0; fast < nums.length; fast++) {
-    if (nums[fast] !== 0) {
-      ;[nums[slow], nums[fast]] = [nums[fast], nums[slow]]
-      slow++
-    }
+    if (nums[fast] !== 0) [nums[slow++], nums[fast]] = [nums[fast], nums[slow]]
   }
-  return nums
 }
-
-moveZeroes([0, 1, 0, 3, 12]) // [1, 3, 12, 0, 0]
 ```
-
-删除有序数组的重复项也是这个模式。链表上的快慢指针（找中点、判环）见 [链表](/docs/algorithms/linked-list)。
-
-### 判断子序列
-
-`s` 是不是 `t` 的子序列（字符按顺序出现，不要求连续）：
-
-```js
-function isSubsequence(s, t) {
-  let i = 0
-  for (let j = 0; j < t.length && i < s.length; j++) {
-    if (s[i] === t[j]) i++
-  }
-  return i === s.length
-}
-
-isSubsequence("ace", "abcde") // true
-```
-
-模糊搜索（输入 `ucb` 能匹配到 `useCallback`）就是基于这个想法，见 [前端里的算法](/docs/algorithms/frontend-algorithms)。
 
 ## 滑动窗口
 
-### 固定长度的窗口
-
-长度为 k 的连续子数组的最大和。窗口每往右移一格，加上新进来的、减去出去的，不用每次重新求和：
+**右边界不断扩大；窗口不满足条件时，收缩左边界。每个元素进出各一次，O(n)。**
 
 ```js
-function maxSumOfK(nums, k) {
-  let sum = 0
-  for (let i = 0; i < k; i++) sum += nums[i]
-  let best = sum
-  for (let i = k; i < nums.length; i++) {
-    sum += nums[i] - nums[i - k]
-    best = Math.max(best, sum)
-  }
-  return best
-}
-```
-
-### 可变长度的窗口
-
-窗口的大小不固定：右边界不断扩大，窗口不满足条件时，收缩左边界。
-
-**无重复字符的最长子串**：
-
-```js
+// 最长的无重复字符子串
 function lengthOfLongestSubstring(s) {
-  const last = new Map() // 字符 → 最后一次出现的位置
+  const last = new Map()
   let left = 0
   let best = 0
   for (let right = 0; right < s.length; right++) {
-    const ch = s[right]
-    if (last.has(ch) && last.get(ch) >= left) {
-      left = last.get(ch) + 1 // 窗口里有重复了，左边界直接跳到重复字符的后面
-    }
-    last.set(ch, right)
+    if (last.get(s[right]) >= left) left = last.get(s[right]) + 1 // 有重复，左边跳过去
+    last.set(s[right], right)
     best = Math.max(best, right - left + 1)
   }
   return best
 }
-
-lengthOfLongestSubstring("abcabcbb") // 3：abc
-```
-
-**和大于等于目标的最短子数组**（元素都是正数）：
-
-```js
-function minSubArrayLen(target, nums) {
-  let left = 0
-  let sum = 0
-  let best = Infinity
-  for (let right = 0; right < nums.length; right++) {
-    sum += nums[right]
-    while (sum >= target) {
-      best = Math.min(best, right - left + 1) // 满足条件，记录答案并尝试缩小
-      sum -= nums[left++]
-    }
-  }
-  return best === Infinity ? 0 : best
-}
-
-minSubArrayLen(7, [2, 3, 1, 2, 4, 3]) // 2：[4, 3]
-```
-
-### 最小覆盖子串
-
-在 s 里找出包含 t 所有字符的最短子串，是滑动窗口最经典的难题：
-
-```js
-function minWindow(s, t) {
-  const need = new Map()
-  for (const ch of t) need.set(ch, (need.get(ch) ?? 0) + 1)
-  let missing = t.length // 还缺几个字符
-  let left = 0
-  let start = 0
-  let bestLen = Infinity
-
-  for (let right = 0; right < s.length; right++) {
-    const ch = s[right]
-    if (need.has(ch)) {
-      if (need.get(ch) > 0) missing--
-      need.set(ch, need.get(ch) - 1) // 可以变成负数，表示多出来了
-    }
-    while (missing === 0) {
-      // 窗口已经覆盖了 t，尝试收缩
-      if (right - left + 1 < bestLen) {
-        bestLen = right - left + 1
-        start = left
-      }
-      const out = s[left]
-      if (need.has(out)) {
-        need.set(out, need.get(out) + 1)
-        if (need.get(out) > 0) missing++ // 移出去之后又缺了
-      }
-      left++
-    }
-  }
-  return bestLen === Infinity ? "" : s.slice(start, start + bestLen)
-}
-
-minWindow("ADOBECODEBANC", "ABC") // "BANC"
 ```
 
 ### 通用模板
 
 ```js
-function slidingWindow(items) {
+function slidingWindow(s) {
   let left = 0
-  let best = 0
-  // 记录窗口状态的变量，比如计数的 Map、窗口里的和
-
-  for (let right = 0; right < items.length; right++) {
-    // 1. 把 items[right] 加进窗口，更新状态
-
+  for (let right = 0; right < s.length; right++) {
+    // 1. 把 s[right] 加进窗口
     while (/* 窗口不满足条件 */ false) {
-      // 2. 把 items[left] 移出窗口，更新状态
+      // 2. 把 s[left] 移出窗口
       left++
     }
-
-    // 3. 此时窗口满足条件，更新答案
-    best = Math.max(best, right - left + 1)
+    // 3. 更新答案
   }
-  return best
 }
 ```
 
-求“最长”时，在窗口不满足条件时收缩，收缩完再更新答案；求“最短”时，在窗口满足条件时一边更新答案一边收缩。
-
-### 复杂度
-
-左右指针都只会往右走，每个元素最多进窗口一次、出窗口一次，所以是 O(n)，虽然代码里有两层循环。
+- **求最长**：在收缩之后更新答案
+- **求最短**：在收缩的时候更新答案
 
 ## 什么时候不能用滑动窗口
 
-滑动窗口要求：**窗口扩大，条件只会往一个方向变化**。
+**数组里有负数时**，扩大窗口和不一定变大，收缩的规则失效了，改用前缀和加哈希表。
 
-- 元素都是正数时，窗口扩大和一定变大，可以用
-- 有负数时，扩大窗口和可能变小，左指针该不该收缩就判断不了。这时用前缀和加哈希表，见 [数组和字符串](/docs/algorithms/arrays-and-strings)
+## 速查
 
-## 常见问题
-
-### 双指针和滑动窗口怎么区分
-
-滑动窗口关心的是**两个指针之间的整个区间**（连续子数组、子串）；相向双指针关心的是**两个指针指向的两个元素**（两数之和、盛水）。
-
-## 小结
-
-- 相向双指针：从两头往中间走，通常要求有序，每一步排除一个元素
-- 三数之和：排序 + 固定一个数 + 相向双指针，排序后跳过相同的数来去重
-- 同向双指针：快指针遍历，慢指针记录写入位置，用于原地修改
-- 滑动窗口：右边界扩大，不满足条件时收缩左边界；每个元素进出一次，O(n)
-- 求最长在收缩后更新答案，求最短在收缩时更新答案
-- 有负数时窗口失效，改用前缀和
+| 题目特征 | 用 |
+| --- | --- |
+| 有序数组找两个数 | 相向双指针 |
+| 原地删除、移动 | 同向双指针 |
+| 最长 / 最短连续子数组 | 滑动窗口 |
+| 有负数的子数组和 | 前缀和 |
+| 回文判断 | 相向双指针 |

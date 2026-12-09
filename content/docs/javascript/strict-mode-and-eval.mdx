@@ -1,184 +1,132 @@
-严格模式是 ES5 引入的一种“更严格”的 JS：把很多原本静默失败的操作变成直接报错，禁用一些有问题的语法。`eval` 和 `with` 是严格模式重点限制的对象，它们会破坏作用域的确定性。
-
-## 开启严格模式
-
-### 怎么开启
-
-```js
-"use strict" // 写在文件第一行：整个文件都是严格模式
-
-function fn() {
-  "use strict" // 写在函数第一行：只有这个函数是严格模式
-}
-```
-
-这些地方**自动**就是严格模式，不用写：
-
-- ES Module（`type="module"` 的脚本、用 `import` / `export` 的文件）
-- `class` 的内部
-
-现在的项目基本都用模块，所以默认就在严格模式下。只有普通的 `script` 标签、Node.js 里的 CommonJS 文件需要注意。
-
-### 参数不简单时不能单独开启
-
-函数参数用了默认值、解构或剩余参数时，函数内部不能写 `"use strict"`：
-
-```js
-function fn(a = 1) {
-  "use strict" // SyntaxError
-}
-```
-
-## 严格模式改变了什么
-
-### 静默失败变成报错
-
-| 操作 | 非严格模式 | 严格模式 |
-| --- | --- | --- |
-| 给没有声明的变量赋值 | 创建一个全局变量 | `ReferenceError` |
-| 给只读属性赋值 | 什么也不发生 | `TypeError` |
-| 给只有 getter 的属性赋值 | 什么也不发生 | `TypeError` |
-| 给冻结或不可扩展的对象加属性 | 什么也不发生 | `TypeError` |
-| 删除不可配置的属性 | 返回 `false` | `TypeError` |
-| 给 `NaN`、`undefined` 赋值 | 什么也不发生 | `TypeError` |
+**模块和 `class` 默认就是严格模式：静默失败变成报错，`this` 不再自动指向全局对象，`with` 被禁用。`eval` 和 `with` 都别用。**
 
 ```js
 "use strict"
 
-count = 1 // ReferenceError：忘了写 let
-
-const config = Object.freeze({ debug: false })
-config.debug = true // TypeError
-```
-
-### 禁用的语法
-
-| 写法 | 严格模式下 |
-| --- | --- |
-| `with` 语句 | `SyntaxError` |
-| 函数参数重名 `function f(a, a)` | `SyntaxError` |
-| 以 0 开头的八进制 `010` | `SyntaxError`，要写成 `0o10` |
-| `delete` 一个变量 | `SyntaxError` |
-| 用 `eval`、`arguments` 做变量名 | `SyntaxError` |
-| 访问 `arguments.callee` | `TypeError` |
-
-### this 不再自动指向全局对象
-
-```js
-"use strict"
+count = 1 // ReferenceError：忘了写 let，非严格模式会变成全局变量
 
 function show() {
   return this
 }
-
-show() // undefined；非严格模式下是 window
-show.call(1) // 1；非严格模式下会被包装成 Number 对象
+show() // undefined，非严格模式是 window
 ```
 
-普通调用时 `this` 是 `undefined`，忘了用 `new` 调用构造函数会直接报错，而不是悄悄地给全局对象加属性。规则见 [this 指向](/docs/javascript/this)。
+## 开启
 
-### arguments 和参数不再联动
+```js no-check
+"use strict" // 文件第一行：整个文件
 
-```js
-function sloppy(a) {
-  a = 2
-  return arguments[0]
+function fn() {
+  "use strict" // 函数第一行：只有这个函数
 }
-sloppy(1) // 2：非严格模式下修改参数，arguments 也跟着变
 
-function strict(a) {
-  "use strict"
-  a = 2
-  return arguments[0]
+function bad(a = 1) {
+  "use strict" // SyntaxError：参数用了默认值、解构、剩余参数时不能单独开启
 }
-strict(1) // 1
 ```
 
-### eval 有自己的作用域
+**自动是严格模式的地方**：ES Module、`class` 内部。只有普通 `script` 和 Node.js 的 CommonJS 需要注意。
 
-非严格模式下，`eval` 里用 `var` 声明的变量会泄露到外面；严格模式下不会。
+## 改变了什么
 
-### 保留字
+**静默失败变成报错：**
 
-严格模式下这些词不能用作变量名，为以后的语法预留：`implements`、`interface`、`let`、`package`、`private`、`protected`、`public`、`static`、`yield`。
+| 操作 | 非严格 | 严格 |
+| --- | --- | --- |
+| 给未声明的变量赋值 | 创建全局变量 | `ReferenceError` |
+| 给只读属性赋值 | 没反应 | `TypeError` |
+| 给只有 getter 的属性赋值 | 没反应 | `TypeError` |
+| 给冻结对象加属性 | 没反应 | `TypeError` |
+| 删除不可配置的属性 | 返回 `false` | `TypeError` |
+
+**禁用的语法：**
+
+| 写法 | 严格模式 |
+| --- | --- |
+| `with` | `SyntaxError` |
+| 参数重名 `function f(a, a)` | `SyntaxError` |
+| 八进制 `010` | `SyntaxError`，写 `0o10` |
+| `delete` 变量 | `SyntaxError` |
+| `eval`、`arguments` 做变量名 | `SyntaxError` |
+| `arguments.callee` | `TypeError` |
+
+**`this` 不再被替换**：普通调用是 `undefined`，`show.call(1)` 就是 `1`，不包装成对象。忘了 `new` 调构造函数会直接报错，而不是给全局对象加属性。
+
+**`arguments` 不再和参数联动**：非严格模式下改 `a`，`arguments[0]` 跟着变；严格模式下互不影响。
+
+**`eval` 有自己的作用域**：里面的 `var` 不会泄露到外面。
+
+`implements`、`interface`、`let`、`package`、`private`、`protected`、`public`、`static`、`yield` 不能做变量名。
 
 ## eval
 
-### 直接调用和间接调用
-
-`eval` 把字符串当成代码执行，有两种调用方式，作用域完全不同：
+**直接调用在当前作用域执行，间接调用在全局执行：**
 
 ```js
-const x = "全局"
+const x = "全局" // 在普通脚本里运行
 
 function test() {
   const x = "局部"
-  console.log(eval("x")) // "局部"：直接调用，在当前作用域里执行
-  console.log((0, eval)("x")) // "全局"：间接调用，在全局作用域里执行
+  eval("x")       // "局部"：直接调用
+  ;(0, eval)("x") // "全局"：间接调用
 }
-
-test()
 ```
 
-只有写成 `eval(...)` 的形式才是直接调用；先把 `eval` 赋给别的变量再调用，或者用逗号运算符包一下，都是间接调用。上面的例子要在普通脚本里运行，在模块里顶层的 `const` 不是全局变量。
+只有写成 `eval(...)` 才是直接调用，赋给别的变量或包一层都是间接调用。
 
-### 为什么不要用 eval
+**为什么别用：**
 
-- **安全**：执行的字符串里只要混进了用户能控制的内容，攻击者就能执行任意代码
-- **性能**：引擎在编译时无法确定 `eval` 会访问哪些变量，只能保留整个作用域链，放弃很多优化，见 [V8 引擎是怎么执行 JS 的](/docs/javascript/v8-engine)
-- **调试**：动态生成的代码没有对应的源文件，报错时很难定位
-- **被禁用**：设置了内容安全策略（CSP）的网站，没有 `unsafe-eval` 时 `eval` 会直接报错
+- **安全**：字符串里混进用户能控制的内容，就能执行任意代码
+- **性能**：引擎不知道它会访问哪些变量，只能保留整个作用域链，放弃优化
+- **调试**：没有源文件，难定位
+- **会被禁**：设置了 CSP 又没有 `unsafe-eval` 的网站直接报错
 
-### new Function
+**`new Function` 只能访问全局作用域**，比 `eval` 好一点，但同样会被 CSP 拦、不能执行不可信的字符串：
 
 ```js
 const add = new Function("a", "b", "return a + b")
 add(1, 2) // 3
 ```
 
-和 `eval` 的区别是：它创建的函数**只能访问全局作用域**，看不到所在位置的局部变量。所以比直接调用 `eval` 安全一点、也不影响外层的优化，但同样会被 CSP 拦截，同样不能执行不可信的字符串。
-
-`setTimeout("code()", 100)` 传字符串的写法也等于 `eval`，要传函数。
-
-### 常见的替代写法
+`setTimeout("code()", 100)` 传字符串也等于 `eval`，要传函数。
 
 | 想做的事 | 替代写法 |
 | --- | --- |
 | 按变量名取属性 | `obj[key]` |
-| 解析 JSON 字符串 | `JSON.parse` |
-| 根据名字调用函数 | 把函数放进对象里查表：`handlers[name]()` |
-| 计算用户输入的表达式 | 用专门的表达式解析库，或者自己写一个只支持四则运算的解析器 |
-| 加载代码 | 动态 `import()` |
+| 解析 JSON | `JSON.parse` |
+| 按名字调函数 | 查表 `handlers[name]()` |
+| 算用户输入的表达式 | 表达式解析库 |
+| 加载代码 | `import()` |
 
 ## with
 
-`with` 把一个对象临时加到作用域链的最前面：
+**把对象临时放到作用域链最前面**，变量是属性还是外层变量，运行时才知道，人看不出来，引擎也没法优化：
 
-```js
-const config = { size: 10 }
-
+```js no-check
 with (config) {
-  console.log(size) // 10：从 config 上找到的
-  color = "red" // config 上没有 color，就去外层找，最后可能变成全局变量
+  console.log(size) // config.size
+  color = "red"     // config 上没有，可能变成全局变量
 }
 ```
 
-问题在于：`with` 里的一个变量到底是对象的属性，还是外层的变量，要到运行时才知道。读代码的人看不出来，引擎也没法优化。严格模式下直接禁止使用。
+## 常见误区
 
-## 常见问题
+1. **老的第三方库在打包后报错**：它依赖非严格模式（比如普通调用时 `this` 是 `window`），用普通 `script` 标签单独加载
+2. **以为 `new Function` 是安全的 `eval`**：一样不能执行不可信的字符串
+3. **在模块里测试间接 `eval`**：模块顶层的 `const` 不是全局变量，结果和普通脚本不同
 
-### 第三方脚本在严格模式下报错
+## 进阶
 
-很老的库可能依赖非严格模式的行为，比如普通调用时 `this` 是 `window`。用打包工具把它作为模块引入时就会出错，可以在 HTML 里用普通的 `script` 标签单独加载。
+**Vue 运行时版本为什么更小**：浏览器里实时编译模板要 `new Function`；构建时提前编译好模板，只带运行时，就能在禁用了 `unsafe-eval` 的页面上运行。
 
-### Vue 模板为什么不用 eval
+## 速查
 
-Vue、Angular 这类框架会把模板编译成渲染函数。在浏览器里实时编译需要 `new Function`，这就是为什么只带运行时的版本更小，也能在禁用了 `unsafe-eval` 的页面上运行：模板在构建时就提前编译好了。
-
-## 小结
-
-- 模块和 `class` 默认是严格模式；参数不简单的函数不能单独开启
-- 严格模式把静默失败变成报错，禁用 `with`、参数重名、旧的八进制写法
-- 普通调用时 `this` 是 `undefined`，`arguments` 不再和参数联动
-- 直接调用 `eval` 能访问当前作用域，间接调用在全局作用域执行
-- `eval`、`new Function`、`with` 都有安全和性能问题，用查表、`JSON.parse`、动态 `import` 代替
+| 问题 | 答案 |
+| --- | --- |
+| 怎么开启 | 第一行 `"use strict"`；模块和 `class` 自动开启 |
+| 普通调用的 `this` | `undefined` |
+| 忘写 `let` | `ReferenceError` |
+| 改只读、冻结对象 | `TypeError` |
+| `with` | 禁用 |
+| 直接 / 间接 `eval` | 当前作用域 / 全局作用域 |
+| 代替 `eval` | `obj[key]`、`JSON.parse`、查表、`import()` |

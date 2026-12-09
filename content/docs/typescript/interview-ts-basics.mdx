@@ -1,0 +1,247 @@
+TypeScript 基础和工程的高频面试题。每题先给一句话结论，展开是要点。类型编程题见 [类型编程和手写类型](/docs/typescript/interview-ts-advanced)。
+
+## 基础
+
+<Question title="TypeScript 的类型会影响运行时吗？" hot>
+
+**不会。编译成 JS 时类型会全部删掉。**
+
+- 运行时拿不到类型，不能 `instanceof` 一个 `interface`
+- 外部数据（接口、`JSON.parse`）要在运行时校验
+- `enum` 和参数属性例外，会生成代码
+
+详见 [TypeScript 是什么](/docs/typescript/getting-started)。
+
+</Question>
+
+<Question title="any、unknown、never、void 有什么区别？" hot>
+
+| 类型 | 一句话 |
+| --- | --- |
+| `any` | 关掉检查，还会传染 |
+| `unknown` | 什么都能放，但用之前必须先判断 |
+| `never` | 不可能存在的值，用于穷尽检查 |
+| `void` | 不关心返回值 |
+
+不确定类型时用 `unknown`，不要用 `any`。
+
+</Question>
+
+<Question title="interface 和 type 有什么区别？" hot>
+
+**描述对象两者都行；联合、元组只能用 `type`；同名合并只有 `interface` 能做。**
+
+- `interface` 用 `extends` 扩展，`type` 用 `&` 组合
+- `interface` 同名会自动合并，可以用来扩展 `Window`
+
+建议：对象用 `interface`，其他用 `type`。
+
+</Question>
+
+<Question title="什么是结构化类型？为什么多传属性有时报错有时不报？" hot>
+
+**只看结构不看名字：有要求的属性就能用，多了也没关系。**
+
+但**直接写出来的对象字面量**多了属性会报错，因为这几乎一定是写错了。先赋给变量再传就不检查了。
+
+</Question>
+
+<Question title="为什么 let 和 const 推断的类型不一样？">
+
+**`const` 推断成具体的值，`let` 和对象属性会被拓宽。**
+
+```ts
+const a = "GET" // "GET"
+let b = "GET"   // string
+```
+
+要保持具体的值，加 `as const`。
+
+</Question>
+
+<Question title="as、! 和 satisfies 有什么区别？" hot>
+
+- `as`：让编译器相信你，**不检查**
+- `!`：断言不是 `null`，**不检查**
+- `satisfies`：**检查**是否符合类型，并保留推断出的具体类型
+
+配置类的数据用 `satisfies`，外部数据不要用 `as`，要做运行时校验。
+
+</Question>
+
+## 函数和类
+
+<Question title="为什么参数少的函数能传给参数多的回调？">
+
+**因为忽略多余的参数是安全的。**`forEach` 传了三个参数，回调只用一个很正常。
+
+同理，`() => void` 的回调可以返回任何值，因为调用方不会用这个返回值。
+
+</Question>
+
+<Question title="函数重载怎么写？什么时候用？">
+
+**写多个签名加一个实现，调用方只能看到签名。**
+
+```ts
+function parse(value: string): number
+function parse(value: string[]): number[]
+function parse(value: string | string[]) {
+  return Array.isArray(value) ? value.map(Number) : Number(value)
+}
+```
+
+能用联合类型或泛型解决就不用重载。
+
+</Question>
+
+<Question title="private 和 # 有什么区别？">
+
+**`private` 只在编译时检查，`#` 是运行时真正的私有。**
+
+`private` 的属性用 `obj["balance"]` 就能拿到，`#balance` 外部无论如何都访问不到。
+
+</Question>
+
+<Question title="enum 有什么问题？用什么代替？">
+
+**不能直接传字符串、会生成代码、只删类型的工具不支持。**
+
+代替写法：
+
+- 只要类型：`type Status = "active" | "disabled"`
+- 运行时也要值：`as const` 对象
+
+</Question>
+
+## 联合和收窄
+
+<Question title="类型收窄有哪些方式？" hot>
+
+`typeof`、真值判断、`===`、`!= null`、`in`、`instanceof`、`Array.isArray`、可辨识属性、类型谓词、断言函数。
+
+两个坑：`typeof null` 是 `"object"`；真值判断会把 `0` 和空字符串也排除。
+
+</Question>
+
+<Question title="什么是可辨识联合？穷尽检查怎么做？" hot>
+
+**每种情况带一个同名的标签属性，判断它就能精确收窄。**
+
+```ts
+type State =
+  | { status: "loading" }
+  | { status: "success"; data: string[] }
+```
+
+穷尽检查：在 `switch` 的 `default` 里写 `const _: never = state`，以后漏处理新情况会报错。或者用 `Record<Status, string>` 映射表。
+
+</Question>
+
+<Question title="为什么 filter(Boolean) 之后类型没变？">
+
+**`Boolean` 不是类型谓词，编译器不知道它过滤了什么。**
+
+```ts
+const list = [1, null, 2]
+list.filter((x) => x !== null) // number[]
+list.filter(Boolean)           // (number | null)[]
+```
+
+简单的箭头函数会被自动推断成类型谓词（TS 5.5 起）。
+
+</Question>
+
+## 泛型
+
+<Question title="泛型是什么？和 any 有什么区别？" hot>
+
+**泛型是类型的参数，它记住了类型之间的关系；`any` 会丢掉类型。**
+
+```ts
+function first<T>(list: T[]): T | undefined {
+  return list[0]
+}
+```
+
+`first([1, 2])` 返回 `number | undefined`，用 `any` 只能得到 `any`。
+
+</Question>
+
+<Question title="extends 有几种意思？">
+
+- 继承：`interface Dog extends Animal`
+- 泛型约束：`<T extends { length: number }>`，T 至少要有这个结构
+- 条件类型：`T extends string ? A : B`
+
+后两种都是“能不能赋值”的意思，不是继承。
+
+</Question>
+
+<Question title="keyof、typeof 和 T[K] 是什么？">
+
+- `keyof T`：所有键的联合
+- `typeof 变量`：从值得到类型
+- `T[K]`：取属性的类型
+
+```ts
+function get<T, K extends keyof T>(obj: T, key: K): T[K] {
+  return obj[key]
+}
+```
+
+</Question>
+
+<Question title="给请求函数加泛型参数，能保证返回的数据就是这个类型吗？">
+
+**不能。`request<User>(url)` 和 `as User` 效果一样，没有检查任何东西。**
+
+要真正保证，用 Zod 这类库在运行时校验。
+
+</Question>
+
+## 工程
+
+<Question title="tsconfig 里最重要的选项有哪些？" hot>
+
+- `strict`：6.0 起默认开启，不要关
+- `types`：6.0 起默认为空，用 `@types/node` 这类全局类型要写 `["node"]`
+- `moduleResolution`：打包工具用 `bundler`，Node 用 `nodenext`
+- `verbatimModuleSyntax`：只导入类型时写 `import type`
+- `noEmit`：用打包工具时只检查不输出
+- `skipLibCheck`：一般都开
+- `paths`：路径别名，只影响类型检查
+
+详见 [tsconfig 配置](/docs/typescript/tsconfig)。
+
+</Question>
+
+<Question title="项目能构建成功，为什么类型有错？">
+
+**Vite、esbuild、SWC 只删类型、不检查类型。**
+
+要在脚本和 CI 里单独跑 `tsc --noEmit`。
+
+</Question>
+
+<Question title=".d.ts 是什么？第三方库的类型从哪来？">
+
+**`.d.ts` 只有类型没有实现。**
+
+第三方库的类型有三个来源：库自带、`@types/包名`、自己写 `declare module "包名"`。只提供全局声明的 `@types`（如 `@types/node`）还要写进 tsconfig 的 `types`。
+
+</Question>
+
+<Question title="怎么给 window 加属性？写了为什么不生效？">
+
+```ts
+declare global {
+  interface Window {
+    __APP_VERSION__: string
+  }
+}
+```
+
+不生效的常见原因：声明文件不在 `include` 里；全局声明文件里加了 `import`，变成了模块。
+
+</Question>

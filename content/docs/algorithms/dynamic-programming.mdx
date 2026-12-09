@@ -1,237 +1,52 @@
-动态规划（DP）解决的是这样一类问题：大问题可以拆成小问题，而且**同一个小问题会被反复用到**。把每个小问题的答案存下来，每个只算一次，原本指数级的暴力搜索就能变成多项式时间。它是算法里最难的部分，但套路是固定的：定义状态、写出转移方程、确定初始值和计算顺序。
+**动态规划 = 把大问题拆成会重复出现的小问题，每个小问题只算一次，存起来复用。**
 
-## 从斐波那契看动态规划
+## 从斐波那契看懂
 
 ```js
-// 1. 暴力递归：O(2ⁿ)，大量重复计算
-const fib = (n) => (n < 2 ? n : fib(n - 1) + fib(n - 2))
+const fib = (n) => (n < 2 ? n : fib(n - 1) + fib(n - 2)) // O(2ⁿ)，大量重复
 
-// 2. 记忆化搜索（自顶向下）：O(n)
-function fibMemo(n, memo = new Map()) {
-  if (n < 2) return n
-  if (!memo.has(n)) memo.set(n, fibMemo(n - 1, memo) + fibMemo(n - 2, memo))
-  return memo.get(n)
-}
-
-// 3. 递推（自底向上）：O(n)
-function fibTable(n) {
-  if (n < 2) return n
-  const dp = new Array(n + 1)
-  dp[0] = 0
-  dp[1] = 1
-  for (let i = 2; i <= n; i++) dp[i] = dp[i - 1] + dp[i - 2]
-  return dp[n]
-}
-
-// 4. 只保留需要的状态：空间 O(1)
-function fibRolling(n) {
-  let prev = 0
-  let current = 1
-  for (let i = 0; i < n; i++) [prev, current] = [current, prev + current]
-  return prev
+function fibDP(n) {
+  let [a, b] = [0, 1]
+  for (let i = 0; i < n; i++) [a, b] = [b, a + b]
+  return a // O(n)
 }
 ```
 
-四种写法展示了动态规划的演进：发现重复计算 → 加缓存 → 改成从小到大递推 → 压缩空间。暴力递归为什么慢，见 [递归](/docs/algorithms/recursion)。
+## 四步
 
-## 两个前提
-
-- **重叠子问题**：同一个子问题被多次用到。没有重叠的话，用分治就够了，比如归并排序的两半互不相干
-- **最优子结构**：大问题的最优解，可以由小问题的最优解组合出来
-
-## 四个步骤
-
-1. **定义状态**：`dp[i]` 或 `dp[i][j]` 表示什么。这一步最关键，定义得好，后面就顺了
-2. **转移方程**：`dp[i]` 怎么由更小的状态算出来。思考“最后一步做了什么选择”
-3. **初始值**：最小的那些状态的值
-4. **计算顺序**：保证算 `dp[i]` 时，它依赖的状态都已经算好了
+1. **定义状态**：`dp[i]` 表示什么
+2. **转移方程**：`dp[i]` 怎么从更小的状态算出来。**从“最后一步做了什么”来想**
+3. **初始值**：最小的情况
+4. **计算顺序**：保证用到的都已经算好
 
 ## 一维 DP
 
-### 爬楼梯
-
-每次可以爬 1 级或 2 级，爬到第 n 级有多少种方法：
-
-- 状态：`dp[i]` 表示爬到第 i 级的方法数
-- 转移：最后一步要么从 i-1 级爬 1 级，要么从 i-2 级爬 2 级，所以 `dp[i] = dp[i-1] + dp[i-2]`
-- 初始值：`dp[0] = 1`，`dp[1] = 1`
-
-```js
-function climbStairs(n) {
-  let prev = 1 // dp[i - 2]
-  let current = 1 // dp[i - 1]
-  for (let i = 2; i <= n; i++) {
-    ;[prev, current] = [current, prev + current]
-  }
-  return current
-}
-```
-
-### 打家劫舍
-
-一排房子，不能偷相邻的两家，最多能偷多少钱：
-
-- 状态：`dp[i]` 表示前 i 家最多能偷多少
-- 转移：第 i 家要么不偷，就是 `dp[i-1]`；要么偷，那第 i-1 家就不能偷，是 `dp[i-2] + nums[i]`
-
-```js
-function rob(nums) {
-  let prev = 0 // dp[i - 2]
-  let current = 0 // dp[i - 1]
-  for (const money of nums) {
-    ;[prev, current] = [current, Math.max(current, prev + money)]
-  }
-  return current
-}
-
-rob([2, 7, 9, 3, 1]) // 12：2 + 9 + 1
-```
-
-### 最大子数组和
-
-- 状态：`dp[i]` 表示**以第 i 个元素结尾**的最大子数组和
-- 转移：要么接在前面的子数组后面，要么从自己重新开始，`dp[i] = max(dp[i-1] + nums[i], nums[i])`
-
-```js
-function maxSubArray(nums) {
-  let current = nums[0]
-  let best = nums[0]
-  for (let i = 1; i < nums.length; i++) {
-    current = Math.max(current + nums[i], nums[i])
-    best = Math.max(best, current)
-  }
-  return best
-}
-
-maxSubArray([-2, 1, -3, 4, -1, 2, 1, -5, 4]) // 6：[4, -1, 2, 1]
-```
-
-这叫 Kadane 算法。“以 i 结尾”是处理连续子数组问题时非常常用的状态定义。
-
-### 零钱兑换
-
-用最少的硬币凑出金额（贪心在这里会出错，见 [贪心](/docs/algorithms/greedy)）：
-
-- 状态：`dp[a]` 表示凑出金额 a 最少要几枚
-- 转移：最后一枚是哪个面额，`dp[a] = min(dp[a - coin] + 1)`
+| 题 | 状态 | 转移 |
+| --- | --- | --- |
+| 爬楼梯 | 到第 i 级的方法数 | `dp[i] = dp[i-1] + dp[i-2]` |
+| 打家劫舍 | 前 i 家最多偷多少 | `max(dp[i-1], dp[i-2] + nums[i])` |
+| 最大子数组和 | 以 i 结尾的最大和 | `max(dp[i-1] + nums[i], nums[i])` |
+| 零钱兑换 | 凑出金额 a 的最少枚数 | `min(dp[a - coin] + 1)` |
+| 最长递增子序列 | 以 i 结尾的最长长度 | 前面比它小的里取最大 + 1 |
 
 ```js
 function coinChange(coins, amount) {
   const dp = new Array(amount + 1).fill(Infinity)
   dp[0] = 0
   for (let a = 1; a <= amount; a++) {
-    for (const coin of coins) {
-      if (coin <= a && dp[a - coin] + 1 < dp[a]) dp[a] = dp[a - coin] + 1
-    }
+    for (const c of coins) if (c <= a) dp[a] = Math.min(dp[a], dp[a - c] + 1)
   }
   return dp[amount] === Infinity ? -1 : dp[amount]
 }
-
-coinChange([1, 3, 4], 6) // 2：3 + 3
 ```
-
-### 凑出金额有几种方法
-
-和上一题很像，但循环的顺序决定了是在数**组合**还是**排列**：
-
-```js
-// 组合：1+2 和 2+1 算同一种。外层遍历硬币
-function countCombinations(coins, amount) {
-  const dp = new Array(amount + 1).fill(0)
-  dp[0] = 1
-  for (const coin of coins) {
-    for (let a = coin; a <= amount; a++) dp[a] += dp[a - coin]
-  }
-  return dp[amount]
-}
-
-// 排列：1+2 和 2+1 算两种。外层遍历金额
-function countPermutations(coins, amount) {
-  const dp = new Array(amount + 1).fill(0)
-  dp[0] = 1
-  for (let a = 1; a <= amount; a++) {
-    for (const coin of coins) {
-      if (coin <= a) dp[a] += dp[a - coin]
-    }
-  }
-  return dp[amount]
-}
-
-countCombinations([1, 2], 3) // 2：1+1+1、1+2
-countPermutations([1, 2], 3) // 3：1+1+1、1+2、2+1
-```
-
-外层是硬币时，每种硬币只在一个固定的阶段被考虑，硬币的使用顺序被固定了，所以得到的是组合。
-
-### 最长递增子序列
-
-- 状态：`dp[i]` 表示以第 i 个元素结尾的最长递增子序列的长度
-- 转移：在前面比它小的元素里，接在最长的那个后面
-
-```js
-function lengthOfLIS(nums) {
-  const dp = new Array(nums.length).fill(1)
-  for (let i = 1; i < nums.length; i++) {
-    for (let j = 0; j < i; j++) {
-      if (nums[j] < nums[i]) dp[i] = Math.max(dp[i], dp[j] + 1)
-    }
-  }
-  return Math.max(0, ...dp)
-}
-
-lengthOfLIS([10, 9, 2, 5, 3, 7, 101, 18]) // 4：2、3、7、101
-```
-
-O(n²)。还有一种 O(n log n) 的做法：维护一个数组 `tails`，`tails[k]` 是长度为 k+1 的递增子序列的最小结尾，每个新数用二分找到它在 `tails` 里的位置：
-
-```js
-function lengthOfLISFast(nums) {
-  const tails = []
-  for (const n of nums) {
-    let left = 0
-    let right = tails.length
-    while (left < right) {
-      const mid = (left + right) >> 1
-      if (tails[mid] < n) left = mid + 1
-      else right = mid
-    }
-    tails[left] = n // 替换掉第一个大于等于它的数，或者追加到末尾
-  }
-  return tails.length
-}
-```
-
-Vue 3 的 diff 算法就用了最长递增子序列来减少 DOM 的移动，见 [前端里的算法](/docs/algorithms/frontend-algorithms)。
 
 ## 二维 DP
 
-### 不同路径
-
-从网格左上角走到右下角，每次只能往右或往下，有多少种走法：
+**两个字符串的问题**，状态通常是 `dp[i][j]`：a 的前 i 个字符和 b 的前 j 个字符。
 
 ```js
-function uniquePaths(rows, cols) {
-  const dp = new Array(cols).fill(1) // 第一行每个格子都只有一种走法
-  for (let r = 1; r < rows; r++) {
-    for (let c = 1; c < cols; c++) {
-      dp[c] += dp[c - 1] // 从上面来的（旧的 dp[c]）加上从左边来的
-    }
-  }
-  return dp[cols - 1]
-}
-```
-
-二维的 `dp[r][c] = dp[r-1][c] + dp[r][c-1]` 只依赖上一行和当前行，所以可以压缩成一维数组。
-
-### 最长公共子序列
-
-两个字符串最长的公共子序列（不要求连续）：
-
-- 状态：`dp[i][j]` 表示 a 的前 i 个字符和 b 的前 j 个字符的最长公共子序列
-- 转移：最后一个字符相同，就是 `dp[i-1][j-1] + 1`；不同，就是去掉其中一个字符后的较大值
-
-```js
-function longestCommonSubsequence(a, b) {
+// 最长公共子序列
+function lcs(a, b) {
   const dp = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0))
   for (let i = 1; i <= a.length; i++) {
     for (let j = 1; j <= b.length; j++) {
@@ -240,132 +55,44 @@ function longestCommonSubsequence(a, b) {
   }
   return dp[a.length][b.length]
 }
-
-longestCommonSubsequence("abcde", "ace") // 3
 ```
 
-文本比较工具（显示两个版本之间哪些行增加了、哪些删除了）的基础就是最长公共子序列。
+编辑距离：最后一个字符相同就是 `dp[i-1][j-1]`，否则是删除、插入、替换三者的最小值加一。
 
-### 编辑距离
+## 背包
 
-把字符串 a 变成 b，最少要几次操作（插入、删除、替换一个字符）：
-
-```js
-function editDistance(a, b) {
-  const dp = Array.from({ length: a.length + 1 }, (_, i) =>
-    Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)),
-  )
-  for (let i = 1; i <= a.length; i++) {
-    for (let j = 1; j <= b.length; j++) {
-      if (a[i - 1] === b[j - 1]) {
-        dp[i][j] = dp[i - 1][j - 1] // 最后一个字符相同，不需要操作
-      } else {
-        dp[i][j] =
-          1 +
-          Math.min(
-            dp[i - 1][j], // 删除 a 的最后一个字符
-            dp[i][j - 1], // 在 a 末尾插入 b 的最后一个字符
-            dp[i - 1][j - 1], // 替换
-          )
-      }
-    }
-  }
-  return dp[a.length][b.length]
-}
-
-editDistance("horse", "ros") // 3
-```
-
-初始值：空字符串变成长度为 j 的字符串要插入 j 次，反过来要删除 i 次。拼写纠错、搜索时的“你是不是要找”都会用到编辑距离。
-
-## 背包问题
-
-### 0/1 背包
-
-有 n 件物品，每件有重量和价值，背包容量有限，每件物品**最多选一次**，最大价值是多少：
-
-- 状态：`dp[i][w]` 表示前 i 件物品、容量为 w 时的最大价值
-- 转移：第 i 件不选，是 `dp[i-1][w]`；选，是 `dp[i-1][w - weight] + value`
+- **0/1 背包**（每件只能选一次）：压成一维时，容量**从大到小**遍历
+- **完全背包**（每件能选无限次）：容量**从小到大**遍历
 
 ```js
-function knapsack01(weights, values, capacity) {
+function knapsack(weights, values, capacity) {
   const dp = new Array(capacity + 1).fill(0)
   for (let i = 0; i < weights.length; i++) {
     for (let w = capacity; w >= weights[i]; w--) {
-      // 从大到小遍历容量
       dp[w] = Math.max(dp[w], dp[w - weights[i]] + values[i])
     }
   }
   return dp[capacity]
 }
-
-knapsack01([1, 3, 4], [15, 20, 30], 4) // 35：第 1 件和第 2 件
 ```
-
-压缩成一维后，容量要**从大到小**遍历：这样计算 `dp[w]` 时用到的 `dp[w - weight]` 还是上一件物品时的旧值，保证每件物品只被选一次。
-
-### 完全背包
-
-每件物品可以选**无限次**，只要把容量改成**从小到大**遍历：
-
-```js
-function knapsackUnbounded(weights, values, capacity) {
-  const dp = new Array(capacity + 1).fill(0)
-  for (let i = 0; i < weights.length; i++) {
-    for (let w = weights[i]; w <= capacity; w++) {
-      dp[w] = Math.max(dp[w], dp[w - weights[i]] + values[i]) // dp[w - weight] 可能已经选过这件了
-    }
-  }
-  return dp[capacity]
-}
-```
-
-前面的“凑出金额有几种方法”就是完全背包。很多题目可以转化成背包：
-
-- 分割等和子集：能不能选出一些数，和正好是总和的一半（0/1 背包）
-- 目标和：给每个数加上正号或负号，凑出目标值有几种方法（0/1 背包计数）
 
 ## 怎么想出状态
 
-| 问题类型 | 常用的状态定义 |
+| 问题 | 常用状态 |
 | --- | --- |
-| 一个序列，求连续子数组 | 以 i 结尾的…… |
-| 一个序列，求子序列 | 以 i 结尾的……，或者前 i 个元素中的…… |
-| 两个序列 | 第一个的前 i 个和第二个的前 j 个 |
-| 网格 | 走到 (i, j) 时的…… |
-| 背包 | 前 i 件物品、容量为 w 时的…… |
+| 连续子数组 | 以 i 结尾的…… |
+| 两个序列 | 前 i 个和前 j 个 |
+| 网格 | 走到 (i, j) 的…… |
+| 背包 | 前 i 件、容量 w |
 | 区间 | 区间 [i, j] 上的…… |
-| 有多种状态（持有、不持有） | 增加一维表示状态，比如 `dp[i][0]`、`dp[i][1]` |
 
-表里后面几类（区间、多种状态），以及用二进制表示集合的状态压缩、在树上做的树形 DP，见 [动态规划进阶](/docs/algorithms/dynamic-programming-advanced)。
+**实在想不出递推，就先写暴力递归，再加缓存。**
 
-## 记忆化搜索还是递推
+## 速查
 
-| 对比项 | 记忆化搜索 | 递推 |
-| --- | --- | --- |
-| 写法 | 先写暴力递归，再加缓存，思路更自然 | 要想清楚计算顺序 |
-| 只算需要的状态 | 是 | 会算所有状态 |
-| 空间优化 | 难 | 容易压缩成一维或几个变量 |
-| 栈溢出 | 递归深度大时可能 | 不会 |
-
-一个可靠的做题流程：先写出暴力递归，确认思路正确；发现有重复计算，加上缓存；需要时再改成递推、压缩空间。
-
-## 常见问题
-
-### 怎么判断一个问题能不能用动态规划
-
-看到这些特征时考虑 DP：求最大值、最小值、方案数、是否可行；每一步有几种选择；暴力搜索会重复处理同样的子问题。如果题目要列出所有具体的方案，通常是回溯，见 [回溯](/docs/algorithms/backtracking)。
-
-### 怎么还原出具体的方案
-
-在计算 `dp` 的同时，记录每个状态是从哪里转移来的；算完之后，从终点倒着往回走，就能还原出方案。具体的代码见 [动态规划进阶](/docs/algorithms/dynamic-programming-advanced)。
-
-## 小结
-
-- 动态规划 = 重叠子问题 + 最优子结构，把子问题的答案存下来，每个只算一次
-- 四步：定义状态、转移方程、初始值、计算顺序；转移方程从“最后一步做了什么”来想
-- 一维：爬楼梯、打家劫舍、最大子数组和、零钱兑换、最长递增子序列
-- 二维：不同路径、最长公共子序列、编辑距离
-- 0/1 背包压缩成一维时容量从大到小，完全背包从小到大；计数时循环顺序决定是组合还是排列
-- 先写暴力递归，再加缓存，再改递推和压缩空间
-- 股票系列、区间 DP、状态压缩和树形 DP 见 [动态规划进阶](/docs/algorithms/dynamic-programming-advanced)
+| 特征 | 用 |
+| --- | --- |
+| 求最大、最小、方案数 | 动态规划 |
+| 要列出所有方案 | 回溯 |
+| 只依赖前一两个状态 | 压缩成几个变量 |
+| 股票、区间、树上的 DP | 见 [动态规划进阶](/docs/algorithms/dynamic-programming-advanced) |

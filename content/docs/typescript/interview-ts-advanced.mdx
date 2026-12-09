@@ -1,0 +1,290 @@
+TypeScript 类型编程的面试题。手写题先自己写一遍再看答案，可以粘到 Playground 里验证。
+
+## 概念
+
+<Question title="什么是分布式条件类型？怎么阻止？" hot>
+
+**条件类型检查裸的 `T` 时，传入的联合会被拆开逐个计算。**
+
+```ts
+type ToArray<T> = T extends unknown ? T[] : never
+type A = ToArray<string | number> // string[] | number[]
+```
+
+用 `[T] extends [U]` 阻止。判断 `never` 必须这样写，因为 `never` 拆完什么都没有。
+
+</Question>
+
+<Question title="infer 是什么？" hot>
+
+**在条件类型里做模式匹配，取出某个位置的类型。**
+
+```ts
+type ReturnOf<F> = F extends (...args: never[]) => infer R ? R : never
+type ElementOf<T> = T extends readonly (infer E)[] ? E : never
+```
+
+</Question>
+
+<Question title="协变和逆变是什么？" hot>
+
+**返回值同向（协变），参数反向（逆变）。**
+
+- `() => Dog` 能赋给 `() => Animal`
+- `(a: Animal) => void` 能赋给 `(d: Dog) => void`
+- 方法写法的参数两个方向都允许，想严格检查就用属性写法
+
+</Question>
+
+<Question title="Omit 有哪些坑？">
+
+1. **不检查键名**，拼错不报错
+2. **不会拆开联合**，用在联合上会丢掉各自特有的属性
+
+```ts
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
+```
+
+</Question>
+
+## 手写对象类型
+
+<Question title="实现 Partial、Required、Readonly、Pick" hot>
+
+```ts
+type MyPartial<T> = { [K in keyof T]?: T[K] }
+type MyRequired<T> = { [K in keyof T]-?: T[K] }
+type MyReadonly<T> = { readonly [K in keyof T]: T[K] }
+type MyPick<T, K extends keyof T> = { [P in K]: T[P] }
+```
+
+</Question>
+
+<Question title="实现 Exclude 和 Omit" hot>
+
+```ts
+type MyExclude<T, U> = T extends U ? never : T
+type MyOmit<T, K extends PropertyKey> = { [P in keyof T as P extends K ? never : P]: T[P] }
+
+type A = MyExclude<"a" | "b" | "c", "a">            // "b" | "c"
+type B = MyOmit<{ id: number; name: string }, "id"> // { name: string }
+```
+
+</Question>
+
+<Question title="实现 DeepReadonly 和 DeepPartial" hot>
+
+```ts
+type DeepReadonly<T> = T extends (...args: any[]) => any
+  ? T
+  : T extends object
+    ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+    : T
+
+type DeepPartial<T> = T extends (...args: any[]) => any
+  ? T
+  : T extends object
+    ? { [K in keyof T]?: DeepPartial<T[K]> }
+    : T
+```
+
+要点：递归处理属性，函数先排除掉（函数也是 `object`）。
+
+</Question>
+
+<Question title="实现 RequiredKeys 和 FunctionKeys">
+
+```ts
+type RequiredKeys<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? never : K }[keyof T]
+type FunctionKeys<T> = { [K in keyof T]-?: T[K] extends (...args: any[]) => any ? K : never }[keyof T]
+
+type A = RequiredKeys<{ a: number; b?: string }> // "a"
+type B = FunctionKeys<{ id: number; save(): void }> // "save"
+```
+
+套路：`{ [K in keyof T]: ... }[keyof T]` 取出所有值的联合，`never` 会自动消失。
+
+</Question>
+
+<Question title="实现 Merge：后面的覆盖前面的">
+
+```ts
+type Merge<A, B> = {
+  [K in keyof A | keyof B]: K extends keyof B ? B[K] : K extends keyof A ? A[K] : never
+}
+
+type R = Merge<{ a: number; b: string }, { b: number }> // { a: number; b: number }
+```
+
+不能用 `A & B`，同名属性会变成 `never`。
+
+</Question>
+
+## 手写函数类型
+
+<Question title="实现 ReturnType 和 Parameters" hot>
+
+```ts
+type MyReturnType<T extends (...args: any) => any> = T extends (...args: any) => infer R ? R : never
+type MyParameters<T extends (...args: any) => any> = T extends (...args: infer P) => any ? P : never
+```
+
+参数用 `any` 不用 `unknown`：参数是逆变的，具体的函数赋不给 `(...args: unknown[]) => unknown`。
+
+</Question>
+
+<Question title="实现 Awaited" hot>
+
+```ts
+type MyAwaited<T> = T extends PromiseLike<infer V> ? MyAwaited<V> : T
+
+type A = MyAwaited<Promise<Promise<string>>> // string
+```
+
+递归解开多层 Promise。
+
+</Question>
+
+<Question title="给 Promise.all 写类型">
+
+```ts
+declare function all<T extends readonly unknown[]>(
+  values: [...T]
+): Promise<{ -readonly [K in keyof T]: Awaited<T[K]> }>
+
+const r = all([Promise.resolve(1), "a"]) // Promise<[number, string]>
+```
+
+`[...T]` 让数组被推断成元组，映射类型作用在元组上结果还是元组。
+
+</Question>
+
+## 手写元组和联合类型
+
+<Question title="实现 First、Last、Length、TupleToUnion" hot>
+
+```ts
+type First<T extends readonly unknown[]> = T extends readonly [infer F, ...unknown[]] ? F : never
+type Last<T extends readonly unknown[]> = T extends readonly [...unknown[], infer L] ? L : never
+type Length<T extends readonly unknown[]> = T["length"]
+type TupleToUnion<T extends readonly unknown[]> = T[number]
+```
+
+</Question>
+
+<Question title="实现 Push、Concat、Reverse">
+
+```ts
+type Push<T extends readonly unknown[], V> = [...T, V]
+type Concat<A extends readonly unknown[], B extends readonly unknown[]> = [...A, ...B]
+type Reverse<T extends readonly unknown[]> = T extends readonly [infer F, ...infer R] ? [...Reverse<R>, F] : []
+
+type C = Reverse<[1, 2, 3]> // [3, 2, 1]
+```
+
+</Question>
+
+<Question title="实现 IsNever、IsAny、IsUnion">
+
+```ts
+type IsNever<T> = [T] extends [never] ? true : false
+type IsAny<T> = 0 extends 1 & T ? true : false
+type IsUnion<T, U = T> = [T] extends [never] ? false : T extends unknown ? ([U] extends [T] ? false : true) : never
+```
+
+`IsAny` 的原理：只有 `T` 是 `any` 时，`1 & T` 才能接受 `0`。
+
+</Question>
+
+<Question title="实现 IsEqual" hot>
+
+互相 `extends` 判断不准：`any` 和什么都互相兼容，`readonly` 也会被忽略。常用写法：
+
+```ts
+type IsEqual<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
+
+type A = IsEqual<any, 1>                         // false
+type B = IsEqual<{ a: 1 }, { readonly a: 1 }>    // false
+```
+
+它依赖编译器比较两个“还没算出来的条件类型”时要求完全相同。
+
+</Question>
+
+<Question title="实现 UnionToIntersection：联合转交叉" hot>
+
+```ts
+type UnionToIntersection<U> =
+  (U extends unknown ? (arg: U) => void : never) extends (arg: infer I) => void ? I : never
+
+type A = UnionToIntersection<{ a: 1 } | { b: 2 }> // { a: 1 } & { b: 2 }
+```
+
+两步：先把每个成员放进函数参数；再从参数位置推断，参数是逆变的，多个候选取**交叉**。
+
+</Question>
+
+## 手写字符串类型
+
+<Question title="实现 Trim、Replace、ReplaceAll" hot>
+
+```ts
+type Space = " " | "\n" | "\t"
+type Trim<S extends string> = S extends `${Space}${infer R}` | `${infer R}${Space}` ? Trim<R> : S
+
+type ReplaceAll<S extends string, From extends string, To extends string> = From extends ""
+  ? S
+  : S extends `${infer H}${From}${infer T}`
+    ? `${H}${To}${ReplaceAll<T, From, To>}`
+    : S
+
+type A = Trim<"  hi  ">               // "hi"
+type B = ReplaceAll<"a-b-c", "-", "_"> // "a_b_c"
+```
+
+`From` 为空字符串要单独处理，否则停不下来。
+
+</Question>
+
+<Question title="计算字符串的长度">
+
+**类型没有加法，用元组的长度计数。**
+
+```ts
+type StrLength<S extends string, Acc extends unknown[] = []> = S extends `${string}${infer Rest}`
+  ? StrLength<Rest, [...Acc, unknown]>
+  : Acc["length"]
+
+type L = StrLength<"hello"> // 5
+```
+
+</Question>
+
+<Question title="从路由里提取参数">
+
+```ts
+type Params<P extends string> =
+  P extends `${string}:${infer Name}/${infer Rest}` ? Name | Params<`/${Rest}`> :
+  P extends `${string}:${infer Name}` ? Name :
+  never
+
+type A = Params<"/users/:id/posts/:postId"> // "id" | "postId"
+```
+
+</Question>
+
+## 总结
+
+<Question title="类型体操有哪些常用套路？">
+
+| 想做 | 用 |
+| --- | --- |
+| 遍历对象 | `[K in keyof T]` |
+| 遍历联合 | `T extends unknown ? ... : never` |
+| 取出一部分 | `infer` |
+| 循环 | 递归，最好是尾递归 |
+| 计数 | 元组的 `length` |
+| 取所有值的联合 | `{ ... }[keyof T]` |
+| 判断 never / any | `[T] extends [never]` / `0 extends 1 & T` |
+
+</Question>

@@ -1,53 +1,47 @@
-[Web Worker](/docs/javascript/web-worker) 之间默认靠 `postMessage` 通信，数据会被复制一份。`SharedArrayBuffer` 让多个线程直接读写**同一块内存**，`Atomics` 提供原子操作和线程之间的等待与唤醒。音视频处理、WebAssembly 多线程、大量数据的并行计算会用到它们。
+**`SharedArrayBuffer` 让多个线程读写同一块内存，`Atomics` 保证操作不被打断、顺序对所有线程可见。要先开启跨源隔离；能用 `postMessage` 就别用它。**
 
-## 为什么需要共享内存
+```js
+const sab = new SharedArrayBuffer(1024)
+const shared = new Int32Array(sab)
+worker.postMessage(sab) // 传过去的是同一块内存，不是副本
 
-| 方式 | 数据怎么传 | 适合 |
+Atomics.add(shared, 0, 1) // 原子加一，多个线程同时加也不会丢
+```
+
+## 三种传数据的方式
+
+| 方式 | 怎么传 | 适合 |
 | --- | --- | --- |
-| `postMessage` 复制 | 每次复制一份，两边各自独立 | 大部分场景，简单安全 |
-| 转移 `ArrayBuffer` | 所有权交给对方，自己就不能再用了 | 一次性交出去的大块数据 |
-| `SharedArrayBuffer` | 多个线程同时访问同一块内存 | 需要反复、高频地共享数据 |
+| `postMessage` 复制 | 每次复制，两边独立 | 大部分场景 |
+| 转移 `ArrayBuffer` | 所有权交出去，自己不能再用 | 一次性交出的大块数据 |
+| `SharedArrayBuffer` | 多个线程访问同一块内存 | 反复、高频共享，如音频解码和播放 |
 
-例如：一个 Worker 不断解码音频，另一个线程不断读取播放，每一帧都复制或转移太慢，共享同一块缓冲区最合适。
+## 开启跨源隔离
 
-## 开启条件：跨源隔离
-
-### 为什么要隔离
-
-共享内存加上一个不停自增计数的 Worker，可以构造出非常精确的计时器，而精确的计时器正是 Spectre 这类攻击需要的，见 [浏览器的多进程架构](/docs/javascript/browser-architecture)。所以浏览器要求页面先证明“我没有加载任何未经许可的跨源资源”，才开放 `SharedArrayBuffer`。
-
-### 设置响应头
-
-页面的 HTML 响应要带上两个头：
+**共享内存加一个不停自增的 Worker 能做出精确计时器，这是 Spectre 攻击需要的。** 所以页面要先证明没加载未经许可的跨源资源。HTML 响应带两个头：
 
 ```http
 Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: require-corp
 ```
 
-- **COOP**：和跨源打开的窗口断开联系，不共用浏览上下文组
-- **COEP**：页面加载的每一个跨源资源（图片、脚本、iframe），都必须明确允许被嵌入：资源返回 `Cross-Origin-Resource-Policy` 头，或者用 CORS 方式加载
-
-COEP 也可以设成 `credentialless`：加载跨源资源时不带 Cookie，这样不需要对方返回 CORP 头，第三方资源多的页面更容易满足条件。
-
-检查是否生效：
+- **COOP**：和跨源打开的窗口断开联系
+- **COEP**：每个跨源资源都要明确允许被嵌入，返回 `Cross-Origin-Resource-Policy` 头或用 CORS 加载。也可以设 `credentialless`：加载跨源资源不带 Cookie，不需要对方返回 CORP
 
 ```js
 if (crossOriginIsolated) {
   const sab = new SharedArrayBuffer(1024)
-} else {
-  console.log("页面没有开启跨源隔离，不能使用 SharedArrayBuffer")
 }
 ```
 
-### 在 Next.js 里配置
+**Next.js 里只给需要的页面开：**
 
 ```ts filename="next.config.ts"
 const nextConfig = {
   async headers() {
     return [
       {
-        source: "/editor/:path*", // 只给需要的页面开启
+        source: "/editor/:path*",
         headers: [
           { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
           { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
@@ -58,91 +52,69 @@ const nextConfig = {
 }
 ```
 
-开启之后，页面上没有 CORP 或 CORS 许可的第三方图片、广告、嵌入的视频都会加载失败，OAuth 登录的弹窗也可能拿不到 `window.opener`。所以通常只给确实需要的页面开启。
+开了之后，没有许可的第三方图片、广告、嵌入视频会加载失败，OAuth 弹窗可能拿不到 `window.opener`。
 
 ## 基本用法
 
 ```js filename="main.js"
-const sab = new SharedArrayBuffer(4 * 1024) // 4KB 共享内存
-const shared = new Int32Array(sab)
-
+const sab = new SharedArrayBuffer(4 * 1024)
 const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" })
-worker.postMessage(sab) // 传过去的不是副本，而是同一块内存
+worker.postMessage(sab)
 ```
 
 ```js filename="worker.js"
 self.addEventListener("message", (event) => {
   const shared = new Int32Array(event.data)
-  shared[0] = 42 // 主线程马上就能读到
+  shared[0] = 42 // 主线程马上能读到
 })
 ```
 
-`SharedArrayBuffer` 和普通的 `ArrayBuffer` 一样，要通过 TypedArray 或 DataView 读写，见 [二进制数据](/docs/javascript/binary-data)。
+和普通 `ArrayBuffer` 一样，要通过 TypedArray 或 DataView 读写。
 
-## 数据竞争
+## 为什么需要 Atomics
 
-多个线程同时修改同一个位置，结果可能出错：
+**普通 `++` 不是原子的**：两个 Worker 各执行一百万次 `shared[0]++`，结果往往小于两百万。它是读、加、写三步，两个线程可能读到同一个旧值。
 
-```js
-// 两个 Worker 同时执行一百万次
-shared[0]++
-```
+**普通读写的顺序也不保证**：一个线程先写数据再写“准备好了”的标记，另一个线程可能先看到标记、后看到数据，CPU 和编译器会调整顺序。
 
-最终结果往往**小于**两百万。因为 `shared[0]++` 实际上是三步：读出值、加一、写回去。两个线程可能同时读到同一个旧值，各自加一再写回，其中一次加法就丢了。
-
-另一个问题是**可见性和顺序**：一个线程依次写入了数据和“准备好了”的标记，另一个线程不保证按同样的顺序看到这两次写入，可能先看到标记、后看到数据。CPU 和编译器都可能为了性能调整普通读写的顺序。
+**规则：多个线程同时访问的位置，每次读写都用 `Atomics`，或者用锁保护。**
 
 ## Atomics
 
-`Atomics` 上的方法保证操作是**原子**的（不会被其他线程打断），而且按顺序对所有线程可见。它们只能用在整数类型的 TypedArray 上，`wait` 和 `notify` 只支持 `Int32Array` 和 `BigInt64Array`。
-
-### 原子读写和运算
+只能用在整数 TypedArray 上；`wait`、`notify` 只支持 `Int32Array`、`BigInt64Array`。
 
 | 方法 | 作用 | 返回 |
 | --- | --- | --- |
-| `Atomics.load(arr, i)` | 读取 | 当前值 |
-| `Atomics.store(arr, i, v)` | 写入 | 写入的值 |
-| `Atomics.add(arr, i, v)` | 加上 v | 修改前的值 |
-| `Atomics.sub(arr, i, v)` | 减去 v | 修改前的值 |
-| `Atomics.and`、`or`、`xor` | 按位运算 | 修改前的值 |
-| `Atomics.exchange(arr, i, v)` | 换成 v | 修改前的值 |
-| `Atomics.compareExchange(arr, i, expected, v)` | 当前值等于 expected 时才换成 v | 修改前的值 |
+| `load(arr, i)` | 读 | 当前值 |
+| `store(arr, i, v)` | 写 | 写入的值 |
+| `add` / `sub` | 加减 | 修改前的值 |
+| `and` / `or` / `xor` | 位运算 | 修改前的值 |
+| `exchange(arr, i, v)` | 换成 v | 修改前的值 |
+| `compareExchange(arr, i, expected, v)` | 等于 expected 才换 | 修改前的值 |
 
-前面的计数问题改成原子操作就正确了：
-
-```js
-Atomics.add(shared, 0, 1) // 两个 Worker 各执行一百万次，结果一定是两百万
-```
-
-### compareExchange
-
-“比较并交换”是实现锁和各种无锁结构的基础：只有当前值还是我以为的那个值时，才写入新值；返回值告诉我写入时看到的是什么。
+**`compareExchange` 是锁和无锁结构的基础**：只有当前值还是我以为的那个才写入：
 
 ```js
 const old = Atomics.compareExchange(shared, 0, 0, 1)
 if (old === 0) {
   // 成功：是我把 0 改成了 1
-} else {
-  // 失败：别的线程已经改过了
 }
 ```
 
-### wait 和 notify
+**`wait` 和 `notify`：**
 
 ```js
-// Worker A：如果 shared[0] 还是 0，就睡眠，直到被唤醒或超时
-const result = Atomics.wait(shared, 0, 0, 5000) // "ok"、"not-equal" 或 "timed-out"
+// Worker A：shared[0] 还是 0 就睡，直到被唤醒或超时
+Atomics.wait(shared, 0, 0, 5000) // "ok"、"not-equal" 或 "timed-out"
 
-// Worker B：修改之后唤醒等在这个位置上的线程
+// Worker B
 Atomics.store(shared, 0, 1)
-Atomics.notify(shared, 0, 1) // 唤醒 1 个；不传数量就唤醒全部
+Atomics.notify(shared, 0, 1) // 唤醒 1 个，不传数量唤醒全部
 ```
 
-- `wait` 会**阻塞**当前线程，所以浏览器的**主线程不能调用**，会抛出错误；只能在 Worker 里用
-- 主线程需要等待时，用 `Atomics.waitAsync`，它返回一个 Promise，不会阻塞
-- 传入的第三个参数是“期望值”：调用时值已经不等于它，就直接返回 `"not-equal"`，不会睡眠，避免错过唤醒
+第三个参数是期望值，调用时已经不等就直接返回 `"not-equal"`，不会错过唤醒。
 
-## 实现一把互斥锁
+## 互斥锁
 
 ```js filename="mutex.js"
 const UNLOCKED = 0
@@ -155,15 +127,14 @@ export class Mutex {
   }
 
   lock() {
-    // 尝试把 0 改成 1；失败说明别人拿着锁，就睡到锁的状态变化为止
     while (Atomics.compareExchange(this.state, this.index, UNLOCKED, LOCKED) !== UNLOCKED) {
-      Atomics.wait(this.state, this.index, LOCKED)
+      Atomics.wait(this.state, this.index, LOCKED) // 别人拿着锁，睡到状态变化
     }
   }
 
   unlock() {
     Atomics.store(this.state, this.index, UNLOCKED)
-    Atomics.notify(this.state, this.index, 1) // 叫醒一个等待的线程
+    Atomics.notify(this.state, this.index, 1)
   }
 }
 ```
@@ -174,28 +145,31 @@ import { Mutex } from "./mutex.js"
 self.addEventListener("message", ({ data: { lockBuffer, dataBuffer } }) => {
   const mutex = new Mutex(lockBuffer)
   const data = new Float64Array(dataBuffer)
-
   mutex.lock()
   try {
-    data[0] += 1.5 // 临界区：同一时间只有一个线程在这里
-    data[1] = data[0] * 2
+    data[0] += 1.5 // 浮点数不能用 Atomics 运算，用锁保护普通读写
   } finally {
     mutex.unlock()
   }
 })
 ```
 
-`lock` 用了 `Atomics.wait`，只能在 Worker 里调用。浮点数不能直接用 `Atomics` 运算，这时就用锁保护一段普通的读写。
+## 常见误区
 
-## 单生产者、单消费者的环形缓冲区
+1. **主线程里调 `Atomics.wait`**：会阻塞线程，浏览器主线程直接抛错。用 `Atomics.waitAsync`，返回 Promise
+2. **报 `SharedArrayBuffer is not defined`**：没开跨源隔离，构造函数根本不存在。检查响应头和不满足 COEP 的资源，控制台有提示
+3. **共享位置用普通读写**：会丢更新、顺序乱
+4. **想把共享内存存进 IndexedDB 或发给跨站 iframe**：不能持久化，也不能跨进程
+5. **业务代码里随手用**：并发 bug 非常难查，能 `postMessage` 就 `postMessage`
 
-音频处理里最常见的结构：一个线程只写，另一个线程只读，用两个原子的下标协调：
+## 进阶
+
+**单生产者单消费者环形缓冲区**，音频处理最常见：一个只写、一个只读，用两个原子下标协调：
 
 ```js filename="ring-buffer.js"
-// 布局：[写下标, 读下标] 放在 Int32Array 里，数据放在 Float32Array 里
 export function createRingBuffer(capacity) {
   return {
-    indexBuffer: new SharedArrayBuffer(8),
+    indexBuffer: new SharedArrayBuffer(8), // [写下标, 读下标]
     dataBuffer: new SharedArrayBuffer(capacity * 4),
     capacity,
   }
@@ -208,10 +182,9 @@ export function push({ indexBuffer, dataBuffer, capacity }, values) {
   const read = Atomics.load(index, 1)
   const free = capacity - 1 - ((write - read + capacity) % capacity)
   const count = Math.min(free, values.length)
-
   for (let i = 0; i < count; i++) data[(write + i) % capacity] = values[i]
-  Atomics.store(index, 0, (write + count) % capacity) // 数据写完之后才更新下标
-  return count // 实际写入了多少个
+  Atomics.store(index, 0, (write + count) % capacity) // 数据写完才更新下标
+  return count
 }
 
 export function pop({ indexBuffer, dataBuffer, capacity }, out) {
@@ -219,47 +192,28 @@ export function pop({ indexBuffer, dataBuffer, capacity }, out) {
   const data = new Float32Array(dataBuffer)
   const write = Atomics.load(index, 0)
   const read = Atomics.load(index, 1)
-  const available = (write - read + capacity) % capacity
-  const count = Math.min(available, out.length)
-
+  const count = Math.min((write - read + capacity) % capacity, out.length)
   for (let i = 0; i < count; i++) out[i] = data[(read + i) % capacity]
   Atomics.store(index, 1, (read + count) % capacity)
   return count
 }
 ```
 
-关键在于：生产者**先写完数据，再用 `Atomics.store` 更新写下标**；消费者先用 `Atomics.load` 读下标，再读数据。原子操作保证了这个先后顺序，消费者看到新下标时，对应的数据一定已经写好了。容量里留出一个空位，用来区分“满”和“空”。
+生产者先写数据再 `store` 下标，消费者先 `load` 下标再读数据，原子操作保证了先后。留一个空位区分“满”和“空”。
 
-## 内存顺序
+**内存顺序**：`Atomics` 是顺序一致的，所有线程看到的原子操作是同一个顺序。
 
-- `Atomics` 的操作是**顺序一致**的：所有线程看到的原子操作都是同一个顺序
-- 普通的读写（`shared[0] = 1`）没有这个保证，编译器和 CPU 可能调整顺序
-- 规则很简单：多个线程会同时访问的位置，**每一次读写都用 `Atomics`**；或者用锁保护起来，锁的获取和释放本身就是原子操作
+**使用场景**：WebAssembly 多线程（浏览器里的 ffmpeg、游戏引擎）、AudioWorklet 和 Worker 之间传音频、多个 Worker 并行处理同一个大数组、锁和信号量。
 
-## 使用场景
+## 速查
 
-- **WebAssembly 多线程**：C、C++、Rust 编译成的 WASM 程序使用多线程时，底层就是 `SharedArrayBuffer`，比如浏览器里的 ffmpeg、图像处理、游戏引擎
-- **音频**：AudioWorklet 和 Worker 之间用环形缓冲区传递音频数据
-- **大量数据的并行计算**：几个 Worker 分别处理同一个大数组的不同部分，结果直接写回共享内存
-- **线程间的同步原语**：锁、信号量、屏障
-
-普通的业务开发很少直接用到。能用 `postMessage` 解决的，就不要引入共享内存，并发的 bug 非常难查。
-
-## 常见问题
-
-### 报 SharedArrayBuffer is not defined
-
-页面没有开启跨源隔离，`SharedArrayBuffer` 这个构造函数根本不存在。检查响应头，以及页面上是否有不满足 COEP 要求的跨源资源，DevTools 控制台会给出提示。
-
-### 能不能把共享内存放进 IndexedDB 或者 JSON
-
-不能。`SharedArrayBuffer` 只能在同一个进程内的线程之间共享，不能持久化，也不能跨进程（比如发给跨站的 iframe）。
-
-## 小结
-
-- `SharedArrayBuffer` 让多个线程访问同一块内存，传给 Worker 的不是副本
-- 必须开启跨源隔离：COOP 设为 `same-origin`，COEP 设为 `require-corp` 或 `credentialless`，用 `crossOriginIsolated` 检查
-- 普通的 `++` 不是原子的，会丢失更新；普通读写的顺序也不保证
-- `Atomics` 提供原子运算、`compareExchange`，以及 `wait` 和 `notify`；主线程不能 `wait`，用 `waitAsync`
-- 用 `compareExchange` 加 `wait` 实现锁；单生产者单消费者可以用原子下标实现环形缓冲区
-- 能用 `postMessage` 就不要用共享内存
+| 想做什么 | 写法 |
+| --- | --- |
+| 开启条件 | COOP `same-origin` + COEP `require-corp` / `credentialless` |
+| 检查 | `crossOriginIsolated` |
+| 原子加 | `Atomics.add(arr, i, 1)` |
+| 安全读写 | `Atomics.load` / `Atomics.store` |
+| 比较并交换 | `Atomics.compareExchange` |
+| 等待 / 唤醒 | `Atomics.wait`（只在 Worker）/ `Atomics.notify` |
+| 主线程等待 | `Atomics.waitAsync` |
+| 保护一段读写 | 用锁 |

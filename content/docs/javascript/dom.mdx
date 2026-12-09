@@ -1,324 +1,164 @@
-DOM 是浏览器把 HTML 解析成的一棵对象树，JS 通过它来读取和修改页面。用 React、Vue 时很少直接操作 DOM，但理解它对排查问题、写原生小功能都很有帮助。
-
-## 查找元素
-
-### querySelector
-
-用 CSS 选择器查找，是最常用的方式：
+**找元素用 `querySelector`，改文字用 `textContent`，改样式用 `classList`，插入用 `append`。**
 
 ```js
-const title = document.querySelector("h1") // 第一个匹配的元素，没有返回 null
-const items = document.querySelectorAll(".list li") // 所有匹配的元素
+const title = document.querySelector("h1")
+title.textContent = "新标题"
+title.classList.add("active")
 
-items.forEach((item) => console.log(item.textContent))
+const li = document.createElement("li")
+li.textContent = "新的一项"
+document.querySelector("ul").append(li)
 ```
 
-### 其他查找方式
+## 查找
 
 ```js
-document.getElementById("app") // 按 id 查找，最快
-element.querySelector(".child") // 在某个元素内部查找
+document.querySelector(".card")        // 第一个，没有返回 null
+document.querySelectorAll(".list li")  // 所有，静态 NodeList
+document.getElementById("app")         // 按 id，最快
 
-element.closest(".card") // 从自己开始往上找最近的祖先
-element.matches(".active") // 判断自己是否匹配某个选择器
+el.querySelector(".child")  // 在元素内部找
+el.closest(".card")         // 从自己往上找最近的祖先
+el.matches(".active")       // 自己是否匹配
 
-element.parentElement // 父元素
-element.children // 子元素
-element.nextElementSibling // 下一个兄弟元素
+el.parentElement
+el.children
+el.nextElementSibling
 ```
 
-`querySelectorAll` 返回的是 `NodeList`，有 `forEach`，但没有 `map`、`filter`，需要时先用 `Array.from()` 转成数组。
+`NodeList` 有 `forEach`，没有 `map`、`filter`，需要时先 `Array.from()`。
 
-## 修改元素
+## 修改
 
-### 内容
+**内容：**
 
 ```js
-el.textContent = "纯文本" // 当成文本，安全
-el.innerHTML = "<strong>加粗</strong>" // 当成 HTML 解析
+el.textContent = "纯文本"              // 安全
+el.innerHTML = "<strong>加粗</strong>" // 当 HTML 解析
 ```
 
-<Callout title="小心 innerHTML">
-  把用户输入的内容放进 `innerHTML`，对方就能注入脚本（XSS 攻击）。显示文本一律用 `textContent`。
-</Callout>
-
-### 属性
+**属性：**
 
 ```js
 link.href = "/docs"
 img.setAttribute("alt", "封面")
-img.getAttribute("alt") // "封面"
 btn.removeAttribute("disabled")
-
-// 自定义数据属性 data-*
-// HTML：<div data-user-id="42">
-el.dataset.userId // "42"：短横线命名自动转成驼峰
+el.dataset.userId // 读 data-user-id，短横线转驼峰
 ```
 
-### class 和样式
+**class 和样式**，优先切换 class，样式留在 CSS 里：
 
 ```js
 el.classList.add("active")
 el.classList.remove("hidden")
-el.classList.toggle("open") // 有就删，没有就加
-el.classList.contains("active") // true
+el.classList.toggle("open")
+el.classList.contains("active")
 
-el.style.color = "red"
-el.style.setProperty("--progress", "50%") // 设置 CSS 变量
-
-getComputedStyle(el).width // 读取最终生效的样式
+el.style.setProperty("--progress", "50%") // CSS 变量
+getComputedStyle(el).width                // 最终生效的样式
 ```
 
-改样式优先切换 class，把具体样式留在 CSS 里。
-
-## 创建和删除元素
-
-### 创建和插入
+## 创建、插入和删除
 
 ```js
-const li = document.createElement("li")
-li.textContent = "新的一项"
-li.className = "item"
+list.append(li)      // 末尾
+list.prepend(li)     // 开头
+target.before(li)    // 前面
+target.after(li)     // 后面
 
-list.append(li) // 加到末尾
-list.prepend(li) // 加到开头
-target.before(li) // 加到 target 前面
-target.after(li) // 加到 target 后面
-```
-
-### 删除和替换
-
-```js
 li.remove()
 oldEl.replaceWith(newEl)
-list.replaceChildren() // 清空所有子元素
+list.replaceChildren() // 清空
 ```
 
-### 批量插入
-
-一次插入很多元素时，先放进 `DocumentFragment`，最后一次性插入，减少页面重排：
+**一次插入很多，先放进 `DocumentFragment`：**
 
 ```js
 const fragment = document.createDocumentFragment()
-
 for (const name of names) {
   const li = document.createElement("li")
   li.textContent = name
   fragment.append(li)
 }
-
 list.append(fragment)
 ```
 
-## 节点和元素
-
-### 节点的类型
-
-DOM 树里不只有元素，文字、注释也都是节点：
-
-| 节点 | `nodeType` | 例子 |
-| --- | --- | --- |
-| 元素 | 1 | `<div>`、`<li>` |
-| 文本 | 3 | 标签之间的文字，包括换行和空格 |
-| 注释 | 8 | `<!-- -->` |
-| 文档 | 9 | `document` |
-| 文档片段 | 11 | `DocumentFragment` |
-
-所以有两套遍历的属性：
-
-| 包括所有节点 | 只包括元素 |
-| --- | --- |
-| `childNodes` | `children` |
-| `firstChild`、`lastChild` | `firstElementChild`、`lastElementChild` |
-| `nextSibling`、`previousSibling` | `nextElementSibling`、`previousElementSibling` |
-| `parentNode` | `parentElement` |
-
-```html
-<ul id="list">
-  <li>一</li>
-</ul>
-```
-
-```js
-list.firstChild        // 文本节点：<ul> 后面的换行和空格
-list.firstElementChild // <li>
-```
-
-日常几乎都用只包括元素的那一套，不然很容易拿到空白的文本节点。
-
-### textContent 和 innerText
-
-| 对比项 | `textContent` | `innerText` |
-| --- | --- | --- |
-| 读取的内容 | 所有文本节点，包括被 CSS 隐藏的、`<script>` 里的 | 页面上**看得到**的文字，按样式处理换行 |
-| 性能 | 快 | 要先计算样式和布局，慢 |
-| 用途 | 读写纯文本的默认选择 | 需要“用户看到的文字”时，比如复制内容 |
-
-## 动态集合和静态集合
-
-`getElementsByClassName`、`getElementsByTagName` 和 `children` 返回的是**动态集合**：DOM 一变，集合里的内容也跟着变。`querySelectorAll` 返回的是**静态的**快照。
-
-在循环里删除元素时，动态集合会出问题：
-
-```js
-const items = document.getElementsByClassName("done") // 动态集合
-
-for (let i = 0; i < items.length; i++) {
-  items[i].classList.remove("done") // 删掉 class 后，它马上从集合里消失，后面的元素往前挪
-}
-// 结果：每隔一个才处理一个
-
-document.querySelectorAll(".done").forEach((el) => el.classList.remove("done")) // 静态的，没有问题
-```
-
-## property 和 attribute
-
-元素上有两种“属性”，名字一样，但不是一回事：
-
-- **attribute**：写在 HTML 标签上的，用 `getAttribute`、`setAttribute` 读写，值永远是字符串
-- **property**：DOM 对象上的 JS 属性，用 `el.xxx` 读写，值可以是任何类型
-
-大部分常用的属性两者是同步的，但有几个重要的例外：
-
-```js
-// <input id="name" value="初始值">，用户输入了“小明”
-input.value                 // "小明"：当前的值
-input.getAttribute("value") // "初始值"：HTML 里写的，只表示默认值
-input.defaultValue          // "初始值"
-
-// <a href="/docs">
-link.href                   // "https://example.com/docs"：解析成了完整的地址
-link.getAttribute("href")   // "/docs"：原样返回
-
-// <input type="checkbox" checked>
-checkbox.checked            // true 或 false，跟随用户的勾选
-checkbox.hasAttribute("checked") // 只表示默认是否勾选
-```
-
-- 读取表单的当前值，一律用 property：`value`、`checked`、`selectedIndex`
-- 布尔类型的 attribute（`disabled`、`hidden`、`checked`）只要存在就表示真，`setAttribute("disabled", "false")` 照样是禁用的，要用 `removeAttribute` 或者 `el.disabled = false`
-- `class` 对应的 property 叫 `className`，`for` 对应 `htmlFor`，因为 `class` 和 `for` 是 JS 的关键字
-
-## 尺寸和位置
-
-### 几组尺寸
-
-```text
-┌──────────────── offsetWidth：内容 + 内边距 + 滚动条 + 边框 ────────────────┐
-│ border                                                                        │
-│  ┌──────────── clientWidth：内容 + 内边距（不含滚动条和边框）────────────┐   │
-│  │ padding   内容                                                        │滚 │
-│  │                                                                       │动 │
-│  └───────────────────────────────────────────────────────────────────────┘条 │
-└───────────────────────────────────────────────────────────────────────────────┘
-scrollWidth：内容的实际宽度，包括被隐藏、要滚动才能看到的部分
-```
-
-| 属性 | 含义 |
-| --- | --- |
-| `offsetWidth`、`offsetHeight` | 元素占的空间，包括边框和滚动条 |
-| `clientWidth`、`clientHeight` | 可见的内容区域，不包括边框和滚动条 |
-| `scrollWidth`、`scrollHeight` | 全部内容的大小，包括滚动才能看到的部分 |
-| `scrollTop`、`scrollLeft` | 已经滚动了多少，可以写入来滚动 |
-| `offsetTop`、`offsetLeft` | 相对于最近的定位祖先元素（`offsetParent`）的位置 |
-
-这些值都是整数，会被四舍五入；要精确的小数值，用下面的 `getBoundingClientRect`。
-
-### getBoundingClientRect
-
-```js
-const rect = el.getBoundingClientRect()
-rect.top, rect.left     // 相对于视口（当前可见区域）的位置
-rect.width, rect.height // 实际渲染的大小，包括 transform 的缩放，是小数
-rect.top + window.scrollY // 相对于整个页面顶部的位置
-```
-
-它是做弹出层定位、拖拽、判断元素位置最常用的方法。只是判断元素是否进入可视区域时，用 `IntersectionObserver` 更省性能，见 [几个 Observer](/docs/javascript/observers)。
-
-### 常见的计算
-
-```js
-// 滚动到底部了吗（留 1 像素的误差，因为 scrollTop 可能是小数）
-const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 1
-
-// 内容是不是溢出了，需要显示“展开”按钮
-const overflowing = el.scrollHeight > el.clientHeight
-
-// 平滑滚动到某个元素，让它出现在中间
-target.scrollIntoView({ behavior: "smooth", block: "center" })
-```
-
-读取这些属性会让浏览器立刻计算布局，和修改样式交替进行会很慢，见下面的常见问题和 [浏览器的渲染过程](/docs/javascript/browser-rendering)。
-
-## 更多插入方式
-
-### insertAdjacentHTML
-
-在元素的某个位置插入一段 HTML，不会像改 `innerHTML` 那样把原来的内容全部重建：
-
-```js
-el.insertAdjacentHTML("beforebegin", "<p>元素前面</p>")
-el.insertAdjacentHTML("afterbegin", "<p>元素内部的开头</p>")
-el.insertAdjacentHTML("beforeend", "<p>元素内部的末尾</p>") // 往列表里追加时常用
-el.insertAdjacentHTML("afterend", "<p>元素后面</p>")
-```
-
-和 `innerHTML` 一样，插入的内容里不能有用户输入的原始内容，否则有 XSS 的风险，见 [Web 安全](/docs/network/web-security)。
-
-### template 和 cloneNode
-
-结构固定、要重复创建的元素，写在 `<template>` 里，用的时候克隆一份：
+**重复的结构写在 `<template>` 里，用时克隆：**
 
 ```html
 <template id="card-template">
-  <article class="card">
-    <h3 class="card-title"></h3>
-    <p class="card-desc"></p>
-  </article>
+  <article class="card"><h3 class="card-title"></h3></article>
 </template>
 ```
 
 ```js
 const template = document.querySelector("#card-template")
-
-function createCard({ title, desc }) {
-  const card = template.content.cloneNode(true) // true：连同所有后代一起复制
-  card.querySelector(".card-title").textContent = title // 用 textContent，安全
-  card.querySelector(".card-desc").textContent = desc
-  return card
-}
-
-list.append(...items.map(createCard))
+const card = template.content.cloneNode(true)
+card.querySelector(".card-title").textContent = title
+list.append(card)
 ```
 
-`<template>` 里的内容不会被渲染、里面的图片不会被加载，只是一个模板。Web Components 也常配合它使用，见 [Web Components](/docs/javascript/web-components)。
+## 尺寸和位置
 
-## 常见问题
+| 属性 | 含义 |
+| --- | --- |
+| `offsetWidth` | 占的空间，含边框和滚动条 |
+| `clientWidth` | 可见内容区，不含边框和滚动条 |
+| `scrollHeight` | 全部内容，含要滚动才看得到的 |
+| `scrollTop` | 已滚动多少，可写入 |
 
-### 获取元素得到 null
+**位置用 `getBoundingClientRect`**，相对视口，小数，含 `transform`：
 
-脚本执行时元素还没解析出来。几种解决办法：
+```js
+const rect = el.getBoundingClientRect()
+rect.top + window.scrollY // 相对整个页面
 
-- `script` 标签加 `defer`，或者用 `type="module"`
-- 把 `script` 放到 `body` 最后
-- 在 `DOMContentLoaded` 事件里执行
+const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 1 // 滚到底了
+const overflowing = el.scrollHeight > el.clientHeight                  // 内容溢出
+target.scrollIntoView({ behavior: "smooth", block: "center" })
+```
 
-### 频繁读写导致卡顿
+## 常见误区
 
-在循环里交替“读布局属性（`offsetHeight` 等）”和“改样式”，会让浏览器反复重新计算布局。先把要读的都读完，再统一修改。
+1. **用户输入放进 `innerHTML`**：会被注入脚本（XSS），显示文本一律用 `textContent`
+2. **拿到 `null`**：脚本执行时元素还没解析。`script` 加 `defer` 或用 `type="module"`
+3. **读 `input.getAttribute("value")` 拿输入值**：它是 HTML 里写的初始值，当前值读 `input.value`、`checkbox.checked`
+4. **`setAttribute("disabled", "false")`**：布尔属性只要存在就是真，用 `removeAttribute` 或 `el.disabled = false`
+5. **循环里交替读布局属性和改样式**：浏览器反复计算布局，先读完再统一改
+6. **用 `firstChild` 拿第一个元素**：可能拿到空白文本节点，用 `firstElementChild`
+7. **React 里用 `document.querySelector` 找组件元素**：用 `useRef`
 
-### 在 React 里操作 DOM
+## 进阶
 
-React 里要拿到 DOM 元素用 `useRef`，在 `useEffect` 里操作，不要用 `document.querySelector` 去找组件里的元素，见 [useEffect](/docs/react/use-effect)。
+**节点不只有元素**，文字、注释也是节点。两套遍历属性：
 
-## 小结
+| 所有节点 | 只有元素 |
+| --- | --- |
+| `childNodes` | `children` |
+| `firstChild` | `firstElementChild` |
+| `nextSibling` | `nextElementSibling` |
+| `parentNode` | `parentElement` |
 
-- 查找用 `querySelector`、`querySelectorAll`，往上找用 `closest`
-- 显示文本用 `textContent`，不要把用户输入放进 `innerHTML`
-- 切换样式用 `classList`，自定义数据用 `dataset`
-- 创建用 `createElement`，插入用 `append`、`before`、`after`，删除用 `remove`；重复的结构用 `<template>` 克隆
-- 遍历用 `children`、`nextElementSibling` 这类只包括元素的属性，避开空白的文本节点
-- `getElementsBy*` 返回动态集合，循环里修改 DOM 时用 `querySelectorAll`
-- 表单的当前值读 property（`value`、`checked`），attribute 只是 HTML 里写的初始值
-- 尺寸用 `clientWidth`、`offsetWidth`、`scrollHeight`，位置用 `getBoundingClientRect`
-- 观察元素是否可见、尺寸和 DOM 的变化，见 [几个 Observer](/docs/javascript/observers)
+**`textContent` 和 `innerText`**：前者读所有文本，快；后者只读看得见的文字，要算样式，慢。
+
+**动态集合**：`getElementsByClassName` 和 `children` 会随 DOM 变化，循环里删 class 会跳着处理。`querySelectorAll` 是静态快照，没这个问题。
+
+**property 和 attribute**：attribute 是 HTML 里写的，值是字符串；property 是对象上的属性，可以是任何类型。`link.href` 是完整地址，`getAttribute("href")` 原样返回。`class` 对应 `className`，`for` 对应 `htmlFor`。
+
+**`insertAdjacentHTML`** 在指定位置插入 HTML，不重建原有内容：`beforebegin`、`afterbegin`、`beforeend`、`afterend`。同样不能放用户输入。
+
+## 速查
+
+| 想做什么 | 写法 |
+| --- | --- |
+| 找一个 / 找所有 | `querySelector` / `querySelectorAll` |
+| 往上找 | `closest(".card")` |
+| 改文字 | `textContent` |
+| 切换 class | `classList.toggle` |
+| 自定义数据 | `dataset` |
+| 创建插入 | `createElement` + `append` |
+| 删除 | `remove()` |
+| 批量插入 | `DocumentFragment` |
+| 表单当前值 | `value` / `checked` |
+| 位置 | `getBoundingClientRect()` |
+| 滚到元素 | `scrollIntoView` |

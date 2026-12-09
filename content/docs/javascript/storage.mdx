@@ -1,33 +1,43 @@
-浏览器里保存数据有三种常用方式：`localStorage`、`sessionStorage` 和 Cookie。数据量大或者结构复杂时，还可以用 IndexedDB。
-
-## localStorage 和 sessionStorage
-
-### 用法
-
-两者的 API 完全一样：
+**偏好设置存 `localStorage`，当前标签页的临时数据存 `sessionStorage`，登录凭证用服务器设置的 `HttpOnly` Cookie；浏览器里的存储只能当缓存。**
 
 ```js
 localStorage.setItem("theme", "dark")
 localStorage.getItem("theme") // "dark"
-localStorage.getItem("没有的键") // null
-localStorage.removeItem("theme")
-localStorage.clear() // 清空当前网站的所有数据
 ```
 
-### 只能存字符串
+## 怎么选
 
-存对象要先转成 JSON，读的时候再解析：
+| 对比项 | localStorage | sessionStorage | Cookie |
+| --- | --- | --- | --- |
+| 容量 | 约 5MB | 约 5MB | 每个约 4KB |
+| 有效期 | 一直保存 | 关掉标签页就没 | 可设置 |
+| 随请求发送 | 不会 | 不会 | 会 |
+| 共享范围 | 同源所有标签页 | 当前标签页 | 按 domain 和 path |
+| 服务器能读 | 不能 | 不能 | 能 |
+
+- 主题、语言、草稿：`localStorage`
+- 当前流程里的临时数据：`sessionStorage`（刷新还在）
+- 登录凭证：`HttpOnly` Cookie
+- 大量或结构化数据：IndexedDB
+- 缓存接口和静态资源、离线：Cache API
+
+## localStorage 和 sessionStorage
 
 ```js
-const user = { name: "小明", age: 18 }
+localStorage.setItem("theme", "dark")
+localStorage.getItem("没有的键") // null
+localStorage.removeItem("theme")
+localStorage.clear()
+```
 
+**只能存字符串**，对象要转 JSON，直接存会变成 `"[object Object]"`：
+
+```js
 localStorage.setItem("user", JSON.stringify(user))
 const saved = JSON.parse(localStorage.getItem("user") ?? "null")
 ```
 
-直接存对象会得到 `"[object Object]"`。
-
-### 封装一下
+**封装一层，处理解析失败和存满：**
 
 ```js filename="lib/storage.js"
 export const storage = {
@@ -43,95 +53,29 @@ export const storage = {
     try {
       localStorage.setItem(key, JSON.stringify(value))
     } catch {
-      // 存储已满或被禁用时忽略
+      // 存满或被禁用
     }
   },
-  remove(key) {
-    localStorage.removeItem(key)
-  },
 }
 ```
 
-这个文档站的搜索框，记录“最近访问”用的就是类似的写法。
-
-### 两者的区别
-
-- `localStorage`：一直保存，直到手动清除；同一个网站的所有标签页共享
-- `sessionStorage`：只在当前标签页有效，关掉标签页就没了；刷新页面还在
-
-## Cookie
-
-### 读写
-
-Cookie 的 API 比较原始，`document.cookie` 读出来是一整个字符串：
-
-```js
-document.cookie = "lang=zh; max-age=86400; path=/" // 写入一个，保存一天
-
-document.cookie // "lang=zh; theme=dark"
-
-function getCookie(name) {
-  return document.cookie
-    .split("; ")
-    .find((item) => item.startsWith(`${name}=`))
-    ?.split("=")[1]
-}
-```
-
-删除 Cookie 就是把 `max-age` 设成 `0`。
-
-### 常用属性
-
-- `max-age` / `expires`：多久过期，不设就是关闭浏览器后失效
-- `path`、`domain`：在哪些路径和域名下有效
-- `Secure`：只在 HTTPS 下发送
-- `HttpOnly`：JS 读不到，只能由服务器设置，用来存登录凭证，防止被脚本窃取
-- `SameSite`：控制跨站请求时是否发送，可选 `Strict`、`Lax`、`None`，详见 [Cookie、Session 和 Token](/docs/network/cookie-session-token)
-
-### 自动随请求发送
-
-Cookie 最大的特点：每次向对应域名发请求，浏览器都会自动带上。所以它适合存登录状态，但不适合存大量数据，否则每个请求都会变大。
-
-## 怎么选
-
-| 对比项 | localStorage | sessionStorage | Cookie |
-| --- | --- | --- | --- |
-| 容量 | 一般 5MB 左右 | 一般 5MB 左右 | 每个约 4KB |
-| 有效期 | 永久，手动清除 | 当前标签页 | 可设置过期时间 |
-| 随请求发送 | 不会 | 不会 | 会 |
-| 共享范围 | 同源的所有标签页 | 只有当前标签页 | 按 domain 和 path |
-| 服务器能否读取 | 不能 | 不能 | 能 |
-
-- 主题、语言、表单草稿这类偏好设置：`localStorage`
-- 只在当前页面流程里用的临时数据：`sessionStorage`
-- 登录凭证：由服务器设置的 `HttpOnly` Cookie
-- 大量数据、离线数据：IndexedDB，见 [IndexedDB](/docs/javascript/indexeddb)
-- 缓存接口响应和静态资源，做离线访问：Cache API，见 [Service Worker](/docs/javascript/service-worker)
-
-## 带过期时间和版本的封装
-
-`localStorage` 不会自动过期。需要“缓存一天”、或者数据结构升级后要丢掉旧数据时，把这些信息和值一起存进去：
+**要过期时间和版本，就和值一起存：**
 
 ```js filename="lib/cache.js"
-const VERSION = 2 // 数据结构变了就加 1，旧版本的数据自动作废
+const VERSION = 2 // 数据结构变了就加 1
 
 export function setCache(key, value, ttlMs) {
-  const record = { v: VERSION, value, expires: ttlMs ? Date.now() + ttlMs : null }
   try {
-    localStorage.setItem(key, JSON.stringify(record))
+    localStorage.setItem(key, JSON.stringify({ v: VERSION, value, expires: Date.now() + ttlMs }))
   } catch {
-    // 存储已满或不可用
+    // 存满或不可用，缓存写不进去也不影响功能
   }
 }
 
 export function getCache(key) {
   try {
     const record = JSON.parse(localStorage.getItem(key) ?? "null")
-    if (!record || record.v !== VERSION) return null
-    if (record.expires && Date.now() > record.expires) {
-      localStorage.removeItem(key) // 过期的顺手删掉
-      return null
-    }
+    if (!record || record.v !== VERSION || Date.now() > record.expires) return null
     return record.value
   } catch {
     return null
@@ -139,106 +83,33 @@ export function getCache(key) {
 }
 ```
 
-```js
-setCache("dict:cities", cities, 24 * 60 * 60 * 1000) // 缓存一天
-const cached = getCache("dict:cities") ?? (await loadCities())
-```
+键名加前缀（`dict:`、`draft:`），方便清理，也避免和同源的其他应用冲突。
 
-键名加上前缀（`dict:`、`draft:`），方便按类别清理，也避免和同域名下其他应用的键冲突：同一个源下所有页面共用一份 `localStorage`。
-
-## 跨标签页通信
-
-### storage 事件的细节
-
-前面提到的 `storage` 事件，有几个要注意的地方：
-
-- **修改数据的那个标签页自己收不到**，只有同源的其他标签页会收到
-- 只有值真正变化时才触发，写入一样的值不会触发
-- `removeItem` 时 `newValue` 是 `null`，`clear()` 时 `key` 也是 `null`
-- `sessionStorage` 只属于当前标签页，它的变化不会通知别的标签页
-
-### BroadcastChannel
-
-只是想通知其他标签页“发生了某件事”，不需要存数据时，用 `BroadcastChannel` 更直接：
+## Cookie
 
 ```js
-const channel = new BroadcastChannel("auth")
+document.cookie = "lang=zh; max-age=86400; path=/" // 写一个，保存一天
+document.cookie // "lang=zh; theme=dark"：读出来是一整个字符串
 
-// 在一个标签页里退出登录
-channel.postMessage({ type: "logout" })
-
-// 所有同源的标签页、iframe、Worker 都能收到（发消息的自己收不到）
-channel.addEventListener("message", (event) => {
-  if (event.data.type === "logout") location.href = "/login"
-})
+const getCookie = (name) =>
+  document.cookie.split("; ").find((item) => item.startsWith(`${name}=`))?.split("=")[1]
 ```
 
-可以发送任何能被结构化克隆的数据（对象、数组、`Date`、`Blob` 等），不需要手动转 JSON。
+删除就是 `max-age=0`。
 
-| 方式 | 适合 | 特点 |
-| --- | --- | --- |
-| `storage` 事件 | 数据本来就存在 `localStorage` 里，顺便同步 | 只能传字符串，必须真的写入 |
-| `BroadcastChannel` | 广播一个消息：退出登录、切换主题、数据已更新 | 不存数据，能传对象 |
-| `SharedWorker` | 多个标签页共用一个后台的连接或状态，比如只建一条 WebSocket | 最灵活，也最复杂，见 [Web Worker](/docs/javascript/web-worker) |
+| 属性 | 作用 |
+| --- | --- |
+| `max-age` / `expires` | 过期时间，不设就关浏览器失效 |
+| `path`、`domain` | 生效范围 |
+| `Secure` | 只在 HTTPS 发送 |
+| `HttpOnly` | JS 读不到，防脚本窃取 |
+| `SameSite` | 跨站请求是否发送：`Strict`、`Lax`、`None` |
 
-## 容量和清除
+**每次请求都会自动带上**，所以适合登录状态，不适合存大量数据。
 
-### 容量是按源计算的
+## 跨标签页同步
 
-- `localStorage` 和 `sessionStorage` 一般每个源 5MB 左右，计算的是字符串的长度，中文和英文都按字符算
-- IndexedDB、Cache API 共用一个大得多的配额，通常是磁盘空间的一定比例，见 [IndexedDB](/docs/javascript/indexeddb)
-
-可以查询当前用了多少：
-
-```js
-const { usage, quota } = await navigator.storage.estimate()
-console.log(`已用 ${(usage / 1024 / 1024).toFixed(1)}MB，共 ${(quota / 1024 / 1024).toFixed(0)}MB`)
-```
-
-`estimate` 统计的主要是 IndexedDB、Cache API 这类存储，不能用来精确计算 `localStorage` 还剩多少。
-
-### 浏览器会主动清除数据
-
-- 磁盘空间不足时，浏览器会按“最久没有访问”的顺序，清除一些网站的数据
-- Safari 对一段时间里用户没有和它交互过的网站，会清除脚本写入的存储，包括 `localStorage` 和 IndexedDB
-- 用户随时可以手动清除
-
-所以**浏览器里的存储只能当缓存**，重要的数据要存到服务器。调用 `navigator.storage.persist()` 可以申请“持久化”，浏览器同意后，空间不足时不会自动清除这个网站的数据，但用户手动清除时还是会删。
-
-## 同步读写的代价
-
-`localStorage` 的读写是**同步**的，会阻塞主线程。存一个几 MB 的大 JSON，每次读都要解析整个字符串，页面会明显卡一下：
-
-- 读一次，放进内存里的变量，之后从变量读；修改时再写回去
-- 写入很频繁时（比如输入框每次输入都保存草稿），配合防抖，见 [函数和闭包](/docs/javascript/functions-and-closures)
-- 数据量大、需要按条件查询时，用异步的 IndexedDB
-
-## Cookie 的更多细节
-
-- **大小**：每个 Cookie 约 4KB，包括名字和值；每个域名能存的数量也有限制。Cookie 多了，每个请求都会变大
-- **名字前缀**：以 `__Host-` 开头的 Cookie，浏览器要求它必须是 `Secure`、`path=/`、不能设置 `domain`，这样子域名就没法覆盖它，适合存会话标识
-- **第三方 Cookie**：浏览器在逐步限制它。嵌入在别人网站里的服务（客服、支付组件）需要 Cookie 时，可以加上 `Partitioned` 属性，Cookie 会按顶层网站分开保存
-- **Cookie Store API**：用异步的 `cookieStore.get`、`cookieStore.set` 代替拼字符串的 `document.cookie`，还能监听变化。目前主要是 Chromium 内核的浏览器支持
-
-Cookie 的属性和登录方案见 [Cookie、Session 和 Token](/docs/network/cookie-session-token)。
-
-## 常见问题
-
-### 不要存敏感信息
-
-`localStorage` 里的内容任何脚本都能读到，一旦页面有 XSS 漏洞就会泄露。不要把 token、密码存在这里。
-
-### 存储满了会报错
-
-超过容量时 `setItem` 会抛出 `QuotaExceededError`；部分浏览器的隐私模式下存储也可能不可用。写入时要用 `try` / `catch` 包起来，上面的封装已经处理了。
-
-### 在 Next.js 里报 localStorage is not defined
-
-服务端渲染时没有浏览器环境，也就没有 `localStorage`。只能在客户端组件里、等组件挂载后再读，比如放在 `useEffect` 里，见 [useEffect](/docs/react/use-effect)。
-
-### 多个标签页同步
-
-一个标签页修改了 `localStorage`，其他标签页会收到 `storage` 事件，更多细节和 `BroadcastChannel` 见上面的 [跨标签页通信](#跨标签页通信)：
+**一个标签页改了 `localStorage`，其他同源标签页收到 `storage` 事件**（自己收不到）：
 
 ```js
 window.addEventListener("storage", (event) => {
@@ -246,14 +117,49 @@ window.addEventListener("storage", (event) => {
 })
 ```
 
-## 小结
+**只想广播消息，用 `BroadcastChannel`**，能直接传对象：
 
-- `localStorage` 永久保存、所有标签页共享；`sessionStorage` 只在当前标签页
-- 两者都只能存字符串，对象要 `JSON.stringify`
-- Cookie 容量小，会随请求自动发送，适合由服务器设置的登录凭证
-- 不要在 `localStorage` 存敏感信息，写入要处理异常
-- Next.js 里只能在客户端、挂载后访问浏览器存储
-- 需要过期时间和版本时，和值一起存进去；键名加前缀
-- `storage` 事件只通知其他标签页；单纯广播消息用 `BroadcastChannel`
-- 存储按源计算配额，浏览器可能主动清除，只能当缓存；`localStorage` 是同步的，读一次放进内存
-- 会话 Cookie 用 `__Host-` 前缀；嵌入别人网站的服务考虑 `Partitioned`
+```js
+const channel = new BroadcastChannel("auth")
+channel.postMessage({ type: "logout" })
+channel.addEventListener("message", (e) => {
+  if (e.data.type === "logout") location.href = "/login"
+})
+```
+
+多个标签页共用一条 WebSocket 这类场景用 `SharedWorker`。
+
+## 常见误区
+
+1. **在 `localStorage` 存 token、密码**：任何脚本都能读，有 XSS 就泄露
+2. **`setItem` 不包 `try`**：存满抛 `QuotaExceededError`，隐私模式下也可能不可用
+3. **把它当可靠存储**：空间不足时浏览器会清，Safari 会清长时间没交互的网站，用户也会手动清。重要数据存服务器
+4. **频繁读写大 JSON**：`localStorage` 是同步的，会卡主线程。读一次放内存，写入加防抖，数据大用 IndexedDB
+5. **Next.js 里报 `localStorage is not defined`**：服务端没有，在 `useEffect` 里访问
+6. **Cookie 里存很多东西**：每个请求都变大
+
+## 进阶
+
+**`storage` 事件的细节**：值没变不触发；`removeItem` 时 `newValue` 是 `null`；`clear()` 时 `key` 也是 `null`；`sessionStorage` 的变化不通知别的标签页。
+
+**查询配额**：`await navigator.storage.estimate()` 返回 `usage` 和 `quota`，主要统计 IndexedDB、Cache API。`navigator.storage.persist()` 申请持久化，空间不足时不会被自动清除。
+
+**Cookie 的更多细节：**
+
+- `__Host-` 开头的 Cookie 必须 `Secure`、`path=/`、不设 `domain`，子域名没法覆盖，适合会话标识
+- 第三方 Cookie 在逐步被限制，嵌在别人网站里的服务可以加 `Partitioned`，按顶层网站分开存
+- Cookie Store API（`cookieStore.get`/`set`）是异步的，能监听变化，目前主要 Chromium 支持
+
+## 速查
+
+| 想做什么 | 写法 |
+| --- | --- |
+| 存对象 | `setItem(k, JSON.stringify(v))` |
+| 读对象 | `JSON.parse(getItem(k) ?? "null")` |
+| 带过期 | 和 `expires` 一起存 |
+| 读 Cookie | `document.cookie` 拆分 |
+| 删 Cookie | `max-age=0` |
+| 跨标签页同步数据 | `storage` 事件 |
+| 跨标签页广播 | `BroadcastChannel` |
+| 查剩余空间 | `navigator.storage.estimate()` |
+| 登录凭证 | 服务器设置 `HttpOnly` Cookie |

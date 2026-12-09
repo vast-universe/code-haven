@@ -1,10 +1,18 @@
-项目里经常用到、面试也常考的几个工具函数。防抖和节流见 [函数和闭包](/docs/javascript/functions-and-closures)，`call`、`bind`、深拷贝见 [手写 call、bind、new 和深拷贝](/docs/javascript/handwritten-basics)。
+**这几个工具函数的核心都是闭包加一个数据结构：柯里化存参数、缓存用 `Map`、发布订阅用 `Map` 加 `Set`、并发控制用计数加队列、LRU 利用 `Map` 的插入顺序。**
+
+| 函数 | 核心 |
+| --- | --- |
+| 柯里化 | 参数够 `fn.length` 才执行 |
+| 缓存结果 | `Map` 按参数存 |
+| 发布订阅 | 事件名 → 回调集合 |
+| 拉平数组 | 递归或栈 |
+| 并发控制 | 计数 + 队列，完成一个补一个 |
+| 失败重试 | 循环 + 指数退避 |
+| LRU | `Map` 读时移到末尾，满了删第一个 |
 
 ## 柯里化
 
-柯里化在函数式编程里的用途，见 [函数式编程](/docs/javascript/functional-programming)。
-
-把接收多个参数的函数，变成可以分几次传参的函数，参数够了才真正执行：
+**参数够了才执行，不够就返回继续接收参数的函数：**
 
 ```js
 function curry(fn) {
@@ -22,11 +30,11 @@ curriedAdd(1, 2)(3) // 6
 curriedAdd(1)(2, 3) // 6
 ```
 
-`fn.length` 是函数声明的参数个数，有默认值的参数和剩余参数不算在内。
+`fn.length` 不算有默认值的参数和剩余参数。
 
 ## 缓存函数结果
 
-同样的参数直接返回上次的结果，适合计算量大的纯函数：
+**同样的参数直接返回上次的结果，适合计算量大的纯函数：**
 
 ```js
 function memoize(fn, getKey = (...args) => JSON.stringify(args)) {
@@ -39,12 +47,10 @@ function memoize(fn, getKey = (...args) => JSON.stringify(args)) {
 }
 
 const fib = memoize((n) => (n < 2 ? n : fib(n - 1) + fib(n - 2)))
-fib(50) // 12586269025，很快：每个 n 只算一次
+fib(50) // 12586269025：每个 n 只算一次
 ```
 
 ## 发布订阅
-
-模块之间传递消息常用的模式：
 
 ```js filename="utils/emitter.js"
 export class EventEmitter {
@@ -53,7 +59,7 @@ export class EventEmitter {
   on(name, fn) {
     if (!this.#events.has(name)) this.#events.set(name, new Set())
     this.#events.get(name).add(fn)
-    return () => this.off(name, fn) // 返回取消订阅的函数
+    return () => this.off(name, fn) // 返回取消函数
   }
 
   off(name, fn) {
@@ -69,10 +75,8 @@ export class EventEmitter {
   }
 
   emit(name, ...args) {
-    // 先复制一份，避免回调里取消订阅影响这次遍历
-    for (const fn of [...(this.#events.get(name) ?? [])]) {
-      fn(...args)
-    }
+    // 先复制，避免回调里取消订阅影响这次遍历
+    for (const fn of [...(this.#events.get(name) ?? [])]) fn(...args)
   }
 }
 ```
@@ -90,13 +94,9 @@ off()
 ## 拉平数组
 
 ```js
-// 递归，可以指定拉平几层
 function flatten(list, depth = 1) {
   if (depth < 1) return list.slice()
-  return list.reduce(
-    (acc, item) => acc.concat(Array.isArray(item) ? flatten(item, depth - 1) : item),
-    [],
-  )
+  return list.reduce((acc, item) => acc.concat(Array.isArray(item) ? flatten(item, depth - 1) : item), [])
 }
 
 // 不用递归：用栈，全部拉平
@@ -115,9 +115,9 @@ flatten([1, [2, [3, [4]]]], 2) // [1, 2, 3, [4]]
 flattenDeep([1, [2, [3, [4]]]]) // [1, 2, 3, 4]
 ```
 
-## 控制并发数量
+## 控制并发
 
-一次要发很多请求时，限制同时进行的数量：
+**始终最多 N 个在跑，完成一个马上补一个**，比分批执行快（不用等最慢的那个）：
 
 ```js filename="utils/limit.js"
 export function createLimit(max) {
@@ -147,14 +147,9 @@ export function createLimit(max) {
 
 ```js
 const limit = createLimit(3)
-
-const results = await Promise.all(
-  urls.map((url) => limit(() => fetch(url).then((res) => res.json()))),
-)
-// 任何时候最多只有 3 个请求在进行，结果顺序和 urls 一致
+const results = await Promise.all(urls.map((url) => limit(() => fetch(url).then((res) => res.json()))))
+// 最多 3 个同时进行，结果顺序和 urls 一致
 ```
-
-和 [async / await](/docs/javascript/async-await) 里分批执行的写法比，它不用等一整批结束，空出一个位置就马上补上一个。
 
 ## 失败重试
 
@@ -165,8 +160,7 @@ async function retry(task, { times = 3, delay = 500 } = {}) {
       return await task()
     } catch (err) {
       if (attempt >= times) throw err
-      // 指数退避：等待 500、1000、2000 毫秒……
-      await new Promise((r) => setTimeout(r, delay * 2 ** (attempt - 1)))
+      await new Promise((r) => setTimeout(r, delay * 2 ** (attempt - 1))) // 500、1000、2000……
     }
   }
 }
@@ -174,13 +168,9 @@ async function retry(task, { times = 3, delay = 500 } = {}) {
 const data = await retry(() => request("/api/unstable"))
 ```
 
-`request` 是 [网络请求](/docs/javascript/fetch) 里封装的函数，它在状态码不是 2xx 时会抛错，所以能触发重试。直接用 `fetch` 的话，404、500 不会抛错，也就不会重试。
-
 ## LRU 缓存
 
-LRU 的经典实现是“哈希表 + 双向链表”，原理见 [链表](/docs/algorithms/linked-list)。
-
-容量满了就淘汰最久没用的那一项。`Map` 会保持插入顺序，利用这一点实现很简单：
+**`Map` 保持插入顺序：读取时删掉再放回去，就移到了“最新”；满了删第一个，就是最久没用的。**
 
 ```js filename="utils/lru.js"
 export class LRUCache {
@@ -193,7 +183,7 @@ export class LRUCache {
   get(key) {
     if (!this.#map.has(key)) return undefined
     const value = this.#map.get(key)
-    this.#map.delete(key) // 删掉再放回去，就移到了“最新”的位置
+    this.#map.delete(key)
     this.#map.set(key, value)
     return value
   }
@@ -202,8 +192,7 @@ export class LRUCache {
     this.#map.delete(key)
     this.#map.set(key, value)
     if (this.#map.size > this.capacity) {
-      const oldest = this.#map.keys().next().value // 第一个就是最久没用的
-      this.#map.delete(oldest)
+      this.#map.delete(this.#map.keys().next().value)
     }
   }
 }
@@ -213,15 +202,30 @@ export class LRUCache {
 const cache = new LRUCache(2)
 cache.set("a", 1)
 cache.set("b", 2)
-cache.get("a") // 1：a 变成最新
-cache.set("c", 3) // 超出容量，淘汰最久没用的 b
-cache.get("b") // undefined
+cache.get("a")    // 1：a 变成最新
+cache.set("c", 3) // 淘汰最久没用的 b
+cache.get("b")    // undefined
 ```
 
-## 小结
+面试也可能要求经典写法“哈希表 + 双向链表”，思路一样。
 
-- 柯里化：参数够了才执行，不够就返回一个继续接收参数的函数
-- 缓存结果：用 `Map` 按参数存结果，适合纯函数
-- 发布订阅：`on` 返回取消函数，`emit` 前先复制回调列表
-- 控制并发：维护计数和队列，完成一个补一个
-- LRU：利用 `Map` 的插入顺序，读取时移到末尾，超出容量删掉第一个
+## 常见误区
+
+1. **`emit` 时直接遍历原集合**：回调里 `off` 或 `once` 会改集合，先复制一份
+2. **`memoize` 用于有副作用或依赖时间的函数**：结果会错，只用于纯函数；参数是对象时 `JSON.stringify` 作键可能不准，传自定义 `getKey`
+3. **直接用 `fetch` 做重试**：404、500 不抛错，不会触发重试。要在状态码不对时自己 `throw`
+4. **并发控制里忘了 `finally` 里补下一个**：失败一个就卡住
+5. **柯里化有默认参数的函数**：`fn.length` 不算它们，可能提前执行
+
+## 速查
+
+| 想做什么 | 写法 |
+| --- | --- |
+| 分次传参 | `curry(fn)` |
+| 缓存纯函数结果 | `memoize(fn)` |
+| 订阅 / 取消 | `on` 返回取消函数 |
+| 只触发一次 | `once` |
+| 拉平 | `flatten(list, depth)` / 栈 |
+| 限制并发 | `createLimit(3)` |
+| 重试 | 循环 + `2 ** attempt` 退避 |
+| LRU | `Map` 删了再 `set` |

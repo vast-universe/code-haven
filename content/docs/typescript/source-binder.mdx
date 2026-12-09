@@ -1,0 +1,139 @@
+**一句话：绑定器给每个声明建一个“符号”，记下每个名字在哪里声明；同时画一张控制流图，供后面做类型收窄。**
+
+源码：`tsc/internal/binder/binder.go`（2796 行），入口 `BindSourceFile`。每个文件单独绑定，**多个文件并行**（`Program.BindSourceFiles`）。
+
+## 符号
+
+**一个名字对应一个符号，声明几次都算一个。**
+
+```ts
+interface User {
+  id: number
+}
+interface User {
+  name: string
+}
+
+function greet(user: User) {
+  const message = "你好，" + user.name
+  return message
+}
+```
+
+绑定后的符号表：
+
+```text
+User   → Interface   声明 2 次
+greet  → Function    声明 1 次
+```
+
+`User` 声明了两次，只有一个符号，两次声明都记在上面。这就是**声明合并**的实现，在 `declareSymbol` 里。
+
+符号按作用域存放：文件、函数、代码块各有自己的符号表。查一个名字时，从当前位置一层层往外找（`binder/nameresolver.go`），这就是作用域链。
+
+## 为什么 interface 能合并，type 不能
+
+**每种声明注册时带着一张“和谁冲突”的表**，定义在 `ast/symbolflags.go`：
+
+```go filename="tsc/internal/ast/symbolflags.go"
+SymbolFlagsInterfaceExcludes = SymbolFlagsType & ^(SymbolFlagsInterface | SymbolFlagsClass)
+SymbolFlagsTypeAliasExcludes = SymbolFlagsType
+SymbolFlagsBlockScopedVariableExcludes = SymbolFlagsValue
+```
+
+翻译过来：
+
+| 声明 | 和谁冲突 | 结果 |
+| --- | --- | --- |
+| `interface` | 除了接口和类以外的类型 | 能和接口、类合并 |
+| `type` | 所有类型，包括同名的 `type` | 报 `Duplicate identifier` |
+| `let`、`const` | 所有值 | 报 `Cannot redeclare block-scoped variable` |
+
+```ts no-check
+type A = string
+type A = number           // Duplicate identifier 'A'.
+class C {}
+interface C { x: string } // 没问题：类和接口能合并
+```
+
+规则就是这么一张表，不是什么特殊逻辑。
+
+## 控制流图
+
+**收窄需要知道“走到这一行之前经过了哪些判断”，绑定器把它画成一张图。**
+
+```ts
+function format(value: string | number | null) {
+  if (value === null) return "空"
+  if (typeof value === "number") {
+    value = value.toFixed(2)
+  }
+  return value.trim()
+}
+```
+
+图上的节点只有几种（`ast/flow.go`）：
+
+| 节点 | 记录什么 |
+| --- | --- |
+| `Start` | 函数开头 |
+| `Assignment` | 一次赋值 |
+| `TrueCondition`、`FalseCondition` | 某个条件为真、为假 |
+| `BranchLabel` | 几条路汇合 |
+| `LoopLabel` | 循环的开头 |
+| `Unreachable` | 走不到的地方 |
+
+最后一行的 `value` 往回看：
+
+```text
+BranchLabel（汇合）
+├── Assignment：value = value.toFixed(2)
+│     └── TrueCondition：typeof value === "number"
+└── FalseCondition：typeof value === "number"
+      两条路都经过 FalseCondition：value === null
+      最开始：Start
+```
+
+检查器沿着这张图**倒着算**：
+
+1. 开头：`string | number | null`
+2. 不是 `null`：`string | number`
+3. 上面一条路：先是 `number`，赋值后变成 `string`
+4. 下面一条路：不是 `number`，剩下 `string`
+5. 汇合：`string`
+
+所以 `value.trim()` 不报错。
+
+这也解释了几个现象：
+
+- **回调里收窄失效**：回调有自己的 `Start`，而外面的变量之后还可能变
+- **普通函数调用不影响收窄**：调用会留一个 `Call` 节点，但只有被调的是断言函数（`asserts x is T`）时，检查器才据此改变类型
+- **普通布尔函数不能收窄**：图上只认 `typeof`、`===`、`in` 这类判断，看不懂函数内部；返回类型写成 `x is string` 才行
+
+## 不可达代码
+
+```ts no-check
+function f(x: number) {
+  return x
+  console.log("不会执行") // Unreachable code detected.
+}
+```
+
+`return` 后面接的是 `Unreachable` 节点，画图时就知道了。默认只是灰色提示，`allowUnreachableCode: false` 时才算错误（7.0.2 实测）。
+
+## 误区
+
+1. **以为 `type` 和 `interface` 一样能合并**：`type` 和任何同名类型都冲突
+2. **以为收窄在回调里也有效**：回调是另一个起点，外层的判断传不进去
+3. **用返回 `boolean` 的函数做判断**：图上只是一次普通调用，要写类型谓词
+
+## 速查
+
+| 问题 | 答案 |
+| --- | --- |
+| 源码 | `binder/binder.go`，入口 `BindSourceFile`，文件之间并行 |
+| 符号 | 一个名字一个，多次声明记在同一个上，这就是声明合并 |
+| 能不能合并 | 看 `ast/symbolflags.go` 里的 `Excludes` 表 |
+| 控制流图 | 开头、赋值、条件、汇合、循环、不可达几种节点 |
+| 收窄怎么算 | 检查器从使用处沿图倒着算 |
+| 不可达代码 | 默认提示，`allowUnreachableCode: false` 时报错 |

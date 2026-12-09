@@ -1,78 +1,70 @@
-数据类型、类型转换、变量声明和数组对象相关的面试题。先自己想一想，再点开看答案。每道题都附了详细讲解的链接。
+数据类型、类型转换、变量和数组对象的面试题。先自己想，再点开看答案。
 
 ## 数据类型
 
 <Question title="JS 有哪些数据类型？原始类型和引用类型有什么区别？" hot>
 
-8 种：`string`、`number`、`bigint`、`boolean`、`undefined`、`null`、`symbol` 这 7 种原始类型，加上 `object`（数组、函数、日期等都属于对象）。
+**8 种：7 种原始类型加 `object`。原始类型存值，对象存引用。**
 
-区别：
-
-- 原始类型存的是值本身，不可变；赋值、传参时复制一份值
-- 对象存的是引用；赋值、传参时复制的是引用，多个变量可能指向同一个对象
-- 比较时，原始类型比较值，对象比较引用，所以 `{} === {}` 是 `false`
-
-详见 [数据类型](/docs/javascript/data-types)。
+- 原始类型：`string`、`number`、`bigint`、`boolean`、`undefined`、`null`、`symbol`
+- 原始值不可变，赋值、传参复制值；对象赋值复制引用，多个变量可能指向同一个对象
+- 比较时对象比的是引用，`{} === {}` 是 `false`
 
 </Question>
 
 <Question title="typeof null 为什么是 object？">
 
-这是 JS 第一版留下的 bug。早期的实现里，值用“类型标签 + 数据”表示，对象的类型标签是 0，而 `null` 是空指针，二进制全是 0，于是被判断成了对象。
-
-后来想修复，但会让大量已有网站出错，就一直保留了下来。判断 `null` 直接用 `value === null`。
+**第一版留下的 bug。** 早期值用“类型标签 + 数据”表示，对象的标签是 0，`null` 是全 0 的空指针，于是被判断成对象。修了会让大量网站出错，就保留了。判断 `null` 用 `value === null`。
 
 </Question>
 
 <Question title="怎么准确判断一个值的类型？" hot>
 
-- 原始类型和函数：`typeof`，但 `null` 要单独用 `=== null` 判断
-- 数组：`Array.isArray`
-- 某个类的实例：`instanceof`，但跨 iframe 会失效
-- 通用的办法：`Object.prototype.toString.call(value)`，返回 `"[object Array]"`、`"[object Date]"` 这样的字符串
+**原始类型用 `typeof`，数组用 `Array.isArray`，通用的用 `Object.prototype.toString`。**
+
+- `typeof` 分不出 `null`、数组和对象
+- `instanceof` 判断实例，跨 iframe 失效
 
 ```js
 const typeOf = (v) => Object.prototype.toString.call(v).slice(8, -1)
 typeOf(null) // "Null"
-typeOf([]) // "Array"
+typeOf([])   // "Array"
 ```
 
 </Question>
 
 <Question title="null 和 undefined 有什么区别？">
 
-- `undefined`：变量声明了但没赋值、函数没有返回值、访问不存在的属性，都是 `undefined`，表示“还没有值”
-- `null`：通常是开发者主动赋的值，表示“这里是空的”
+**`undefined` 是“还没有值”，`null` 是开发者主动给的“空”。**
 
-`null == undefined` 是 `true`，`null === undefined` 是 `false`。转数字时 `null` 是 0，`undefined` 是 `NaN`。函数默认参数只对 `undefined` 生效。
+- 声明没赋值、函数没返回值、属性不存在，都是 `undefined`
+- `null == undefined` 为 `true`，`===` 为 `false`
+- 转数字：`null` 是 0，`undefined` 是 `NaN`
+- 默认参数只对 `undefined` 生效
 
 </Question>
 
 <Question title="原始类型为什么能调用方法，比如字符串的 length？">
 
-访问原始值的属性时，引擎会临时把它包装成对应的对象（`String`、`Number`、`Boolean`），调用完再丢掉，这叫自动装箱。所以 `"abc".length` 能用，但给原始值加属性不会保留：
+**自动装箱：访问属性时临时包装成 `String` 等对象，用完就丢。** 所以给原始值加属性不会保留：
 
 ```js
 const s = "abc"
 s.foo = 1
-s.foo // undefined：上一行加在了临时对象上
+s.foo // undefined
 ```
 
-不要用 `new String()` 手动创建包装对象，它是对象，`typeof` 是 `"object"`，而且永远是真值。
+别用 `new String()`，它是对象，永远是真值。
 
 </Question>
 
 <Question title="为什么 0.1 + 0.2 不等于 0.3？怎么解决？" hot>
 
-数字按 IEEE 754 双精度浮点数存储，0.1、0.2 在二进制里是无限循环小数，只能存一个近似值，相加后误差显现出来，结果是 `0.30000000000000004`。
+**0.1、0.2 在二进制里是无限循环小数，只能存近似值，相加后误差显出来。**
 
-解决办法：
-
-- 比较时允许一点误差：`Math.abs(a - b) < Number.EPSILON`
-- 金额以分为单位用整数计算
-- 复杂计算用 decimal.js 这类库
-
-详见 [数字的底层表示](/docs/javascript/number-internals)。
+- 比较时允许误差：`Math.abs(a - b) < Number.EPSILON`
+- 金额用整数分计算
+- 复杂计算用 decimal.js
 
 </Question>
 
@@ -80,44 +72,30 @@ s.foo // undefined：上一行加在了临时对象上
 
 <Question title="== 和 === 有什么区别？" hot>
 
-`===` 类型不同直接返回 `false`；`==` 会先做类型转换再比较：布尔值和字符串转成数字，对象转成原始值，`null` 只和 `undefined` 相等。
-
-平时都用 `===`，唯一常见的例外是 `value == null`，可以同时判断 `null` 和 `undefined`。
+**`===` 类型不同直接 `false`；`==` 先转换再比。** 布尔和字符串转数字，对象转原始值，`null` 只等于 `undefined`。一律用 `===`，例外是 `value == null` 同时判断 `null` 和 `undefined`。
 
 </Question>
 
 <Question title="[] == ![] 的结果是什么？为什么？">
 
-结果是 `true`。推导过程：
+**`true`。**
 
-1. 先算 `![]`：对象是真值，取反得到 `false`，变成 `[] == false`
-2. 有布尔值，把它转成数字：`[] == 0`
-3. 对象和数字比较，对象转原始值：`[]` 变成 `""`，即 `"" == 0`
-4. 字符串和数字比较，字符串转数字：`0 == 0`，结果为 `true`
-
-详见 [类型转换的底层规则](/docs/javascript/type-conversion-internals)。
+1. `![]`：对象是真值，取反得 `false`，变成 `[] == false`
+2. 布尔转数字：`[] == 0`
+3. 对象转原始值：`"" == 0`
+4. 字符串转数字：`0 == 0`
 
 </Question>
 
 <Question title="Object.is 和 === 有什么区别？">
 
-只有两处不同：
-
-```js
-NaN === NaN // false
-Object.is(NaN, NaN) // true
-
-0 === -0 // true
-Object.is(0, -0) // false
-```
-
-React 判断 state 是否变化，用的就是 `Object.is`。
+**只差两处：`Object.is(NaN, NaN)` 是 `true`，`Object.is(0, -0)` 是 `false`。** React 判断 state 是否变化用的就是它。
 
 </Question>
 
 <Question title="哪些值转成布尔值是 false？">
 
-只有 8 个：`false`、`0`、`-0`、`0n`、`""`、`null`、`undefined`、`NaN`。其他都是 `true`，包括 `[]`、`{}`、`"0"`、`"false"`。
+**只有 8 个：`false`、`0`、`-0`、`0n`、`""`、`null`、`undefined`、`NaN`。** `[]`、`{}`、`"0"`、`"false"` 都是真值。
 
 </Question>
 
@@ -125,29 +103,27 @@ React 判断 state 是否变化，用的就是 `Object.is`。
 
 <Question title="var、let、const 有什么区别？" hot>
 
+**默认 `const`，要改用 `let`，不用 `var`。**
+
 | 对比项 | var | let | const |
 | --- | --- | --- | --- |
-| 作用域 | 函数 | 块级 | 块级 |
+| 作用域 | 函数 | 块 | 块 |
 | 重复声明 | 可以 | 不行 | 不行 |
 | 重新赋值 | 可以 | 可以 | 不行 |
 | 声明前访问 | `undefined` | 报错 | 报错 |
-| 全局声明时挂到 window 上 | 会 | 不会 | 不会 |
-
-详见 [变量和作用域](/docs/javascript/variables-and-scope)。
+| 挂到 window | 会 | 不会 | 不会 |
 
 </Question>
 
 <Question title="什么是暂时性死区？">
 
-`let`、`const`、`class` 声明的变量也会提升，但在执行到声明那一行之前处于“未初始化”状态，访问就报 `ReferenceError`。从块开始到声明之间这段区域就是暂时性死区。
-
-底层原因是执行上下文的创建阶段只登记、不初始化它们，见 [执行上下文和调用栈](/docs/javascript/execution-context)。
+**`let`、`const`、`class` 也会提升，但执行到声明前处于未初始化状态，访问报 `ReferenceError`。** 从块开始到声明这段就是暂时性死区。底层是实例化声明时只创建绑定、不初始化。
 
 </Question>
 
 <Question title="const 声明的对象能修改吗？">
 
-能修改属性，不能重新赋值。`const` 保证的是变量不能指向别的值，不保证指向的对象不变。要让对象不能修改，用 `Object.freeze`，但它只冻结第一层，见 [属性描述符和对象冻结](/docs/javascript/property-descriptors)。
+**能改属性，不能重新赋值。** `const` 只保证变量不指向别的值。要对象不能改用 `Object.freeze`，但只冻结第一层。
 
 </Question>
 
@@ -155,13 +131,12 @@ React 判断 state 是否变化，用的就是 `Object.is`。
 
 <Question title="数组去重有哪些方法？" hot>
 
+**最常用 `[...new Set(list)]`；对象数组按字段去重用 `Map`。**
+
 ```js
-const list = [1, 2, 2, 3]
+;[...new Set([1, 2, 2, 3])]
+list.filter((item, i) => list.indexOf(item) === i) // indexOf 找不到 NaN，会把 NaN 去掉
 
-;[...new Set(list)] // 最常用
-list.filter((item, index) => list.indexOf(item) === index) // indexOf 找不到 NaN，会把 NaN 去掉
-
-// 对象数组按某个字段去重：后面的覆盖前面的
 const users = [{ id: 1 }, { id: 1 }, { id: 2 }]
 ;[...new Map(users.map((u) => [u.id, u])).values()]
 ```
@@ -170,40 +145,39 @@ const users = [{ id: 1 }, { id: 1 }, { id: 2 }]
 
 <Question title="浅拷贝和深拷贝有什么区别？怎么实现？" hot>
 
-浅拷贝只复制第一层，嵌套的对象还是共用同一个；深拷贝会递归复制所有层级。
+**浅拷贝只复制第一层，嵌套对象还是共用；深拷贝递归复制所有层。**
 
 - 浅拷贝：`{ ...obj }`、`Object.assign({}, obj)`、`[...arr]`、`arr.slice()`
-- 深拷贝：`structuredClone(obj)`（推荐）；`JSON.parse(JSON.stringify(obj))` 会丢掉函数、`undefined`，日期变字符串，有循环引用会报错
-- 手写深拷贝要处理循环引用和特殊对象，见 [手写 call、bind、new 和深拷贝](/docs/javascript/handwritten-basics)
+- 深拷贝：首选 `structuredClone`
+- `JSON.parse(JSON.stringify(obj))`：丢函数和 `undefined`，日期变字符串，循环引用报错
+- 手写要处理循环引用（`WeakMap`）和特殊对象
 
 </Question>
 
 <Question title="for...in 和 for...of 有什么区别？">
 
-- `for...in` 遍历对象的**键**：自有的和原型链上的可枚举字符串键；遍历数组得到的是字符串形式的下标，不推荐用于数组
-- `for...of` 遍历可迭代对象的**值**：数组、字符串、Map、Set 等；普通对象不能直接用，要配合 `Object.entries`
+**`for...in` 遍历键，`for...of` 遍历值。**
 
-详见 [迭代器和生成器](/docs/javascript/iterators-and-generators)。
+- `for...in`：自有和原型链上的可枚举字符串键，数组得到字符串下标，不推荐用于数组
+- `for...of`：可迭代对象的值，普通对象要配合 `Object.entries`
 
 </Question>
 
 <Question title="map 和 forEach 有什么区别？">
 
-- `map` 返回由回调返回值组成的新数组；`forEach` 返回 `undefined`
-- 两者都不能用 `break` 提前结束，也都不会等待回调里的 `await`
-- 只是遍历执行操作用 `forEach` 或 `for...of`；要得到新数组用 `map`
+**`map` 返回新数组，`forEach` 返回 `undefined`。** 两者都不能 `break`，都不等回调里的 `await`。要新数组用 `map`，只是执行操作用 `forEach` 或 `for...of`。
 
 </Question>
 
 <Question title="['1', '2', '3'].map(parseInt) 的结果是什么？">
 
-`[1, NaN, NaN]`。`map` 会传入（元素、下标、数组）三个参数，`parseInt` 把第二个参数当成进制：
+**`[1, NaN, NaN]`。** `map` 把下标当第二个参数传进去，`parseInt` 把它当进制：
 
-- `parseInt("1", 0)`：进制为 0 时按十进制，得到 1
-- `parseInt("2", 1)`：1 不是合法的进制，得到 `NaN`
-- `parseInt("3", 2)`：二进制里没有 3，得到 `NaN`
+- `parseInt("1", 0)`：0 按十进制，得 1
+- `parseInt("2", 1)`：进制不合法，`NaN`
+- `parseInt("3", 2)`：二进制没有 3，`NaN`
 
-正确写法是 `.map(Number)` 或 `.map((s) => parseInt(s, 10))`。
+写成 `.map(Number)`。
 
 </Question>
 
@@ -211,42 +185,49 @@ const users = [{ id: 1 }, { id: 1 }, { id: 2 }]
 
 <Question title="&& 和 || 返回的是什么？">
 
-返回的是其中一个操作数，而不一定是布尔值：
+**返回其中一个操作数，不一定是布尔值，而且会短路。**
 
-- `a || b`：`a` 是真值返回 `a`，否则返回 `b`
-- `a && b`：`a` 是假值返回 `a`，否则返回 `b`
+- `a || b`：`a` 真返回 `a`，否则 `b`
+- `a && b`：`a` 假返回 `a`，否则 `b`
 
-它们都会短路：左边已经能决定结果时，右边不会执行。React 里 `count && <List />` 在 `count` 为 0 时会渲染出一个 0，要写成 `count > 0 && <List />`。详见 [运算符和流程控制](/docs/javascript/operators-and-control-flow)。
+React 里 `count && <List />` 在 `count` 为 0 时会渲染出 0，写成 `count > 0 &&`。
 
 </Question>
 
 <Question title="怎么生成指定范围的随机整数？怎么随机打乱数组？" hot>
 
+**随机整数用 `floor` 加 1 的写法；洗牌用 Fisher-Yates。**
+
 ```js
 const randomInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min
+
+function shuffle(list) {
+  const result = [...list]
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[result[i], result[j]] = [result[j], result[i]]
+  }
+  return result
+}
 ```
 
-打乱数组不要用 `sort(() => Math.random() - 0.5)`，结果不均匀。用 Fisher-Yates 洗牌：从后往前，每个位置和它前面（包括自己）随机的一个位置交换。
-
-需要安全的随机数（token、验证码）时用 `crypto.getRandomValues`，`Math.random` 的结果可以被预测。代码见 [数学运算和随机数](/docs/javascript/math)。
+`sort(() => Math.random() - 0.5)` 不均匀。token、验证码用 `crypto.getRandomValues`，`Math.random` 可预测。
 
 </Question>
 
 <Question title="Object.assign 和展开运算符有什么区别？">
 
-- 两者都是浅拷贝，都只复制自有的可枚举属性
-- `Object.assign(target, ...)` 会修改第一个参数，展开总是创建新对象
-- `assign` 是赋值，会触发目标对象上的 setter；展开是定义新属性，不会触发
-- 两者都只复制 getter 当时的值，不复制 getter 本身；要完整复制用 `Object.defineProperties({}, Object.getOwnPropertyDescriptors(obj))`
+**都是浅拷贝；`assign` 修改第一个参数、会触发 setter，展开总是新对象、不触发 setter。**
 
-详见 [Object 的静态方法](/docs/javascript/object-methods)。
+- 都只复制自有可枚举属性
+- 都只复制 getter 当时的值，完整复制用 `Object.defineProperties({}, Object.getOwnPropertyDescriptors(obj))`
 
 </Question>
 
 <Question title="什么是原型污染？怎么防范？">
 
-递归合并不可信的数据时，如果数据里有 `__proto__` 键，合并会把属性加到 `Object.prototype` 上，所有对象都会受影响，可能被用来绕过权限判断。
+**递归合并不可信数据时，`__proto__` 键会把属性写到 `Object.prototype` 上，所有对象都受影响。**
 
-防范：合并时跳过 `__proto__`、`constructor`、`prototype`；外部数据用 `Object.create(null)` 或 `Map` 存放；用成熟的工具库。详见 [Object 的静态方法](/docs/javascript/object-methods)。
+防范：合并时跳过 `__proto__`、`constructor`、`prototype`；外部数据用 `Map` 或 `Object.create(null)` 存；用成熟的工具库。
 
 </Question>

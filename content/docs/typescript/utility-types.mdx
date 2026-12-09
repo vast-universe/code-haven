@@ -1,0 +1,127 @@
+**TS 内置了一批工具类型，从已有的类型变出新类型，不用自己写。**下面的例子都用这个类型：
+
+```ts
+type User = {
+  id: number
+  name: string
+  email: string
+  role: "admin" | "user"
+}
+```
+
+## 对象类
+
+| 工具类型 | 作用 |
+| --- | --- |
+| `Partial<T>` | 全部变成可选 |
+| `Required<T>` | 全部变成必选 |
+| `Readonly<T>` | 全部变成只读 |
+| `Pick<T, K>` | 只保留某些属性 |
+| `Omit<T, K>` | 去掉某些属性 |
+| `Record<K, V>` | 键是 K、值是 V 的对象 |
+
+```ts
+type User = { id: number; name: string; email: string; role: "admin" | "user" }
+
+type UserPreview = Pick<User, "id" | "name">   // { id: number; name: string }
+type NewUser = Omit<User, "id">                // 创建时还没有 id
+type UserPatch = Partial<User>                 // 更新时只传要改的字段
+```
+
+## 联合类
+
+| 工具类型 | 作用 |
+| --- | --- |
+| `Exclude<T, U>` | 从联合里去掉某些成员 |
+| `Extract<T, U>` | 从联合里只保留某些成员 |
+| `NonNullable<T>` | 去掉 `null` 和 `undefined` |
+
+```ts
+type Role = "admin" | "editor" | "guest"
+
+type LoggedIn = Exclude<Role, "guest">     // "admin" | "editor"
+type Id = NonNullable<string | null>       // string
+```
+
+区分一下：**`Omit` 去掉对象的属性，`Exclude` 去掉联合的成员。**
+
+## 函数类
+
+| 工具类型 | 作用 |
+| --- | --- |
+| `ReturnType<F>` | 返回值的类型 |
+| `Parameters<F>` | 参数组成的元组 |
+| `Awaited<T>` | Promise 里的值 |
+| `InstanceType<C>` | 类的实例类型 |
+
+```ts
+async function fetchUser(id: number) {
+  return { id, name: "小明" }
+}
+
+type Result = Awaited<ReturnType<typeof fetchUser>> // { id: number; name: string }
+type FirstArg = Parameters<typeof fetchUser>[0]     // number
+```
+
+## 常用组合
+
+**更新接口：`id` 必传，其他可选。**
+
+```ts
+type User = { id: number; name: string; email: string; role: "admin" | "user" }
+
+type UpdateUser = Pick<User, "id"> & Partial<Omit<User, "id">>
+
+const ok: UpdateUser = { id: 1, name: "小红" }
+const bad: UpdateUser = { name: "小红" } // 报错：Type '{ name: string; }' is not assignable to type 'UpdateUser'.
+```
+
+**只让部分属性可选：**
+
+```ts
+type PartialBy<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>
+```
+
+**让悬停提示好读：**组合出来的类型显示成一长串 `Omit<...> & ...`，包一层就会展开成普通对象。
+
+```ts
+type Prettify<T> = { [K in keyof T]: T[K] } & {}
+```
+
+## 两个坑
+
+**1. `Omit` 不检查键名**，拼错了也不报错：
+
+```ts
+type User = { id: number; name: string }
+type A = Omit<User, "nmae"> // 什么都没去掉
+
+type StrictOmit<T, K extends keyof T> = Omit<T, K> // 需要时自己加约束
+type B = StrictOmit<User, "nmae"> // 报错：Type '"nmae"' does not satisfy the constraint 'keyof User'.
+```
+
+**2. `Omit` 用在联合类型上会丢属性：**
+
+```ts
+type Circle = { kind: "circle"; radius: number; color: string }
+type Rect = { kind: "rect"; width: number; color: string }
+
+type A = Omit<Circle | Rect, "color"> // { kind: "circle" | "rect" }，radius 和 width 没了
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
+type B = DistributiveOmit<Circle | Rect, "color"> // 每个成员分别去掉 color
+```
+
+另外，这些工具类型都只处理**第一层**，深层的用 type-fest 这类库。
+
+## 速查
+
+| 场景 | 写法 |
+| --- | --- |
+| 列表只要几个字段 | `Pick<User, "id" \| "name">` |
+| 创建时没有 id | `Omit<User, "id">` |
+| 更新时只传改的 | `Partial<User>` |
+| id 必传其他可选 | `Pick<User, "id"> & Partial<Omit<User, "id">>` |
+| 函数返回值 | `ReturnType<typeof fn>` |
+| async 函数的结果 | `Awaited<ReturnType<typeof fn>>` |
+| 第一个参数 | `Parameters<typeof fn>[0]` |

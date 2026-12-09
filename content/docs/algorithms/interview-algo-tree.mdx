@@ -1,235 +1,133 @@
-二叉树、二叉搜索树、堆和图的高频算法题。树节点沿用 [二叉树和遍历](/docs/algorithms/binary-tree) 里的 `TreeNode`，堆沿用 [堆和优先队列](/docs/algorithms/heap) 里的 `MinHeap`。
+树、堆、图和区间查询的高频算法题。每题先给思路和复杂度，再给代码。树节点是 `{ val, left, right }`。
 
 ## 二叉树
 
 <Question title="二叉树的前序、中序、后序遍历，递归和迭代怎么写" hot>
 
-递归只是访问当前节点的位置不同。迭代写法：
+**递归只是访问根的位置不同。**迭代写法：前序用栈先压右再压左；中序先一路往左压栈。
 
 ```js
-// 前序：栈，先压右再压左
-function preorder(root) {
-  const result = []
-  const stack = root ? [root] : []
-  while (stack.length > 0) {
-    const node = stack.pop()
-    result.push(node.value)
-    if (node.right) stack.push(node.right)
-    if (node.left) stack.push(node.left)
-  }
-  return result
-}
-
-// 中序：一路向左压栈，弹出访问，再转向右子树
 function inorder(root) {
   const result = []
   const stack = []
-  let current = root
-  while (current || stack.length > 0) {
-    while (current) {
-      stack.push(current)
-      current = current.left
+  let node = root
+  while (node || stack.length) {
+    while (node) {
+      stack.push(node)
+      node = node.left
     }
-    current = stack.pop()
-    result.push(current.value)
-    current = current.right
+    node = stack.pop()
+    result.push(node.val)
+    node = node.right
   }
   return result
 }
-
-// 后序：按根、右、左遍历，再整体反转
-function postorder(root) {
-  const result = []
-  const stack = root ? [root] : []
-  while (stack.length > 0) {
-    const node = stack.pop()
-    result.push(node.value)
-    if (node.left) stack.push(node.left)
-    if (node.right) stack.push(node.right)
-  }
-  return result.reverse()
-}
 ```
-
-都是 O(n)。详见 [二叉树和遍历](/docs/algorithms/binary-tree)。
 
 </Question>
 
 <Question title="二叉树的层序遍历" hot>
 
-用队列，每次处理完整的一层：
+**用队列，每次处理一整层。**O(n)。
 
 ```js
 function levelOrder(root) {
-  if (!root) return []
   const result = []
-  let level = [root]
-  while (level.length > 0) {
-    result.push(level.map((node) => node.value))
-    level = level.flatMap((node) => [node.left, node.right].filter(Boolean))
+  let level = root ? [root] : []
+  while (level.length) {
+    result.push(level.map((n) => n.val))
+    level = level.flatMap((n) => [n.left, n.right].filter(Boolean))
   }
   return result
 }
 ```
-
-右视图（每层最后一个）、每层最大值、锯齿形遍历、最小深度，都是在这个基础上修改。
 
 </Question>
 
 <Question title="二叉树的最大深度和最小深度">
 
 ```js
-const maxDepth = (node) => (node ? Math.max(maxDepth(node.left), maxDepth(node.right)) + 1 : 0)
-
-function minDepth(node) {
-  if (!node) return 0
-  if (!node.left) return minDepth(node.right) + 1 // 只有一边时，不能取空的那一边
-  if (!node.right) return minDepth(node.left) + 1
-  return Math.min(minDepth(node.left), minDepth(node.right)) + 1
-}
+const maxDepth = (n) => (n ? 1 + Math.max(maxDepth(n.left), maxDepth(n.right)) : 0)
 ```
 
-最小深度的坑：深度是到**叶子节点**的距离，一个节点只有右子树时，左边的空节点不算叶子。用层序遍历找第一个叶子也可以，而且在树很不平衡时更快。
+最小深度要注意：**只有一边子树时，不能取 0 那一边**，因为那不是叶子。用层序遍历，遇到第一个叶子就返回更直观。
 
 </Question>
 
 <Question title="翻转二叉树">
 
 ```js
-function invertTree(node) {
-  if (!node) return null
-  ;[node.left, node.right] = [invertTree(node.right), invertTree(node.left)]
-  return node
+function invert(n) {
+  if (n) [n.left, n.right] = [invert(n.right), invert(n.left)]
+  return n
 }
 ```
-
-O(n)。用层序遍历逐个交换左右子节点也可以。
 
 </Question>
 
 <Question title="验证二叉搜索树" hot>
 
-带着取值范围往下递归，不能只比较节点和它的直接子节点：
+**递归时传下去取值范围，不能只比较直接的子节点。**
 
 ```js
-function isValidBST(node, min = -Infinity, max = Infinity) {
-  if (!node) return true
-  if (node.value <= min || node.value >= max) return false
-  return isValidBST(node.left, min, node.value) && isValidBST(node.right, node.value, max)
-}
+const isValidBST = (n, min = -Infinity, max = Infinity) =>
+  !n || (min < n.val && n.val < max && isValidBST(n.left, min, n.val) && isValidBST(n.right, n.val, max))
 ```
-
-另一种方法：中序遍历的结果必须严格递增。详见 [二叉搜索树](/docs/algorithms/binary-search-tree)。
 
 </Question>
 
 <Question title="二叉树的最近公共祖先" hot>
 
+**左右子树各找到一个，当前节点就是答案；否则答案在找到的那一边。**
+
 ```js
-function lowestCommonAncestor(node, p, q) {
-  if (!node || node === p || node === q) return node
-  const left = lowestCommonAncestor(node.left, p, q)
-  const right = lowestCommonAncestor(node.right, p, q)
-  if (left && right) return node // p 和 q 分别在两边
-  return left ?? right // 都在一边，答案就是那一边返回的
+function lca(n, p, q) {
+  if (!n || n === p || n === q) return n
+  const l = lca(n.left, p, q)
+  const r = lca(n.right, p, q)
+  return l && r ? n : l ?? r
 }
 ```
-
-O(n)。如果是二叉搜索树，可以利用大小关系，只沿一条路径往下走，O(树的高度)。
 
 </Question>
 
 <Question title="二叉树的直径">
 
-经过一个节点的最长路径 = 左子树高度 + 右子树高度。递归计算高度的同时更新全局的最大值：
+**每个节点：返回给父节点最长的一条链，同时用“左链 + 右链”更新答案。**
 
 ```js
-function diameterOfBinaryTree(root) {
+function diameter(root) {
   let best = 0
-  const height = (node) => {
-    if (!node) return 0
-    const left = height(node.left)
-    const right = height(node.right)
-    best = Math.max(best, left + right)
-    return Math.max(left, right) + 1
+  const depth = (n) => {
+    if (!n) return 0
+    const l = depth(n.left), r = depth(n.right)
+    best = Math.max(best, l + r)
+    return 1 + Math.max(l, r)
   }
-  height(root)
+  depth(root)
   return best
 }
 ```
-
-“返回一个值给父节点，同时更新全局答案”是树形题的常见模式，二叉树的最大路径和也是这样做。
 
 </Question>
 
 <Question title="路径总和：找出所有从根到叶子、和等于目标的路径">
 
-深度优先搜索加回溯：
-
-```js
-function pathSum(root, target) {
-  const result = []
-  const path = []
-  const dfs = (node, remain) => {
-    if (!node) return
-    path.push(node.value)
-    if (!node.left && !node.right && remain === node.value) result.push([...path])
-    dfs(node.left, remain - node.value)
-    dfs(node.right, remain - node.value)
-    path.pop() // 回溯
-  }
-  dfs(root, target)
-  return result
-}
-```
-
-存答案时要复制路径。回溯的套路见 [回溯](/docs/algorithms/backtracking)。
+**回溯：往下走时把目标减去当前值，到叶子刚好为 0 就记下路径（记得复制）。**
 
 </Question>
 
 <Question title="从前序和中序遍历构造二叉树" hot>
 
-前序的第一个元素是根；在中序里找到根的位置，左边是左子树、右边是右子树，递归构造。用 `Map` 预先记录中序里每个值的位置，避免每次都查找：
-
-```js
-function buildTree(preorder, inorder) {
-  const indexOf = new Map(inorder.map((value, i) => [value, i]))
-  let pre = 0
-  const build = (left, right) => {
-    if (left > right) return null
-    const value = preorder[pre++]
-    const node = new TreeNode(value)
-    const mid = indexOf.get(value)
-    node.left = build(left, mid - 1) // 前序里，根后面先是左子树
-    node.right = build(mid + 1, right)
-    return node
-  }
-  return build(0, inorder.length - 1)
-}
-```
-
-O(n)。前提是树里没有重复的值。
+**前序第一个是根；在中序里找到根，左边是左子树、右边是右子树，递归。**用 Map 存中序的下标，O(n)。
 
 </Question>
 
 <Question title="AVL 树的四种旋转是什么？红黑树和 AVL 树有什么区别？" hot>
 
-AVL 树要求每个节点左右子树的高度差不超过 1。插入后沿路径往回检查，遇到失衡的节点 z：
+**LL 右旋，RR 左旋，LR 先左旋再右旋，RL 先右旋再左旋。**
 
-- **LL**（插在左孩子的左边）：对 z 右旋
-- **RR**（插在右孩子的右边）：对 z 左旋
-- **LR**：先对左孩子左旋变成 LL，再对 z 右旋
-- **RL**：先对右孩子右旋变成 RR，再对 z 左旋
-
-红黑树用颜色规则限制形状：根是黑色、红色节点不能相连、每条路径上的黑色节点数相同，保证最长路径不超过最短的两倍。
-
-| 对比项 | AVL 树 | 红黑树 |
-| --- | --- | --- |
-| 平衡程度 | 严格，查找稍快 | 宽松，高度最多 2 log n |
-| 修改时的旋转 | 删除可能一路旋转到根 | 插入最多 2 次，删除最多 3 次 |
-| 适合 | 查询多、修改少 | 通用，标准库的有序容器大多用它 |
-
-代码见 [二叉搜索树](/docs/algorithms/binary-search-tree)。
+AVL 更严格（高度差 ≤ 1），查得快、旋转多；红黑树宽松（最长 ≤ 最短 × 2），修改时旋转少，标准库多用它。
 
 </Question>
 
@@ -237,48 +135,19 @@ AVL 树要求每个节点左右子树的高度差不超过 1。插入后沿路�
 
 <Question title="数组中第 K 大的元素" hot>
 
-方法一：大小为 k 的小顶堆，O(n log k)：
-
-```js
-function findKthLargest(nums, k) {
-  const heap = new MinHeap()
-  for (const n of nums) {
-    heap.push(n)
-    if (heap.size > k) heap.pop()
-  }
-  return heap.peek()
-}
-```
-
-方法二：快速选择，平均 O(n)：随机选基准分区，只递归第 k 大所在的那一边，代码见 [排序算法](/docs/algorithms/sorting)。
-
-直接排序是 O(n log n)，面试时要说出更优的做法。
+**大小为 k 的小顶堆，O(n log k)；或者快速选择，平均 O(n)。**
 
 </Question>
 
 <Question title="前 K 个高频元素">
 
-先计数，再按次数分桶：次数最多是 n，用一个长度为 n + 1 的数组，下标就是次数：
-
-```js
-function topKFrequent(nums, k) {
-  const count = new Map()
-  for (const n of nums) count.set(n, (count.get(n) ?? 0) + 1)
-  const buckets = Array.from({ length: nums.length + 1 }, () => [])
-  for (const [value, c] of count) buckets[c].push(value)
-  const result = []
-  for (let c = buckets.length - 1; c >= 0 && result.length < k; c--) result.push(...buckets[c])
-  return result.slice(0, k)
-}
-```
-
-O(n)。用堆是 O(n log k)，排序是 O(n log n)。
+**先用 Map 计数，再用大小为 k 的小顶堆按次数筛，或者按次数分桶。**
 
 </Question>
 
 <Question title="数据流的中位数">
 
-大顶堆存较小的一半，小顶堆存较大的一半，两边数量相等或者大顶堆多一个。中位数就是大顶堆的堆顶，或者两个堆顶的平均值。添加 O(log n)，查询 O(1)。代码见 [堆和优先队列](/docs/algorithms/heap)。
+**一个大顶堆存较小的一半，一个小顶堆存较大的一半，保持数量差不超过 1，中位数在堆顶。**添加 O(log n)，取中位数 O(1)。
 
 </Question>
 
@@ -286,83 +155,26 @@ O(n)。用堆是 O(n log k)，排序是 O(n log n)。
 
 <Question title="岛屿数量" hot>
 
-遍历网格，每遇到一块没访问过的陆地，答案加一，然后用 DFS 或 BFS 把整个岛标记掉：
-
-```js
-function numIslands(grid) {
-  const rows = grid.length
-  const cols = grid[0]?.length ?? 0
-  const sink = (r, c) => {
-    if (r < 0 || r >= rows || c < 0 || c >= cols || grid[r][c] !== "1") return
-    grid[r][c] = "0"
-    sink(r + 1, c)
-    sink(r - 1, c)
-    sink(r, c + 1)
-    sink(r, c - 1)
-  }
-  let count = 0
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      if (grid[r][c] === "1") {
-        count++
-        sink(r, c)
-      }
-    }
-  }
-  return count
-}
-```
-
-O(行数 × 列数)。网格很大时递归可能栈溢出，改用显式的栈，见 [图的表示和遍历](/docs/algorithms/graph)；也可以用并查集。
+**遇到陆地，计数加一，再用 DFS 把整座岛淹掉。**O(行 × 列)。
 
 </Question>
 
 <Question title="课程表：能不能修完所有课程" hot>
 
-课程之间的先修关系是一个有向图，能修完等价于**图里没有环**。用拓扑排序：
-
-```js
-function canFinish(numCourses, prerequisites) {
-  const graph = Array.from({ length: numCourses }, () => [])
-  const indegree = new Array(numCourses).fill(0)
-  for (const [course, pre] of prerequisites) {
-    graph[pre].push(course)
-    indegree[course]++
-  }
-  const queue = []
-  for (let i = 0; i < numCourses; i++) if (indegree[i] === 0) queue.push(i)
-  let finished = 0
-  for (let head = 0; head < queue.length; head++) {
-    finished++
-    for (const next of graph[queue[head]]) {
-      if (--indegree[next] === 0) queue.push(next)
-    }
-  }
-  return finished === numCourses
-}
-```
-
-O(V + E)。要输出修课的顺序，就返回队列里的顺序。也可以用 DFS 的三色标记检测环。
+**拓扑排序：不断取出入度为 0 的课程，最后取出的数量等于课程数就能修完，否则有循环依赖。**
 
 </Question>
 
 <Question title="BFS 和 DFS 有什么区别？分别用在什么场景？">
 
-- **BFS**：用队列，从起点按层向外扩散。无权图里第一次到达某个点的步数就是最短的，适合最短路径、最少步数、按层处理
-- **DFS**：用递归或栈，沿一条路走到底再回退。适合找所有路径、回溯、环检测、拓扑排序、连通性
-
-两者的时间都是 O(V + E)。树很宽时 BFS 的队列占用内存多；很深时 DFS 的递归可能栈溢出。
+- **BFS**：队列，按层扩散，适合无权图的最短步数
+- **DFS**：递归或栈，一条路走到底，适合找路径、判环、拓扑排序
 
 </Question>
 
 <Question title="带权图的最短路径用什么算法？">
 
-- 无权图：BFS
-- 权重非负：Dijkstra，用小顶堆每次取出当前距离最小的点并更新邻居，O((V + E) log V)
-- 有负权：Bellman-Ford，对所有边做 V - 1 轮松弛，能检测负权环
-- 所有点对之间：Floyd，O(V³)
-
-Dijkstra 不能处理负权：它假设已经取出的点的距离不会再变短。详见 [最短路径和最小生成树](/docs/algorithms/shortest-path)。
+**权重非负用 Dijkstra，有负权用 Bellman-Ford，所有点对用 Floyd，没有权重用 BFS。**
 
 </Question>
 
@@ -370,43 +182,15 @@ Dijkstra 不能处理负权：它假设已经取出的点的距离不会再变�
 
 <Question title="树状数组和线段树分别是什么？什么时候用？" hot>
 
-两者都能在 O(log n) 时间里完成“修改一个值”和“查询区间和”，而前缀和修改要 O(n)、普通数组查询要 O(n)。
+**都能 O(log n) 完成“改一个值”和“查区间”。**
 
-- **树状数组**：`tree[i]` 管以 i 结尾、长度为 `i & -i` 的一段。查询往前跳 `i -= i & -i`，修改往后跳 `i += i & -i`，下标从 1 开始。代码只有十几行，适合区间和与计数
-- **线段树**：每个节点管一段区间，存这段的和或最值。查询时分不相交、完全包含、部分相交三种情况。任何满足结合律的运算都能用，区间修改用懒标记
-
-能用树状数组就用树状数组；需要区间最值、区间修改时用线段树。详见 [线段树和树状数组](/docs/algorithms/segment-tree-and-fenwick)。
+- 树状数组：代码短，适合区间和、计数
+- 线段树：更通用，能做区间最值、区间修改
 
 </Question>
 
 <Question title="计算右侧小于当前元素的个数">
 
-从右往左遍历，用树状数组当计数器：下标是数值的名次，存的是出现的次数。每个数先查询“比它小的已经出现了几个”，再把自己加进去：
-
-```js
-function countSmaller(nums) {
-  const sorted = [...new Set(nums)].sort((a, b) => a - b)
-  const rank = new Map(sorted.map((v, i) => [v, i + 1])) // 离散化
-  const tree = new Array(sorted.length + 1).fill(0)
-  const add = (i) => {
-    for (; i < tree.length; i += i & -i) tree[i]++
-  }
-  const sum = (i) => {
-    let s = 0
-    for (; i > 0; i -= i & -i) s += tree[i]
-    return s
-  }
-  const result = new Array(nums.length)
-  for (let i = nums.length - 1; i >= 0; i--) {
-    const r = rank.get(nums[i])
-    result[i] = sum(r - 1)
-    add(r)
-  }
-  return result
-}
-```
-
-O(n log n)。也可以用归并排序在合并时计数，见 [分治](/docs/algorithms/divide-and-conquer)。
+**从右往左遍历，用树状数组当计数器：先查“比我小的出现了几个”，再把自己加进去。**数值先换成排名。也可以在归并排序时计数。O(n log n)。
 
 </Question>
-

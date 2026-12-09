@@ -1,18 +1,24 @@
-设计模式是一些常见问题的固定解法。JS 有一等函数、闭包和模块，很多在其他语言里要写一堆类的模式，在 JS 里几行就能实现。这一篇整理前端最常用的几种。
+**JS 有一等函数、闭包和模块，大部分设计模式几行就能写出来。最常用的是：策略（查表代替 `if...else`）、观察者（订阅通知）、装饰器（外面包一层加功能）、适配器（集中转换接口数据）。**
 
-## 单例模式
+```js
+const discounts = {
+  normal: (price) => price,
+  vip: (price) => price * 0.9,
+  svip: (price) => price * 0.8,
+}
 
-整个程序里只需要一个实例，比如全局的配置、数据库连接、请求客户端。
+const getPrice = (type, price) => (discounts[type] ?? discounts.normal)(price)
+```
 
-### ES Module 天生就是单例
+## 单例
 
-模块只会执行一次，导出的对象所有地方拿到的都是同一个：
+**整个程序只要一个实例，比如配置、请求客户端、数据库连接。ES Module 只执行一次，天生就是单例：**
 
 ```js filename="lib/api.js"
 export const api = createApiClient({ baseURL: "/api" })
 ```
 
-需要延迟创建时：
+**延迟创建：**
 
 ```js filename="lib/db.js"
 let instance = null
@@ -23,23 +29,9 @@ export function getDB() {
 }
 ```
 
-### Next.js 开发环境下的问题
+## 工厂
 
-开发时修改代码会热更新，模块可能被重新执行，创建出多个数据库连接。常见的做法是把实例挂在 `globalThis` 上：
-
-```js filename="lib/db.js"
-const globalForDB = globalThis
-
-export const db = globalForDB.__db ?? createConnection()
-
-if (process.env.NODE_ENV !== "production") {
-  globalForDB.__db = db
-}
-```
-
-## 工厂模式
-
-根据参数决定创建哪一种对象，调用方不用关心具体怎么创建：
+**根据参数决定创建哪种对象，调用方不关心怎么创建：**
 
 ```js
 function createNotifier(type) {
@@ -53,35 +45,12 @@ function createNotifier(type) {
   }
 }
 
-const notifier = createNotifier(user.preferredChannel)
-notifier.send("订单已发货")
+createNotifier(user.preferredChannel).send("订单已发货")
 ```
 
-## 策略模式
+## 策略
 
-把一组可以互换的算法放进一个对象里，用查表代替一长串 `if...else`：
-
-```js
-// 改造前
-function getPrice(type, price) {
-  if (type === "vip") return price * 0.9
-  else if (type === "svip") return price * 0.8
-  else if (type === "staff") return price * 0.5
-  return price
-}
-
-// 改造后
-const discounts = {
-  normal: (price) => price,
-  vip: (price) => price * 0.9,
-  svip: (price) => price * 0.8,
-  staff: (price) => price * 0.5,
-}
-
-const getPriceByStrategy = (type, price) => (discounts[type] ?? discounts.normal)(price)
-```
-
-新增一种会员类型，只需要加一行，不用改函数本身。表单校验也很适合：
+**一组能互换的算法放进对象，用查表代替一长串 `if...else`。** 新增一种只加一行，不改函数。表单校验也很合适：
 
 ```js
 const validators = {
@@ -91,18 +60,17 @@ const validators = {
 }
 
 const rules = [validators.required, validators.minLength(6)]
-const firstError = rules.map((check) => check(password)).find(Boolean)
+const firstError = rules.map((check) => check(input)).find(Boolean)
 ```
 
-## 观察者模式和发布订阅
+## 观察者和发布订阅
 
-一个对象状态变化时，通知所有关心它的对象。
+**状态变了，通知所有关心它的对象。**
 
-- **观察者模式**：被观察的对象自己维护观察者列表，直接通知它们。`addEventListener` 就是这种
-- **发布订阅**：中间多了一个事件中心，发布者和订阅者互相不知道对方，只和事件中心打交道
+- **观察者**：被观察的对象自己管理观察者列表，直接通知。`addEventListener` 就是
+- **发布订阅**：中间多一个事件中心，发布者和订阅者互不知道对方
 
 ```js
-// 观察者：Store 自己管理订阅者
 function createStore(initial) {
   let state = initial
   const listeners = new Set()
@@ -121,14 +89,13 @@ function createStore(initial) {
 }
 ```
 
-Zustand、Redux 的核心就是这样一个 store。发布订阅的完整实现见 [手写常用工具函数](/docs/javascript/handwritten-utils)。
+Zustand、Redux 的核心就是这样一个 store。
 
-## 代理模式
+## 代理
 
-给对象套一层“代理”，在访问前后加上额外的控制：缓存、校验、懒加载、权限检查等。
+**套一层，在访问前后加控制**：缓存、校验、懒加载、权限。
 
 ```js
-// 缓存代理：同样的请求直接返回上次的结果
 function withCache(request) {
   const cache = new Map()
   return (url) => {
@@ -140,11 +107,11 @@ function withCache(request) {
 const cachedFetch = withCache((url) => fetch(url).then((r) => r.json()))
 ```
 
-JS 原生的 `Proxy` 能拦截对象的所有操作，见 [Proxy 和 Reflect](/docs/javascript/proxy-and-reflect)。
+原生 `Proxy` 能拦截对象的所有操作。
 
-## 装饰器模式
+## 装饰器
 
-不修改原来的函数，在外面包一层，给它加上新功能：
+**不改原函数，在外面包一层加功能**，可以叠加多层。防抖、节流、缓存本质都是装饰器：
 
 ```js
 function withTiming(fn) {
@@ -159,18 +126,15 @@ function withTiming(fn) {
 }
 
 const loadUser = withTiming(async function loadUser(id) {
-  const res = await fetch(`/api/users/${id}`)
-  return res.json()
+  return (await fetch(`/api/users/${id}`)).json()
 })
 ```
 
-可以叠加多层，比如先加重试、再加计时。防抖、节流、缓存函数结果，本质上都是装饰器。
+TypeScript 和 JS 提案里的 `@decorator` 语法写在 `class` 和方法上，概念一样。
 
-TypeScript 和新的 JS 标准提案里有 `@decorator` 语法，可以直接写在 `class` 和方法上，概念是一样的。
+## 适配器
 
-## 适配器模式
-
-接口返回的数据结构和前端想要的不一样时，写一个函数做转换，不让后端的字段名散落在各个组件里：
+**接口数据和前端想要的结构不一样时，集中在一个函数里转换**，后端字段名就不会散落在各个组件：
 
 ```js filename="lib/adapters.js"
 export function adaptUser(raw) {
@@ -183,33 +147,29 @@ export function adaptUser(raw) {
 }
 ```
 
-```js
-const users = (await request("/api/users")).map(adaptUser)
-```
+后端改字段名，只改这一个函数。
 
-后端改了字段名，只需要改这一个函数。
+## 常见误区
 
-## 常见问题
+1. **为了用模式而用**：只有两种情况，写个 `if` 最清楚。代码开始重复、变复杂了再整理
+2. **Next.js 开发环境下创建了多个数据库连接**：热更新会重新执行模块。把实例挂到 `globalThis` 上
 
-### 不要为了用模式而用
+   ```js filename="lib/db.js"
+   export const db = globalThis.__db ?? createConnection()
+   if (process.env.NODE_ENV !== "production") globalThis.__db = db
+   ```
 
-模式是解决问题的工具，不是目标。只有两种情况的判断，写个 `if` 最清楚，用不着策略模式。代码变复杂、开始重复了，再考虑用模式整理。
+3. **订阅了不取消**：`subscribe` 返回取消函数，组件卸载时调用，不然内存泄漏
+4. **策略表里查不到不兜底**：`discounts[type]` 是 `undefined` 就报错，用 `??` 给默认策略
 
-### 模式在框架里的体现
+## 速查
 
-| 模式 | 体现 |
-| --- | --- |
-| 观察者 | Vue 的响应式、Zustand 和 Redux 的订阅 |
-| 装饰器 | React 的高阶组件、Next.js 的中间件 |
-| 代理 | Vue 3 用 `Proxy` 实现响应式 |
-| 策略 | 表单校验规则、路由表 |
-| 单例 | 全局的 store、请求客户端 |
-
-## 小结
-
-- 单例：ES Module 本身就是单例；Next.js 开发环境下可以挂在 `globalThis` 上
-- 工厂：根据参数创建不同的对象
-- 策略：用对象查表代替一长串 `if...else`
-- 观察者和发布订阅：状态变化时通知订阅者，是各种状态管理库的核心
-- 代理、装饰器：在外面包一层，加上缓存、计时、重试等功能
-- 适配器：集中转换接口数据的结构
+| 模式 | 一句话 | 框架里的体现 |
+| --- | --- | --- |
+| 单例 | 只要一个实例 | 全局 store、请求客户端 |
+| 工厂 | 按参数创建不同对象 | 组件工厂、`createXxx` |
+| 策略 | 查表代替 `if...else` | 表单校验规则、路由表 |
+| 观察者 | 变化时通知订阅者 | Vue 响应式、Zustand、Redux |
+| 代理 | 访问前后加控制 | Vue 3 的 `Proxy` |
+| 装饰器 | 外面包一层加功能 | 高阶组件、中间件 |
+| 适配器 | 集中转换数据结构 | 接口数据转换层 |

@@ -1,235 +1,79 @@
-HTTP 的很多能力都是靠头部实现的：告诉对方内容是什么格式、怎么压缩、要不要缓存、只要文件的哪一部分。缓存相关的头见 [HTTP 缓存](/docs/network/http-cache)，Cookie 见 [Cookie、Session 和 Token](/docs/network/cookie-session-token)，跨域相关的头见 [跨域和 CORS](/docs/network/cors)。
+**HTTP 头是请求和响应附带的说明信息。**下面按用途列出最常用的那些。
 
-## 头部的分类
+## Content-Type：正文是什么格式
 
-| 类型 | 例子 |
+| 值 | 用途 |
 | --- | --- |
-| 描述请求的 | `Host`、`User-Agent`、`Accept`、`Referer`、`Authorization`、`Cookie` |
-| 描述响应的 | `Server`、`Location`、`Set-Cookie`、`Retry-After` |
-| 描述正文的 | `Content-Type`、`Content-Length`、`Content-Encoding`、`Content-Language` |
-| 缓存 | `Cache-Control`、`ETag`、`Last-Modified`、`Vary` |
-| 安全 | `Strict-Transport-Security`、`Content-Security-Policy`，见 [Web 安全](/docs/network/web-security) |
+| `application/json` | JSON 接口 |
+| `application/x-www-form-urlencoded` | 普通表单 |
+| `multipart/form-data` | 上传文件 |
+| `text/html; charset=utf-8` | 网页 |
 
-头部名字不区分大小写，HTTP/2 和 HTTP/3 里一律用小写传输。自定义的头以前习惯加 `X-` 前缀，现在规范已经不推荐这样做，直接起一个有意义的名字就行。
+**发送 `FormData` 不要手动设置 `Content-Type`**，浏览器会自动加上分隔符：
+
+```js
+const form = new FormData()
+form.append("file", file)
+await fetch("/api/upload", { method: "POST", body: form })
+```
 
 ## 内容协商
 
-客户端告诉服务器“我能接受什么”，服务器从中挑一个合适的版本返回：
+请求说“我能接受什么”，服务器选一个返回：
 
-| 请求头 | 协商什么 | 例子 |
+| 请求头 | 响应头 | 协商什么 |
 | --- | --- | --- |
-| `Accept` | 内容的格式 | `text/html,application/json;q=0.9,*/*;q=0.8` |
-| `Accept-Encoding` | 压缩方式 | `gzip, deflate, br, zstd` |
-| `Accept-Language` | 语言 | `zh-CN,zh;q=0.9,en;q=0.8` |
+| `Accept` | `Content-Type` | 格式 |
+| `Accept-Encoding` | `Content-Encoding` | 压缩方式 |
+| `Accept-Language` | `Content-Language` | 语言 |
 
-`q` 表示权重，0 到 1，越大越优先，不写就是 1。
-
-服务器返回时用对应的头说明自己选了什么：`Content-Type`、`Content-Encoding`、`Content-Language`。同时要返回 `Vary`，告诉缓存“这个响应的内容会随哪些请求头变化”：
-
-```http
-Content-Encoding: br
-Vary: Accept-Encoding
-```
-
-没有 `Vary` 的话，CDN 可能把压缩过的版本缓存起来，再返回给一个不支持这种压缩的客户端。
-
-## Content-Type
-
-### 常见的类型
-
-| 类型 | 用途 |
-| --- | --- |
-| `text/html; charset=utf-8` | 网页 |
-| `text/css`、`text/javascript` | 样式和脚本 |
-| `application/json` | JSON 数据 |
-| `application/x-www-form-urlencoded` | 普通的表单提交 |
-| `multipart/form-data; boundary=...` | 带文件的表单 |
-| `application/octet-stream` | 任意的二进制数据 |
-| `image/png`、`image/webp`、`image/avif` | 图片 |
-| `text/event-stream` | SSE，见 [实时通信](/docs/javascript/realtime) |
-
-### 三种提交数据的格式
-
-```http
-POST /api/login HTTP/1.1
-Content-Type: application/x-www-form-urlencoded
-
-username=%E5%B0%8F%E6%98%8E&password=123456
-```
-
-```http
-POST /api/login HTTP/1.1
-Content-Type: application/json
-
-{"username":"小明","password":"123456"}
-```
-
-```http
-POST /api/upload HTTP/1.1
-Content-Type: multipart/form-data; boundary=----Boundary7MA4YWxk
-
-------Boundary7MA4YWxk
-Content-Disposition: form-data; name="title"
-
-头像
-------Boundary7MA4YWxk
-Content-Disposition: form-data; name="file"; filename="avatar.png"
-Content-Type: image/png
-
-（文件的二进制内容）
-------Boundary7MA4YWxk--
-```
-
-`multipart` 用一个随机的分隔符把各个字段隔开，每个字段可以有自己的类型，所以能同时传文字和文件。用 `fetch` 发送 `FormData` 时不要手动设置 `Content-Type`，浏览器会自动加上正确的分隔符，见 [网络请求](/docs/javascript/fetch)。
-
-### 不要让浏览器猜类型
-
-服务器返回的 `Content-Type` 写错了，浏览器可能会根据内容自己“嗅探”类型。攻击者上传一个看起来是图片、内容其实是脚本的文件，就可能被当成脚本执行。返回 `X-Content-Type-Options: nosniff` 可以禁止嗅探。
-
-## 正文的长度和分块传输
-
-接收方要知道正文在哪里结束，有两种方式：
-
-- **`Content-Length`**：事先知道正文多大，直接告诉对方字节数
-- **`Transfer-Encoding: chunked`**：事先不知道多大，比如服务端渲染边生成边发送，就把正文切成一块块发，每块前面写上这一块的长度，最后用一个长度为 0 的块表示结束
-
-```http
-HTTP/1.1 200 OK
-Content-Type: text/html; charset=utf-8
-Transfer-Encoding: chunked
-
-1a
-<html><body><h1>标题</h1>
-d
-<p>内容</p>
-0
-
-```
-
-块的长度是十六进制。Next.js 的流式渲染在 HTTP/1.1 下就是靠分块传输实现的；HTTP/2 和 HTTP/3 有自己的帧机制，不再使用 `chunked`。
-
-`Content-Length` 写错是很隐蔽的 bug：写小了，正文被截断；写大了，客户端一直等着剩下的数据。
+按请求头返回不同内容时，**响应要带 `Vary`**，否则缓存可能返回错的版本。
 
 ## 压缩
 
-| 压缩方式 | 特点 |
-| --- | --- |
-| `gzip` | 兼容性最好 |
-| `br`（Brotli） | 压缩率比 gzip 高，文本资源一般能再小 15% 到 25% 左右 |
-| `zstd` | 压缩和解压都很快，压缩率接近 Brotli，较新的浏览器支持 |
+文本资源（HTML、JS、CSS、JSON）一定要压缩，Brotli（`br`）比 gzip 更小。图片、视频本身已经压缩过，不用再压。
 
-- 文本类资源（HTML、CSS、JS、JSON、SVG）一定要压缩
-- 图片、视频、字体（woff2）本身已经压缩过，再压缩没有意义
-- 静态资源可以在构建时预先用最高压缩级别压缩好，动态内容用较低的级别实时压缩，兼顾速度
+## 长度和分块
 
-更多见 [网络性能优化](/docs/network/network-performance)。
+- 知道长度：`Content-Length: 1024`
+- 边生成边发：`Transfer-Encoding: chunked`，SSE 和流式输出都是这样
 
-## 范围请求
-
-只请求资源的一部分，用于断点续传、视频拖动进度条、分段下载大文件：
+## 范围请求：断点续传
 
 ```http
-GET /video.mp4 HTTP/1.1
-Range: bytes=1000000-1999999
+GET /video.mp4
+Range: bytes=1000-1999
 ```
 
-```http
-HTTP/1.1 206 Partial Content
-Content-Range: bytes 1000000-1999999/52428800
-Content-Length: 1000000
-Accept-Ranges: bytes
-```
-
-- 服务器用 `Accept-Ranges: bytes` 表示支持范围请求
-- 返回 206 和 `Content-Range`，说明返回的是哪一段、总共多大
-- 请求的范围不合法时返回 416
-- 断点续传时再带上 `If-Range: 某个 ETag`：文件没变就返回剩下的部分，文件变了就返回完整的新文件，避免把新旧两份数据拼在一起
-
-```js
-const res = await fetch("/files/big.zip", { headers: { Range: "bytes=0-1048575" } })
-res.status // 206
-```
+服务器返回 `206 Partial Content` 和这一段数据。视频拖动进度条、大文件断点续传都靠它。
 
 ## 其他常用的头
 
-### 请求头
-
 | 头 | 作用 |
 | --- | --- |
-| `Host` | 请求的是哪个域名；同一个 IP 上可以部署很多网站，服务器靠它区分。HTTP/1.1 里必须有 |
-| `User-Agent` | 客户端的类型和版本，不可靠，可以随意修改 |
-| `Referer` | 从哪个页面发起的请求（这个单词当年拼错了，一直沿用下来） |
-| `Origin` | 请求来自哪个源，只有协议、域名和端口；跨域请求和 POST 会带上，用于 CORS 和防御 CSRF |
-| `Authorization` | 身份凭证，比如 `Bearer` 加 Token |
-| `If-None-Match`、`If-Modified-Since` | 协商缓存 |
-| `Connection` | HTTP/1.1 里控制连接是否保持；HTTP/2 起不再使用 |
+| `Authorization` | 携带 Token |
+| `Origin` | 请求来自哪个源，跨域时用 |
+| `Referer` | 从哪个页面来，用 `Referrer-Policy` 控制泄露多少 |
+| `User-Agent` | 浏览器信息，不要依赖它做判断 |
+| `Location` | 重定向的目标 |
+| `X-Content-Type-Options: nosniff` | 禁止浏览器猜类型 |
+| `Server-Timing` | 把服务端各阶段耗时显示到 DevTools 里 |
 
-### 响应头
-
-| 头 | 作用 |
-| --- | --- |
-| `Location` | 重定向的目标地址，或者 201 创建的资源地址 |
-| `Content-Disposition` | `attachment; filename="..."` 表示让浏览器下载，`inline` 表示直接显示，见 [Blob、File 和文件处理](/docs/javascript/blob-and-file) |
-| `Retry-After` | 429、503 时告诉客户端多久之后再试 |
-| `Server-Timing` | 把服务器各阶段的耗时告诉浏览器，在 DevTools 的 Timing 面板里能看到 |
-| `Link` | 提示预加载资源，常和 103 Early Hints 一起使用 |
-
-### Referrer-Policy
-
-控制 `Referer` 带多少信息出去，避免把带有敏感参数的完整地址泄露给第三方：
-
-| 值 | 效果 |
-| --- | --- |
-| `no-referrer` | 不发送 |
-| `origin` | 只发送源，比如 `https://example.com/` |
-| `strict-origin-when-cross-origin` | 同源发送完整地址；跨源只发送源；从 HTTPS 跳到 HTTP 时不发送。这是浏览器的默认值 |
-| `unsafe-url` | 总是发送完整地址，不推荐 |
-
-```html
-<a href="https://other.com" referrerpolicy="no-referrer">外部链接</a>
-```
-
-### Server-Timing 的例子
-
-```ts filename="app/api/report/route.ts"
-export async function GET() {
-  const start = performance.now()
-  const data = await queryDatabase()
-  const dbTime = performance.now() - start
-
-  return Response.json(data, {
-    headers: { "Server-Timing": `db;dur=${dbTime.toFixed(1)};desc="数据库查询"` },
-  })
-}
-```
-
-## 在前端读写头部
+## 在前端读写
 
 ```js
-const res = await fetch("/api/user", {
-  headers: { Authorization: `Bearer ${token}`, "Accept-Language": "zh-CN" },
-})
-
-res.headers.get("Content-Type")
+const res = await fetch("/api", { headers: { Authorization: "Bearer xxx" } })
+res.headers.get("Content-Type") // 名字不区分大小写
 ```
 
-- 有些头浏览器不允许 JS 设置，比如 `Host`、`Cookie`、`Referer`、`Content-Length`、`Origin`，由浏览器自己控制
-- 跨域请求时，JS 默认只能读到几个基本的响应头，其他的要服务器在 `Access-Control-Expose-Headers` 里列出来，见 [跨域和 CORS](/docs/network/cors)
+跨域时只能读到少数几个响应头，其他的要服务器用 `Access-Control-Expose-Headers` 允许。
 
-## 常见问题
+## 速查
 
-### 头部越多越好吗
-
-每个请求都要带上全部请求头，Cookie 很大时，每个请求都会多出几 KB。HTTP/2、HTTP/3 有头部压缩，能缓解但不能完全消除。不要往 Cookie 里塞大量数据。
-
-### 中文能放进头部吗
-
-头部的值按规范只能放 ASCII 字符，放中文要先编码。文件名这类需要中文的场景，`Content-Disposition` 提供了 `filename*=UTF-8''编码后的名字` 这种写法。
-
-## 小结
-
-- `Accept` 系列做内容协商，响应要带上 `Vary`，避免缓存返回错误的版本
-- 提交数据常用三种格式：表单编码、JSON、`multipart`；发送 `FormData` 不要手动设置 `Content-Type`
-- 正文长度用 `Content-Length` 或分块传输；文本资源要用 gzip、Brotli 压缩
-- 范围请求用 `Range` 和 206，断点续传要配合 `If-Range`
-- `Origin` 只有源、`Referer` 有完整地址，用 `Referrer-Policy` 控制泄露；`nosniff` 禁止类型嗅探
+| 场景 | 头 |
+| --- | --- |
+| 发 JSON | `Content-Type: application/json` |
+| 上传文件 | 用 `FormData`，不写 Content-Type |
+| 断点续传 | `Range`，响应 206 |
+| 按语言返回不同内容 | 响应加 `Vary: Accept-Language` |
+| 跨域读自定义响应头 | `Access-Control-Expose-Headers` |

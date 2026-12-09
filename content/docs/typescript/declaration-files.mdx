@@ -1,0 +1,148 @@
+**`.d.ts` 文件只有类型、没有实现，用来告诉 TS 某段 JS 代码长什么样。**
+
+```ts filename="math.d.ts" no-check
+export declare function add(a: number, b: number): number
+```
+
+## 第三方库的类型从哪来
+
+| 来源 | 怎么做 |
+| --- | --- |
+| 库自带 | 装上就有，什么都不用做 |
+| `@types/包名` | `npm install -D @types/lodash` |
+| 都没有 | 自己写一个声明，见下面 |
+
+报 `Could not find a declaration file for module 'xxx'`，就是这个库没有类型。
+
+**只提供全局声明的 `@types` 包（`@types/node`、`@types/jest`）还要写进 tsconfig 的 `types`**，6.0 起默认不自动加载：
+
+```json filename="tsconfig.json"
+{
+  "compilerOptions": {
+    "types": ["node", "jest"]
+  }
+}
+```
+
+否则 `process`、`describe` 都会报 `Cannot find name`。
+
+## 给没有类型的库补类型
+
+最省事的写法，先让它能用（导入的都是 `any`）：
+
+```ts filename="types/vendor.d.ts" no-check
+declare module "old-chart-lib"
+```
+
+常用的库，把用到的部分写清楚：
+
+```ts filename="types/old-chart-lib.d.ts" no-check
+declare module "old-chart-lib" {
+  export default class Chart {
+    constructor(el: HTMLElement, options: { data: number[] })
+    update(data: number[]): void
+  }
+}
+```
+
+## 导入图片和 CSS
+
+```ts filename="types/assets.d.ts" no-check
+declare module "*.svg" {
+  const src: string
+  export default src
+}
+
+declare module "*.module.css" {
+  const classes: Record<string, string>
+  export default classes
+}
+```
+
+Vite 项目已经内置了，在一个 `.d.ts` 里写上 `/// <reference types="vite/client" />` 就行。
+
+## 声明全局变量
+
+构建时注入的常量、页面里用 script 引入的全局对象，用 `declare` 告诉 TS 它存在：
+
+```ts filename="types/global.d.ts" no-check
+declare const __APP_VERSION__: string
+
+interface Window {
+  dataLayer: unknown[]
+}
+```
+
+**这个文件里不能有 `import` 和 `export`**，否则它就不是全局声明了，声明会突然失效。需要导入东西时，改用 `declare global`：
+
+```ts filename="types/global.d.ts" no-check
+import type { User } from "./user"
+
+declare global {
+  interface Window {
+    __INITIAL_USER__?: User
+  }
+}
+```
+
+## 环境变量
+
+Vite：
+
+```ts filename="src/vite-env.d.ts" no-check
+interface ImportMetaEnv {
+  readonly VITE_API_URL: string
+}
+```
+
+Node.js：
+
+```ts filename="types/env.d.ts" no-check
+declare global {
+  namespace NodeJS {
+    interface ProcessEnv {
+      DATABASE_URL: string
+    }
+  }
+}
+export {}
+```
+
+这只是告诉 TS“有这个变量”，**不保证真的设置了**，启动时最好校验一遍。
+
+## 扩展第三方库
+
+很多库专门留了接口让你扩展，比如给 Express 的请求加上用户：
+
+```ts filename="types/express.d.ts" no-check
+import "express"
+
+declare module "express-serve-static-core" {
+  interface Request {
+    user?: { id: string }
+  }
+}
+```
+
+具体扩展哪个接口，看库的文档里 “TypeScript” 一节。
+
+## 声明不生效？
+
+按顺序检查：
+
+1. 文件在 tsconfig 的 `include` 范围里吗
+2. 全局声明文件里是不是不小心加了 `import`
+3. 用到的是 `@types` 包里的全局声明吗？是的话 `types` 里要写上包名
+4. 重启一下编辑器的 TS 服务
+
+## 速查
+
+| 场景 | 写法 |
+| --- | --- |
+| 库没有类型，先能用 | `declare module "xxx"` |
+| 用 `@types/node` 的全局类型 | tsconfig 里 `"types": ["node"]` |
+| 导入 svg、css | `declare module "*.svg"` |
+| 全局常量 | `declare const X: string` |
+| 给 window 加属性 | `interface Window { ... }` |
+| 模块文件里声明全局 | `declare global { ... }` |
+| 扩展第三方库 | `declare module "库名" { ... }` |
