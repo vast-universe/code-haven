@@ -26,12 +26,8 @@ function getHighlighter() {
   return highlighterPromise;
 }
 
-/**
- * 服务端把代码转成带高亮的 HTML（同时带浅色和深色两套颜色，见 globals.css）。
- * 用 "use cache" 缓存结果，同一段代码只高亮一次，也能参与预渲染。
- */
+// 构建时生成同时包含浅色和深色主题的 HTML，主题切换由 globals.css 处理。
 export async function highlight(code: string, lang: string): Promise<string> {
-  "use cache";
   const highlighter = await getHighlighter();
   let language = lang || "text";
   if (language !== "text" && !highlighter.getLoadedLanguages().includes(language)) {

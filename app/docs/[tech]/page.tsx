@@ -15,6 +15,8 @@ import {
   techs,
 } from "@/lib/docs";
 
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return techs.map((tech) => ({ tech: tech.slug }));
 }

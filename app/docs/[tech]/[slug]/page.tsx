@@ -16,12 +16,12 @@ const dateFormatter = new Intl.DateTimeFormat("zh-CN", {
 });
 
 // 构建时为 lib/docs.ts 里登记的每篇文档预渲染页面。
-// 开启 cacheComponents 时不能用 dynamicParams，未登记的地址在下面用 notFound() 处理。
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return allDocs.map((doc) => ({ tech: doc.tech.slug, slug: doc.slug }));
 }
 
-// metadata 本身可以流式输出，这里直接读 params 不影响即时导航
 export async function generateMetadata({
   params,
 }: PageProps<"/docs/[tech]/[slug]">): Promise<Metadata> {
@@ -31,8 +31,6 @@ export async function generateMetadata({
   return { title: `${doc.title} - ${doc.tech.title}`, description: doc.description };
 }
 
-// 页面顶层不 await params：params 属于 URL 数据，在 Suspense 外读取会让
-// 所有文档链接无法共用同一份预取的页面外壳（App Shell），导航就不是即时的。
 export default function DocPage({ params }: PageProps<"/docs/[tech]/[slug]">) {
   return (
     <Suspense fallback={<DocSkeleton />}>

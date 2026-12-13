@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { DocsSidebar, SidebarSkeleton } from "@/components/docs/docs-sidebar";
 
 // 技术首页和文档页共用：左侧菜单 + 内容区。
-// 不在这里读 params（会让导航不再即时），菜单在客户端根据当前地址确定技术。
+// 菜单在客户端根据当前地址确定技术。
 export default function TechLayout({ children }: LayoutProps<"/docs/[tech]">) {
   return (
     <div className="flex flex-1 gap-8 lg:gap-12">

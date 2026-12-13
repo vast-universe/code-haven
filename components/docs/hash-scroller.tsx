@@ -3,9 +3,8 @@
 import { useEffect } from "react";
 
 /**
- * 正文在 Suspense 里流式渲染，从搜索结果跳到 /docs/xxx#章节 时，
- * 跳转那一刻目标标题可能还不存在。正文出来后在这里补一次滚动。
- * 只在当前文章里找：开启 cacheComponents 后，上一页被隐藏但没有卸载。
+ * 从搜索结果跳到 /docs/xxx#章节 时，目标标题可能还没挂载。
+ * 正文就绪后，在当前文章内定位并滚动到目标标题。
  */
 export function HashScroller({ articleId }: { articleId: string }) {
   useEffect(() => {

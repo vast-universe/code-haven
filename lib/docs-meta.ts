@@ -1,7 +1,7 @@
 import { type DocEntry, allDocs } from "@/lib/docs";
 import docsMetaJson from "@/lib/generated/docs-meta.json";
 
-// 由 scripts/build-search-index.mjs 生成（npm run dev / build 前自动运行）
+// 由 scripts/build-search-index.mjs 生成（pnpm dev / build 前自动运行）
 const docsMeta = docsMetaJson as Record<string, { lastUpdated?: string }>;
 
 /** 文档的最后更新时间（ISO 字符串），key 是「技术/文档」 */

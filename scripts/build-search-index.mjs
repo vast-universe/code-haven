@@ -3,7 +3,7 @@
 //   public/search-index.json       搜索面板按需加载（按 h2/h3 切成小节，每条能直接跳到章节）
 //   lib/generated/docs-meta.json   每篇文档的最后更新时间（git 提交时间，没提交过就用文件修改时间）
 //
-//   node scripts/build-search-index.mjs           生成一次（npm run dev / build 前会自动运行）
+//   node scripts/build-search-index.mjs           生成一次（pnpm dev / build 前会自动运行）
 //   node scripts/build-search-index.mjs --watch   监听 content/docs 和 lib/docs.ts，改了就重新生成
 //
 // 需要 Node 22.18+（直接 import .ts 文件）。

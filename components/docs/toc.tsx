@@ -11,8 +11,6 @@ const ACTIVE_OFFSET = 120;
 
 /**
  * 右侧“本页目录”：读取当前文章里的 h2/h3，并随滚动高亮当前章节。
- * 只在 articleId 对应的 <article> 里查找：开启 cacheComponents 后，
- * 上一页不会卸载而是被隐藏，全局查找会把上一篇的标题也读进来。
  */
 export function Toc({ articleId }: { articleId: string }) {
   const [headings, setHeadings] = useState<Heading[]>([]);

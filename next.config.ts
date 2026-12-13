@@ -3,15 +3,15 @@ import type { NextConfig } from "next";
 import createMDX from "@next/mdx";
 
 const nextConfig: NextConfig = {
+  // Cloudflare Workers 直接托管构建生成的 out/ 目录。
+  output: "export",
   // 让 .md / .mdx 文件也能作为页面、路由或被 import
   pageExtensions: ["ts", "tsx", "md", "mdx"],
-  // 代码高亮在服务端用 shiki 完成，不打包进服务端产物，直接由 Node 加载
+  // 构建时由 Node 加载 Shiki，生成带高亮的 HTML。
   serverExternalPackages: ["shiki"],
   experimental: {
     agentFeedback: true,
   },
-  cacheComponents: true,
-  partialPrefetching: true,
   turbopack: {
     rules: {
       "*.css": {

@@ -1,37 +1,52 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# code-haven
 
-## Getting Started
+用 Next.js 和 MDX 编写的技术笔记。构建时生成 HTML、代码高亮和搜索索引，Cloudflare Workers Static Assets 直接托管 `out/`。
 
-First, run the development server:
+## 本地开发
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
+本地沿用当前的 Node.js 和 pnpm。使用 nvm 时，可运行 `nvm use default` 切换到本机默认版本。
+
+```sh
+pnpm install --frozen-lockfile
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+打开 [本地文档](http://localhost:3000/docs)。新增文章时，将文件放在 `content/docs/<技术>/<文档>.mdx`，并在 `lib/docs.ts` 登记对应的路径和标题。
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+`pnpm dev` 和 `pnpm run build` 会自动生成搜索索引和文档更新时间。编辑文章时，可以另开终端运行 `pnpm docs:watch` 持续更新索引。
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## 预览静态站点
 
-## Learn More
+```sh
+pnpm run build
+pnpm start
+```
 
-To learn more about Next.js, take a look at the following resources:
+Wrangler 从 `wrangler.jsonc` 读取输出目录。打开 [Worker 本地预览](http://127.0.0.1:8788/docs)，检查文章直达、刷新和搜索。修改内容后重新构建即可更新预览。
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## 部署到 Cloudflare Workers
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+在 [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) 打开 `code-haven`，进入 **Settings → Build**，连接 GitHub 仓库或检查现有构建设置。
 
-## Deploy on Vercel
+| Workers Builds 设置 | 值 |
+| --- | --- |
+| 生产分支 | `main` |
+| 根目录 | 仓库根目录 |
+| 构建命令 | `pnpm run build` |
+| 部署命令 | `pnpm exec wrangler deploy` |
+| 非生产分支部署命令 | `pnpm exec wrangler versions upload` |
+| 构建环境变量 | 建议设置 `NODE_VERSION=26.15.0` 和 `PNPM_VERSION=12.29.0` |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+将 `wrangler.jsonc`、`pnpm-workspace.yaml` 和 `pnpm-lock.yaml` 连同项目改动一起提交。Worker 名称应与 `wrangler.jsonc` 里的 `name` 一致。开启自动部署后，推送到 `main` 会触发生产构建。启用非生产分支构建后，其他分支可以上传预览版本。
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
-# code-haven
+`pnpm run build` 会先运行 `prebuild` 生成搜索索引和文档元数据。Next.js 将站点导出到 `out/`，Wrangler 通过 `assets.directory` 发布这些文件。站点无需 OpenNext 或自定义 Worker 脚本。
+
+本地验证部署配置时运行以下命令。加上 `--dry-run` 只检查打包结果，不上传文件。
+
+```sh
+pnpm run build
+pnpm exec wrangler deploy --dry-run
+pnpm exec wrangler versions upload --dry-run
+```
+
+[Cloudflare Workers 静态资源指南](https://developers.cloudflare.com/workers/static-assets/) · [Workers Builds 配置](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)

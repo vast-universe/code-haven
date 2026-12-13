@@ -429,7 +429,7 @@ export function DocsSearch() {
               <p className="py-10 text-center text-sm text-muted-foreground">正在加载搜索索引…</p>
             ) : tokens.length > 0 && status === "error" ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
-                搜索索引加载失败，请先运行 <code className="font-mono">npm run docs:index</code>
+                搜索索引加载失败，请先运行 <code className="font-mono">pnpm docs:index</code>
               </p>
             ) : flat.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
