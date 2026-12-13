@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { ArrowRight, BookOpen, Search } from "lucide-react";
+import { ArrowRight, Search } from "lucide-react";
 import { cn } from "cn";
 
 import { RecentDocs } from "@/components/docs/recent-docs";
 import { TechBadge } from "@/components/docs/tech-badge";
 import { buttonVariants } from "@/components/ui/button";
-import { allDocs, countDocs, getTechsByCategory, techs } from "@/lib/docs";
+import { allDocs, countDocs, getTechsByCategory } from "@/lib/docs";
 import { getRecentDocs } from "@/lib/docs-meta";
 
 export default function Home() {
@@ -22,7 +22,7 @@ export default function Home() {
         />
         <div className="relative mx-auto flex w-full max-w-5xl flex-col items-center gap-6 px-6 py-20 text-center md:py-28">
           <span className="rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground">
-            {techs.length} 个技术 · {allDocs.length} 篇笔记
+            {groups.flatMap((group) => group.techs).length} 个技术 · {allDocs.length} 篇笔记
           </span>
           <h1 className="font-heading text-4xl font-semibold tracking-tight text-balance sm:text-5xl md:text-6xl">
             把学过的技术，
@@ -30,20 +30,12 @@ export default function Home() {
             整理成自己的文档
           </h1>
           <p className="max-w-2xl text-lg text-balance text-muted-foreground">
-            code-haven 是我的个人技术笔记，按前端、语言基础、后端、DevOps、AI
-            等方向整理，支持全文搜索。
+            code-haven 是我的个人技术笔记，按{groups.map(({ category }) => category.title).join("、")}整理，支持全文搜索。
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link href="/docs" className={cn(buttonVariants({ size: "lg" }), "px-4")}>
               开始阅读
               <ArrowRight />
-            </Link>
-            <Link
-              href="/docs/guide/getting-started"
-              className={cn(buttonVariants({ variant: "outline", size: "lg" }), "px-4")}
-            >
-              <BookOpen />
-              使用说明
             </Link>
           </div>
           <p className="flex flex-wrap items-center justify-center gap-1.5 text-sm text-muted-foreground">

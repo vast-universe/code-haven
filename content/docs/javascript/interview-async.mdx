@@ -2,7 +2,7 @@
 
 ## 事件循环
 
-<Question title="说说你对事件循环的理解" hot>
+<Question id="q-overview" related="javascript/event-loop" title="说说你对事件循环的理解" hot>
 
 **JS 单线程，异步回调先排队；每执行完一个宏任务，就把微任务全部清空，再取下一个宏任务。**
 
@@ -16,7 +16,7 @@
 
 </Question>
 
-<Question title="输出顺序（一）：Promise 基础" hot>
+<Question id="q-promise-order" related="javascript/event-loop" title="输出顺序（一）：Promise 基础" hot>
 
 ```js
 console.log("1")
@@ -36,7 +36,7 @@ console.log("6")
 
 </Question>
 
-<Question title="输出顺序（二）：async 和 await" hot>
+<Question id="q-await-order" related="javascript/event-loop" title="输出顺序（二）：async 和 await" hot>
 
 ```js
 async function async1() {
@@ -68,7 +68,7 @@ console.log("script end")
 
 </Question>
 
-<Question title="输出顺序（三）：两条 Promise 链交替执行">
+<Question id="q-promise-chains" related="javascript/event-loop" title="输出顺序（三）：两条 Promise 链交替执行">
 
 ```js
 Promise.resolve()
@@ -84,7 +84,7 @@ Promise.resolve()
 
 </Question>
 
-<Question title="输出顺序（四）：then 里返回一个 Promise">
+<Question id="q-returned-promise" related="javascript/event-loop-spec" title="输出顺序（四）：then 里返回一个 Promise">
 
 ```js
 Promise.resolve()
@@ -106,7 +106,7 @@ Promise.resolve()
 
 </Question>
 
-<Question title="输出顺序（五）：用户点击和 click() 的区别">
+<Question id="q-click" related="javascript/event-loop-spec" title="输出顺序（五）：用户点击和 click() 的区别">
 
 ```js
 button.addEventListener("click", () => {
@@ -125,7 +125,7 @@ button.addEventListener("click", () => {
 
 </Question>
 
-<Question title="await 一个 Promise 要几轮微任务？为什么 return Promise.resolve() 会多两轮？">
+<Question id="q-microtasks" related="javascript/event-loop-spec" title="await 一个 Promise 要几轮微任务？为什么 return Promise.resolve() 会多两轮？">
 
 **`await` 原生 Promise 只要一轮；用 Promise 去 resolve 另一个 Promise 要多两轮。**
 
@@ -134,7 +134,7 @@ button.addEventListener("click", () => {
 
 </Question>
 
-<Question title="setTimeout 设置的时间为什么不准？">
+<Question id="q-timer-delay" related="javascript/event-loop" title="setTimeout 设置的时间为什么不准？">
 
 **时间到了只是入队，还要等前面的任务。**
 
@@ -146,7 +146,7 @@ button.addEventListener("click", () => {
 
 </Question>
 
-<Question title="Node.js 和浏览器的事件循环有什么区别？">
+<Question id="q-node-browser" related="javascript/node-event-loop" title="Node.js 和浏览器的事件循环有什么区别？">
 
 **Node 由 libuv 实现，分 6 个阶段，多了 `process.nextTick` 和 `setImmediate`。**
 
@@ -158,7 +158,7 @@ button.addEventListener("click", () => {
 
 ## Promise 和 async/await
 
-<Question title="Promise 有哪几种状态？能取消吗？" hot>
+<Question id="q-states" related="javascript/promise" title="Promise 有哪几种状态？能取消吗？" hot>
 
 **pending、fulfilled、rejected，只能从 pending 变一次。Promise 本身不能取消。**
 
@@ -167,7 +167,7 @@ button.addEventListener("click", () => {
 
 </Question>
 
-<Question title="Promise.all、allSettled、race、any 有什么区别？" hot>
+<Question id="q-combinators" related="javascript/promise" title="Promise.all、allSettled、race、any 有什么区别？" hot>
 
 **`all` 全成功才成功，`allSettled` 等全部结束，`race` 取最快的，`any` 取第一个成功的。**
 
@@ -180,7 +180,7 @@ button.addEventListener("click", () => {
 
 </Question>
 
-<Question title="async/await 的原理是什么？" hot>
+<Question id="q-async-principle" related="javascript/async-await" title="async/await 的原理是什么？" hot>
 
 **Promise 加生成器加自动执行器的语法糖。**
 
@@ -190,7 +190,7 @@ button.addEventListener("click", () => {
 
 </Question>
 
-<Question title="在 forEach 里用 await 有什么问题？">
+<Question id="q-foreach-await" related="javascript/async-await" title="在 forEach 里用 await 有什么问题？">
 
 **`forEach` 不等回调返回的 Promise，所有回调几乎同时开始，后面的代码也不会等。**
 
@@ -199,13 +199,13 @@ button.addEventListener("click", () => {
 
 </Question>
 
-<Question title="怎么控制同时进行的请求数量？">
+<Question id="q-concurrency" related="javascript/async-await" title="怎么控制同时进行的请求数量？">
 
 **维护“正在进行的数量”和一个等待队列：没到上限就执行，到了就排队；每完成一个，从队列取下一个。** 比分批执行好，不用等一整批里最慢的那个。
 
 </Question>
 
-<Question title="return 和 return await 有什么区别？" hot>
+<Question id="q-return-await" related="javascript/async-await" title="return 和 return await 有什么区别？" hot>
 
 **在 `try` 里只有 `return await` 能让 `catch` 接住失败；不在 `try` 里结果一样。**
 
@@ -223,13 +223,13 @@ async function load() {
 
 </Question>
 
-<Question title="Promise.all 有一个失败了，其他的请求会停下来吗？">
+<Question id="q-fail-fast" related="javascript/promise" title="Promise.all 有一个失败了，其他的请求会停下来吗？">
 
 **不会，只是结果被丢掉。** 要真正停下，让它们共用一个 `AbortController`，在 `catch` 里 `abort()`。只想互不影响、部分失败也显示，用 `allSettled`。
 
 </Question>
 
-<Question title="手写 promisify：把回调风格的函数转成返回 Promise 的函数">
+<Question id="q-promisify" related="javascript/promise" title="手写 promisify：把回调风格的函数转成返回 Promise 的函数">
 
 **把 Node 风格的回调 `(err, value)` 接到 `reject` 和 `resolve` 上：**
 
@@ -246,7 +246,7 @@ Node.js 自带 `util.promisify`，也有 `fs/promises` 这样的现成版本。
 
 </Question>
 
-<Question title="Promise 的 executor 里抛出错误、或者 resolve 之后再 reject，会怎样？">
+<Question id="q-executor" related="javascript/promise" title="Promise 的 executor 里抛出错误、或者 resolve 之后再 reject，会怎样？">
 
 **抛错变成 rejected；状态只变一次，后面的 `reject` 无效。**
 

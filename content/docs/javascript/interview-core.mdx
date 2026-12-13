@@ -2,13 +2,13 @@
 
 ## 作用域和闭包
 
-<Question title="什么是作用域链？">
+<Question id="q-scope-chain" related="javascript/variables-and-scope" title="什么是作用域链？">
 
 **找变量时从当前作用域一层层往外找，直到全局，这条路径就是作用域链。** 作用域在定义时就确定（词法作用域），和在哪调用无关。底层是环境的外部引用串起来的链。
 
 </Question>
 
-<Question title="什么是闭包？有什么用？有什么缺点？" hot>
+<Question id="q-closure" related="javascript/functions-and-closures" title="什么是闭包？有什么用？有什么缺点？" hot>
 
 **函数能访问定义时所在作用域的变量，外层函数执行完了也还能访问。**
 
@@ -18,7 +18,7 @@
 
 </Question>
 
-<Question title="下面的代码输出什么？怎么改成输出 0 1 2？" hot>
+<Question id="q-loop-closure" related="javascript/functions-and-closures" title="下面的代码输出什么？怎么改成输出 0 1 2？" hot>
 
 ```js
 for (var i = 0; i < 3; i++) {
@@ -40,7 +40,7 @@ for (var k = 0; k < 3; k++) setTimeout((n) => console.log(n), 0, k) // 3. setTim
 
 </Question>
 
-<Question title="变量提升：下面两段代码分别输出什么？">
+<Question id="q-hoisting" related="javascript/variables-and-scope" title="变量提升：下面两段代码分别输出什么？">
 
 ```js
 var a = 1
@@ -63,7 +63,7 @@ function foo() {}
 
 </Question>
 
-<Question title="执行上下文和环境记录是什么关系？闭包在底层是怎么回事？">
+<Question id="q-context" related="javascript/execution-context" title="执行上下文和环境记录是什么关系？闭包在底层是怎么回事？">
 
 **执行上下文是临时的，执行完就出栈；环境记录只要被引用就一直在。两者生命周期不同就形成了闭包。**
 
@@ -74,7 +74,7 @@ function foo() {}
 
 </Question>
 
-<Question title="React 里的“闭包陷阱”是什么？怎么解决？" hot>
+<Question id="q-stale-closure" related="react/use-effect" title="React 里的“闭包陷阱”是什么？怎么解决？" hot>
 
 **effect 和回调捕获的是它们被创建时那次渲染的变量。** 依赖为空的 effect 里开定时器，读到的 `count` 永远是第一次的值：
 
@@ -93,7 +93,7 @@ useEffect(() => {
 
 ## this
 
-<Question title="this 的指向是怎么确定的？" hot>
+<Question id="q-binding" related="javascript/this" title="this 的指向是怎么确定的？" hot>
 
 **看函数怎么被调用，箭头函数除外。** 优先级从高到低：
 
@@ -106,7 +106,7 @@ useEffect(() => {
 
 </Question>
 
-<Question title="在浏览器普通脚本（非严格模式）中，下面的代码输出什么？">
+<Question id="q-script-this" related="javascript/this" title="在浏览器普通脚本（非严格模式）中，下面的代码输出什么？">
 
 ```js
 var name = "window"
@@ -145,7 +145,7 @@ obj.laterArrow()
 
 </Question>
 
-<Question title="call、apply、bind 有什么区别？">
+<Question id="q-call-apply-bind" related="javascript/this" title="call、apply、bind 有什么区别？">
 
 **`call`、`apply` 立刻执行，`bind` 返回新函数。**
 
@@ -155,7 +155,7 @@ obj.laterArrow()
 
 </Question>
 
-<Question title="箭头函数和普通函数有什么区别？" hot>
+<Question id="q-arrow" related="javascript/this" title="箭头函数和普通函数有什么区别？" hot>
 
 **箭头函数没有自己的 `this` 和 `arguments`，不能 `new`。**
 
@@ -170,7 +170,7 @@ obj.laterArrow()
 
 ## 原型
 
-<Question title="说说原型和原型链" hot>
+<Question id="q-prototype-chain" related="javascript/prototype-and-class" title="说说原型和原型链" hot>
 
 **对象自己没有的属性去原型上找，一层层找到 `Object.prototype`，再往上是 `null`。**
 
@@ -189,7 +189,7 @@ Person.prototype.constructor === Person                      // true
 
 </Question>
 
-<Question title="new 一个对象时发生了什么？" hot>
+<Question id="q-new" related="javascript/prototype-and-class" title="new 一个对象时发生了什么？" hot>
 
 **建对象 → 连原型 → 执行构造函数 → 返回对象。**
 
@@ -200,13 +200,13 @@ Person.prototype.constructor === Person                      // true
 
 </Question>
 
-<Question title="instanceof 的原理是什么？">
+<Question id="q-instanceof" related="javascript/prototype-and-class" title="instanceof 的原理是什么？">
 
 **沿左边对象的原型链往上找，看能不能找到右边的 `prototype`。** 判断的是“链上有没有”，原型被改过时结果可能反直觉。可以用 `Symbol.hasInstance` 自定义。
 
 </Question>
 
-<Question title="下面的代码输出什么？">
+<Question id="q-prototype-output" related="javascript/prototype-and-class" title="下面的代码输出什么？">
 
 ```js
 function F() {}
@@ -223,13 +223,13 @@ console.log(new F().x)
 
 </Question>
 
-<Question title="子类构造函数里为什么必须先调用 super 才能用 this？">
+<Question id="q-super" related="javascript/prototype-and-class" title="子类构造函数里为什么必须先调用 super 才能用 this？">
 
 **子类实例是父类构造函数创建的，`super()` 返回之前 `this` 还未初始化。** 访问就报 `ReferenceError`。所以继承 `Array`、`Error` 时，实例能有内置对象的特殊行为。
 
 </Question>
 
-<Question title="class 和 ES5 构造函数有什么区别？">
+<Question id="q-class-es5" related="javascript/prototype-and-class" title="class 和 ES5 构造函数有什么区别？">
 
 **本质还是原型，但更严格：**
 
@@ -242,7 +242,7 @@ console.log(new F().x)
 
 </Question>
 
-<Question title="Object.create(null) 创建的对象有什么特点？">
+<Question id="q-null-prototype" related="javascript/prototype-and-class" title="Object.create(null) 创建的对象有什么特点？">
 
 **没有原型，也就没有 `toString`、`hasOwnProperty`。** 适合当纯字典，键名不会和原型属性冲突（比如用户输入了 `constructor`）。判断属性用 `Object.hasOwn`，现在也可以直接用 `Map`。
 
@@ -250,7 +250,7 @@ console.log(new F().x)
 
 ## 模块、严格模式和编译
 
-<Question title="ES Module 和 CommonJS 有什么区别？" hot>
+<Question id="q-esm-cjs" related="javascript/modules" title="ES Module 和 CommonJS 有什么区别？" hot>
 
 **ESM 执行前就确定依赖、导入是实时绑定；CommonJS 运行时加载、导入是拷贝。**
 
@@ -266,7 +266,7 @@ console.log(new F().x)
 
 </Question>
 
-<Question title="ES Module 的加载分为哪几个阶段？">
+<Question id="q-esm-loading" related="javascript/module-loading" title="ES Module 的加载分为哪几个阶段？">
 
 **构建、链接、执行。**
 
@@ -278,7 +278,7 @@ console.log(new F().x)
 
 </Question>
 
-<Question title="严格模式有哪些变化？">
+<Question id="q-strict" related="javascript/strict-mode-and-eval" title="严格模式有哪些变化？">
 
 **静默失败变成报错，`this` 不再自动变全局对象。**
 
@@ -292,7 +292,7 @@ console.log(new F().x)
 
 </Question>
 
-<Question title="Babel 是怎么工作的？语法转换和 polyfill 有什么区别？" hot>
+<Question id="q-babel" related="javascript/compilation" title="Babel 是怎么工作的？语法转换和 polyfill 有什么区别？" hot>
 
 **解析成 AST → 插件修改 AST → 生成新代码和 source map。新语法靠编译改写，新 API 靠 polyfill。**
 
@@ -302,7 +302,7 @@ console.log(new F().x)
 
 </Question>
 
-<Question title="同一个模块被导入多次，会执行几次？导入的值能修改吗？">
+<Question id="q-repeated-imports" related="javascript/module-loading" title="同一个模块被导入多次，会执行几次？导入的值能修改吗？">
 
 **只执行一次，所以模块天然是单例；导入的是只读的实时绑定。**
 
@@ -313,7 +313,7 @@ console.log(new F().x)
 
 ## 错误处理
 
-<Question title="前端的错误怎么捕获和上报？" hot>
+<Question id="q-capture" related="javascript/error-handling" title="前端的错误怎么捕获和上报？" hot>
 
 **全局用 `error` 和 `unhandledrejection` 兜底，React 用错误边界，上报用 `sendBeacon`。**
 
@@ -325,7 +325,7 @@ console.log(new F().x)
 
 </Question>
 
-<Question title="finally 里的 return 会怎样？try 里 return 时 finally 什么时候执行？">
+<Question id="q-finally" related="javascript/error-handling" title="finally 里的 return 会怎样？try 里 return 时 finally 什么时候执行？">
 
 **先算出 `try` 的返回值，再执行 `finally`，最后返回；`finally` 里的 `return` 会覆盖结果，甚至吞掉错误。** 所以 `finally` 只做清理。
 

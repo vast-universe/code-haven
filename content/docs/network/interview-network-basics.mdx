@@ -2,7 +2,7 @@
 
 ## 分层模型
 
-<Question title="说说 OSI 七层模型和 TCP/IP 四层模型" hot>
+<Question id="q-models" related="network/network-layers" title="说说 OSI 七层模型和 TCP/IP 四层模型" hot>
 
 **实际用的是 TCP/IP 四层：应用层、传输层、网络层、链路层。**OSI 七层是理论模型，多了表示层、会话层、物理层。
 
@@ -13,7 +13,7 @@
 
 </Question>
 
-<Question title="MTU 和 MSS 是什么？">
+<Question id="q-mtu" related="network/network-layers" title="MTU 和 MSS 是什么？">
 
 **MTU 是链路一次能传的最大数据（以太网 1500），MSS 是一个 TCP 段能装的最大数据（约 1460）。**
 
@@ -23,7 +23,7 @@ MSS = MTU − IP 头 − TCP 头。TCP 握手时协商 MSS，避免 IP 分片。
 
 ## IP 和 DNS
 
-<Question title="localhost、127.0.0.1 和 0.0.0.0 有什么区别？">
+<Question id="q-localhost" related="network/ip-address" title="localhost、127.0.0.1 和 0.0.0.0 有什么区别？">
 
 **`127.0.0.1` 是本机；`localhost` 是解析到它的域名；`0.0.0.0` 作为监听地址表示所有网卡。**
 
@@ -31,7 +31,7 @@ MSS = MTU − IP 头 − TCP 头。TCP 握手时协商 MSS，避免 IP 分片。
 
 </Question>
 
-<Question title="什么是 NAT？它带来了哪些影响？">
+<Question id="q-nat" related="network/ip-address" title="什么是 NAT？它带来了哪些影响？">
 
 **多台设备共用一个公网 IP，路由器用一张映射表来回转换地址和端口。**
 
@@ -41,7 +41,7 @@ MSS = MTU − IP 头 − TCP 头。TCP 握手时协商 MSS，避免 IP 分片。
 
 </Question>
 
-<Question title="DNS 的解析过程是怎样的？" hot>
+<Question id="q-lookup" related="network/dns" title="DNS 的解析过程是怎样的？" hot>
 
 **依次查浏览器缓存、系统缓存和 hosts、递归解析器；递归解析器没缓存时，从根服务器开始一级级问下去。**
 
@@ -53,19 +53,19 @@ MSS = MTU − IP 头 − TCP 头。TCP 握手时协商 MSS，避免 IP 分片。
 
 </Question>
 
-<Question title="为什么修改了 DNS 解析，有人能访问新地址、有人还是旧地址？">
+<Question id="q-propagation" related="network/dns" title="为什么修改了 DNS 解析，有人能访问新地址、有人还是旧地址？">
 
 **各地的解析器还缓存着旧记录，要等 TTL 过期。**迁移前先把 TTL 调小。
 
 </Question>
 
-<Question title="CDN 是怎么把用户调度到最近的节点的？">
+<Question id="q-scheduling" related="network/cdn-and-proxy" title="CDN 是怎么把用户调度到最近的节点的？">
 
 **权威 DNS 按用户所在地区和运营商返回最近节点的 IP**，或者用 Anycast 让多个节点共用一个 IP。
 
 </Question>
 
-<Question title="IP 分片是什么？为什么要尽量避免分片？">
+<Question id="q-fragments" related="network/ip-address" title="IP 分片是什么？为什么要尽量避免分片？">
 
 **数据包比 MTU 大时被切成几片，到目标再组装。**
 
@@ -76,7 +76,7 @@ MSS = MTU − IP 头 − TCP 头。TCP 握手时协商 MSS，避免 IP 分片。
 
 </Question>
 
-<Question title="ping 和 traceroute 的原理是什么？">
+<Question id="q-ping" related="network/network-tools" title="ping 和 traceroute 的原理是什么？">
 
 - **ping**：发 ICMP 回显请求，对方回应答，算往返时间
 - **traceroute**：依次发 TTL 为 1、2、3……的包，每台路由器在 TTL 减到 0 时回报，于是知道了每一跳
@@ -87,7 +87,7 @@ MSS = MTU − IP 头 − TCP 头。TCP 握手时协商 MSS，避免 IP 分片。
 
 ## 路由
 
-<Question title="RIP 和 OSPF 有什么区别？">
+<Question id="q-routing" related="network/routing-protocols" title="RIP 和 OSPF 有什么区别？">
 
 **RIP 只听邻居说距离；OSPF 每台路由器都有完整地图，自己算最短路。**
 
@@ -99,7 +99,7 @@ MSS = MTU − IP 头 − TCP 头。TCP 握手时协商 MSS，避免 IP 分片。
 
 </Question>
 
-<Question title="BGP 是什么？为什么一个大网站会整个从互联网上消失？" hot>
+<Question id="q-bgp" related="network/routing-protocols" title="BGP 是什么？为什么一个大网站会整个从互联网上消失？" hot>
 
 **BGP 是自治系统之间的路由协议，按商业策略选路。**它依赖互相信任：
 
@@ -110,7 +110,7 @@ RPKI 用签名校验宣告是否合法。
 
 </Question>
 
-<Question title="什么是 Anycast？1.1.1.1 为什么在哪里访问都很快？">
+<Question id="q-anycast" related="network/routing-protocols" title="什么是 Anycast？1.1.1.1 为什么在哪里访问都很快？">
 
 **很多地方的服务器宣告同一个 IP，用户自然连到网络上最近的那个。**公共 DNS、根服务器、CDN 都在用。
 
@@ -118,7 +118,7 @@ RPKI 用签名校验宣告是否合法。
 
 ## TCP
 
-<Question title="TCP 三次握手的过程是怎样的？为什么是三次，不是两次？" hot>
+<Question id="q-handshake" related="network/tcp-connection" title="TCP 三次握手的过程是怎样的？为什么是三次，不是两次？" hot>
 
 **SYN → SYN+ACK → ACK。**
 
@@ -129,7 +129,7 @@ RPKI 用签名校验宣告是否合法。
 
 </Question>
 
-<Question title="TCP 四次挥手的过程是怎样的？为什么是四次？" hot>
+<Question id="q-shutdown" related="network/tcp-connection" title="TCP 四次挥手的过程是怎样的？为什么是四次？" hot>
 
 **FIN → ACK → FIN → ACK。**
 
@@ -137,7 +137,7 @@ TCP 是双向的，两个方向要分别关闭。收到对方的 FIN 时，自�
 
 </Question>
 
-<Question title="TIME_WAIT 是什么？为什么要等 2MSL？" hot>
+<Question id="q-time-wait" related="network/tcp-connection" title="TIME_WAIT 是什么？为什么要等 2MSL？" hot>
 
 **主动关闭的一方发完最后一个 ACK 后，要等一段时间（Linux 60 秒）才真正关闭。**
 
@@ -148,7 +148,7 @@ TIME_WAIT 太多：用长连接。CLOSE_WAIT 太多：代码没关连接。
 
 </Question>
 
-<Question title="什么是 SYN 洪水攻击？怎么防御？">
+<Question id="q-syn" related="network/tcp-connection" title="什么是 SYN 洪水攻击？怎么防御？">
 
 **伪造大量 SYN 但不完成握手，占满服务器的半连接队列。**
 
@@ -156,7 +156,7 @@ TIME_WAIT 太多：用长连接。CLOSE_WAIT 太多：代码没关连接。
 
 </Question>
 
-<Question title="TCP 是怎么保证可靠传输的？" hot>
+<Question id="q-reliable" related="network/tcp-reliability" title="TCP 是怎么保证可靠传输的？" hot>
 
 - **序号和确认**：每个字节都有编号，接收方确认收到了哪里
 - **重传**：超时重传、3 个重复确认快速重传、SACK 只重传缺的
@@ -166,7 +166,7 @@ TIME_WAIT 太多：用长连接。CLOSE_WAIT 太多：代码没关连接。
 
 </Question>
 
-<Question title="流量控制和拥塞控制有什么区别？拥塞控制有哪几个阶段？" hot>
+<Question id="q-congestion" related="network/tcp-reliability" title="流量控制和拥塞控制有什么区别？拥塞控制有哪几个阶段？" hot>
 
 **流量控制保护接收方（接收窗口），拥塞控制保护网络（拥塞窗口），实际发送量取两者的最小值。**
 
@@ -174,19 +174,19 @@ TIME_WAIT 太多：用长连接。CLOSE_WAIT 太多：代码没关连接。
 
 </Question>
 
-<Question title="什么是 TCP 的队头阻塞？">
+<Question id="q-blocking" related="network/tcp-reliability" title="什么是 TCP 的队头阻塞？">
 
 **TCP 必须按顺序交付，一个包丢了，后面到了的也要等它。**HTTP/2 所有请求共用一条连接，一个包丢了全部都等，所以 HTTP/3 改用了 QUIC。
 
 </Question>
 
-<Question title="Nagle 算法和延迟确认会带来什么问题？">
+<Question id="q-nagle" related="network/tcp-reliability" title="Nagle 算法和延迟确认会带来什么问题？">
 
 **两者叠加会互相等待，让小包多出几十毫秒的延迟。**实时场景关掉 Nagle（`TCP_NODELAY`）。
 
 </Question>
 
-<Question title="什么是 TCP 粘包和拆包？怎么解决？" hot>
+<Question id="q-framing" related="network/tcp-reliability" title="什么是 TCP 粘包和拆包？怎么解决？" hot>
 
 **TCP 是字节流，没有消息边界：发两次可能一次收到，也可能分三次收到。**
 
@@ -194,7 +194,7 @@ TIME_WAIT 太多：用长连接。CLOSE_WAIT 太多：代码没关连接。
 
 </Question>
 
-<Question title="半连接队列和全连接队列是什么？满了会怎样？">
+<Question id="q-queues" related="network/tcp-connection" title="半连接队列和全连接队列是什么？满了会怎样？">
 
 - **半连接队列**：正在握手的连接
 - **全连接队列**：握手完成、等程序 `accept` 的连接
@@ -205,7 +205,7 @@ TIME_WAIT 太多：用长连接。CLOSE_WAIT 太多：代码没关连接。
 
 ## UDP
 
-<Question title="TCP 和 UDP 有什么区别？分别适合什么场景？" hot>
+<Question id="q-tcp-udp" related="network/udp" title="TCP 和 UDP 有什么区别？分别适合什么场景？" hot>
 
 | | TCP | UDP |
 | --- | --- | --- |
@@ -218,7 +218,7 @@ TCP 适合网页、文件；UDP 适合 DNS、音视频、游戏。
 
 </Question>
 
-<Question title="HTTP/3 为什么要基于 UDP？">
+<Question id="q-quic" related="network/http-versions" title="HTTP/3 为什么要基于 UDP？">
 
 **要解决 TCP 的队头阻塞，又没法修改各地操作系统里的 TCP，只能在 UDP 上自己实现（QUIC）。**
 
@@ -228,7 +228,7 @@ TCP 适合网页、文件；UDP 适合 DNS、音视频、游戏。
 
 ## I/O 模型
 
-<Question title="select、poll 和 epoll 有什么区别？" hot>
+<Question id="q-multiplexing" related="network/io-models" title="select、poll 和 epoll 有什么区别？" hot>
 
 **epoll 只返回有数据的连接，select 和 poll 要遍历全部。**
 
@@ -240,7 +240,7 @@ TCP 适合网页、文件；UDP 适合 DNS、音视频、游戏。
 
 </Question>
 
-<Question title="阻塞和非阻塞、同步和异步有什么区别？">
+<Question id="q-blocking-io" related="network/io-models" title="阻塞和非阻塞、同步和异步有什么区别？">
 
 - **阻塞 / 非阻塞**：调用会不会卡住线程
 - **同步 / 异步**：数据复制到程序这一步要不要自己做
@@ -249,14 +249,14 @@ epoll 是同步非阻塞；IOCP、io_uring 才是异步。
 
 </Question>
 
-<Question title="epoll 的水平触发和边缘触发有什么区别？">
+<Question id="q-triggers" related="network/io-models" title="epoll 的水平触发和边缘触发有什么区别？">
 
 - **水平触发**：还有数据就一直提醒
 - **边缘触发**：只在新数据到达时提醒一次，必须一次读完
 
 </Question>
 
-<Question title="Node.js 是单线程的，为什么能处理大量并发连接？" hot>
+<Question id="q-concurrency" related="network/io-models" title="Node.js 是单线程的，为什么能处理大量并发连接？" hot>
 
 **等待交给内核的 epoll / kqueue，单线程只负责执行回调。**
 

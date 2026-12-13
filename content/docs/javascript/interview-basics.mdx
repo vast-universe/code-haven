@@ -2,7 +2,7 @@
 
 ## 数据类型
 
-<Question title="JS 有哪些数据类型？原始类型和引用类型有什么区别？" hot>
+<Question id="q-types" related="javascript/data-types" title="JS 有哪些数据类型？原始类型和引用类型有什么区别？" hot>
 
 **8 种：7 种原始类型加 `object`。原始类型存值，对象存引用。**
 
@@ -12,13 +12,13 @@
 
 </Question>
 
-<Question title="typeof null 为什么是 object？">
+<Question id="q-null-type" related="javascript/data-types" title="typeof null 为什么是 object？">
 
 **第一版留下的 bug。** 早期值用“类型标签 + 数据”表示，对象的标签是 0，`null` 是全 0 的空指针，于是被判断成对象。修了会让大量网站出错，就保留了。判断 `null` 用 `value === null`。
 
 </Question>
 
-<Question title="怎么准确判断一个值的类型？" hot>
+<Question id="q-type-check" related="javascript/data-types" title="怎么准确判断一个值的类型？" hot>
 
 **原始类型用 `typeof`，数组用 `Array.isArray`，通用的用 `Object.prototype.toString`。**
 
@@ -33,7 +33,7 @@ typeOf([])   // "Array"
 
 </Question>
 
-<Question title="null 和 undefined 有什么区别？">
+<Question id="q-null-undefined" related="javascript/data-types" title="null 和 undefined 有什么区别？">
 
 **`undefined` 是“还没有值”，`null` 是开发者主动给的“空”。**
 
@@ -44,7 +44,7 @@ typeOf([])   // "Array"
 
 </Question>
 
-<Question title="原始类型为什么能调用方法，比如字符串的 length？">
+<Question id="q-boxing" related="javascript/data-types" title="原始类型为什么能调用方法，比如字符串的 length？">
 
 **自动装箱：访问属性时临时包装成 `String` 等对象，用完就丢。** 所以给原始值加属性不会保留：
 
@@ -58,7 +58,7 @@ s.foo // undefined
 
 </Question>
 
-<Question title="为什么 0.1 + 0.2 不等于 0.3？怎么解决？" hot>
+<Question id="q-decimals" related="javascript/number-internals" title="为什么 0.1 + 0.2 不等于 0.3？怎么解决？" hot>
 
 **0.1、0.2 在二进制里是无限循环小数，只能存近似值，相加后误差显出来。**
 
@@ -70,13 +70,13 @@ s.foo // undefined
 
 ## 类型转换
 
-<Question title="== 和 === 有什么区别？" hot>
+<Question id="q-equality" related="javascript/type-conversion-internals" title="== 和 === 有什么区别？" hot>
 
 **`===` 类型不同直接 `false`；`==` 先转换再比。** 布尔和字符串转数字，对象转原始值，`null` 只等于 `undefined`。一律用 `===`，例外是 `value == null` 同时判断 `null` 和 `undefined`。
 
 </Question>
 
-<Question title="[] == ![] 的结果是什么？为什么？">
+<Question id="q-array-coercion" related="javascript/type-conversion-internals" title="[] == ![] 的结果是什么？为什么？">
 
 **`true`。**
 
@@ -87,13 +87,13 @@ s.foo // undefined
 
 </Question>
 
-<Question title="Object.is 和 === 有什么区别？">
+<Question id="q-object-is" related="javascript/object-methods" title="Object.is 和 === 有什么区别？">
 
 **只差两处：`Object.is(NaN, NaN)` 是 `true`，`Object.is(0, -0)` 是 `false`。** React 判断 state 是否变化用的就是它。
 
 </Question>
 
-<Question title="哪些值转成布尔值是 false？">
+<Question id="q-falsy" related="javascript/type-conversion-internals" title="哪些值转成布尔值是 false？">
 
 **只有 8 个：`false`、`0`、`-0`、`0n`、`""`、`null`、`undefined`、`NaN`。** `[]`、`{}`、`"0"`、`"false"` 都是真值。
 
@@ -101,7 +101,7 @@ s.foo // undefined
 
 ## 变量
 
-<Question title="var、let、const 有什么区别？" hot>
+<Question id="q-var-let-const" related="javascript/variables-and-scope" title="var、let、const 有什么区别？" hot>
 
 **默认 `const`，要改用 `let`，不用 `var`。**
 
@@ -115,13 +115,13 @@ s.foo // undefined
 
 </Question>
 
-<Question title="什么是暂时性死区？">
+<Question id="q-tdz" related="javascript/variables-and-scope" title="什么是暂时性死区？">
 
 **`let`、`const`、`class` 也会提升，但执行到声明前处于未初始化状态，访问报 `ReferenceError`。** 从块开始到声明这段就是暂时性死区。底层是实例化声明时只创建绑定、不初始化。
 
 </Question>
 
-<Question title="const 声明的对象能修改吗？">
+<Question id="q-const-object" related="javascript/variables-and-scope" title="const 声明的对象能修改吗？">
 
 **能改属性，不能重新赋值。** `const` 只保证变量不指向别的值。要对象不能改用 `Object.freeze`，但只冻结第一层。
 
@@ -129,7 +129,7 @@ s.foo // undefined
 
 ## 数组和对象
 
-<Question title="数组去重有哪些方法？" hot>
+<Question id="q-unique" related="javascript/arrays" title="数组去重有哪些方法？" hot>
 
 **最常用 `[...new Set(list)]`；对象数组按字段去重用 `Map`。**
 
@@ -143,7 +143,7 @@ const users = [{ id: 1 }, { id: 1 }, { id: 2 }]
 
 </Question>
 
-<Question title="浅拷贝和深拷贝有什么区别？怎么实现？" hot>
+<Question id="q-copy" related="javascript/destructuring-and-spread" title="浅拷贝和深拷贝有什么区别？怎么实现？" hot>
 
 **浅拷贝只复制第一层，嵌套对象还是共用；深拷贝递归复制所有层。**
 
@@ -154,7 +154,7 @@ const users = [{ id: 1 }, { id: 1 }, { id: 2 }]
 
 </Question>
 
-<Question title="for...in 和 for...of 有什么区别？">
+<Question id="q-for-in-of" related="javascript/iterators-and-generators" title="for...in 和 for...of 有什么区别？">
 
 **`for...in` 遍历键，`for...of` 遍历值。**
 
@@ -163,13 +163,13 @@ const users = [{ id: 1 }, { id: 1 }, { id: 2 }]
 
 </Question>
 
-<Question title="map 和 forEach 有什么区别？">
+<Question id="q-map-foreach" related="javascript/arrays" title="map 和 forEach 有什么区别？">
 
 **`map` 返回新数组，`forEach` 返回 `undefined`。** 两者都不能 `break`，都不等回调里的 `await`。要新数组用 `map`，只是执行操作用 `forEach` 或 `for...of`。
 
 </Question>
 
-<Question title="['1', '2', '3'].map(parseInt) 的结果是什么？">
+<Question id="q-map-parse-int" related="javascript/arrays" title="['1', '2', '3'].map(parseInt) 的结果是什么？">
 
 **`[1, NaN, NaN]`。** `map` 把下标当第二个参数传进去，`parseInt` 把它当进制：
 
@@ -183,7 +183,7 @@ const users = [{ id: 1 }, { id: 1 }, { id: 2 }]
 
 ## 运算符和内置对象
 
-<Question title="&& 和 || 返回的是什么？">
+<Question id="q-logical" related="javascript/operators-and-control-flow" title="&& 和 || 返回的是什么？">
 
 **返回其中一个操作数，不一定是布尔值，而且会短路。**
 
@@ -194,7 +194,7 @@ React 里 `count && <List />` 在 `count` 为 0 时会渲染出 0，写成 `coun
 
 </Question>
 
-<Question title="怎么生成指定范围的随机整数？怎么随机打乱数组？" hot>
+<Question id="q-shuffle" related="javascript/math" title="怎么生成指定范围的随机整数？怎么随机打乱数组？" hot>
 
 **随机整数用 `floor` 加 1 的写法；洗牌用 Fisher-Yates。**
 
@@ -215,7 +215,7 @@ function shuffle(list) {
 
 </Question>
 
-<Question title="Object.assign 和展开运算符有什么区别？">
+<Question id="q-assign-spread" related="javascript/destructuring-and-spread" title="Object.assign 和展开运算符有什么区别？">
 
 **都是浅拷贝；`assign` 修改第一个参数、会触发 setter，展开总是新对象、不触发 setter。**
 
@@ -224,7 +224,7 @@ function shuffle(list) {
 
 </Question>
 
-<Question title="什么是原型污染？怎么防范？">
+<Question id="q-pollution" related="javascript/prototype-and-class" title="什么是原型污染？怎么防范？">
 
 **递归合并不可信数据时，`__proto__` 键会把属性写到 `Object.prototype` 上，所有对象都受影响。**
 

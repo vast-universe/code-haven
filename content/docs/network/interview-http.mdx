@@ -2,7 +2,7 @@ HTTP、HTTPS、WebSocket 和接口设计的高频面试题。每题先给一句�
 
 ## 报文和状态码
 
-<Question title="GET 和 POST 有什么区别？" hot>
+<Question id="q-get-post" related="network/http-messages" title="GET 和 POST 有什么区别？" hot>
 
 **GET 获取数据，POST 提交数据。**
 
@@ -12,7 +12,7 @@ HTTP、HTTPS、WebSocket 和接口设计的高频面试题。每题先给一句�
 
 </Question>
 
-<Question title="什么是幂等？哪些方法是幂等的？">
+<Question id="q-idempotent" related="network/http-messages" title="什么是幂等？哪些方法是幂等的？">
 
 **执行多次和执行一次效果一样。**GET、HEAD、PUT、DELETE、OPTIONS 是幂等的，POST、PATCH 不是。
 
@@ -20,7 +20,7 @@ HTTP、HTTPS、WebSocket 和接口设计的高频面试题。每题先给一句�
 
 </Question>
 
-<Question title="常见的状态码有哪些？301 和 302、401 和 403、502 和 504 分别有什么区别？" hot>
+<Question id="q-status" related="network/http-messages" title="常见的状态码有哪些？301 和 302、401 和 403、502 和 504 分别有什么区别？" hot>
 
 - 301 永久重定向，302 临时重定向（307、308 保持原方法）
 - 401 没登录，403 登录了但没权限
@@ -29,13 +29,13 @@ HTTP、HTTPS、WebSocket 和接口设计的高频面试题。每题先给一句�
 
 </Question>
 
-<Question title="HTTP 为什么是无状态的？怎么保持登录状态？">
+<Question id="q-stateless" related="network/cookie-session-token" title="HTTP 为什么是无状态的？怎么保持登录状态？">
 
 **每个请求独立，服务器不记得之前的请求，这样简单、容易扩展。**登录状态靠 Cookie（Session ID）或 Token 每次带上。
 
 </Question>
 
-<Question title="Content-Type 常见的值有哪些？表单提交有哪几种格式？">
+<Question id="q-content-type" related="network/http-headers" title="Content-Type 常见的值有哪些？表单提交有哪几种格式？">
 
 - `application/json`：JSON
 - `application/x-www-form-urlencoded`：普通表单
@@ -45,7 +45,7 @@ HTTP、HTTPS、WebSocket 和接口设计的高频面试题。每题先给一句�
 
 </Question>
 
-<Question title="断点续传是怎么实现的？">
+<Question id="q-range" related="network/http-headers" title="断点续传是怎么实现的？">
 
 **请求带 `Range: bytes=1000-`，服务器返回 206 和这一段数据。**配合 `If-Range` 确认文件没变。
 
@@ -53,16 +53,18 @@ HTTP、HTTPS、WebSocket 和接口设计的高频面试题。每题先给一句�
 
 ## 缓存
 
-<Question title="强缓存和协商缓存有什么区别？" hot>
+<Question id="q-validation" related="network/http-cache" title="强缓存和协商缓存有什么区别？" hot>
 
 **强缓存在新鲜期内直接用，不发请求；协商缓存过期后问服务器变没变，没变返回 304。**
 
 - 强缓存：`Cache-Control: max-age`
-- 协商缓存：`ETag` / `If-None-Match`
+- 协商缓存可用 `ETag` / `If-None-Match` 或 `Last-Modified` / `If-Modified-Since`。资源变更时通常返回 200 和新正文。
+
+[在浏览器中验证缓存](/docs/javascript/interview-browser#q-cache-inspection)
 
 </Question>
 
-<Question title="no-cache 和 no-store 有什么区别？private 和 public 呢？" hot>
+<Question id="q-directives" related="network/http-cache" title="no-cache 和 no-store 有什么区别？private 和 public 呢？" hot>
 
 - `no-cache`：能缓存，但每次都要先验证
 - `no-store`：完全不缓存
@@ -71,7 +73,7 @@ HTTP、HTTPS、WebSocket 和接口设计的高频面试题。每题先给一句�
 
 </Question>
 
-<Question title="前端项目应该怎么设置缓存？" hot>
+<Question id="q-policy" related="network/http-cache" title="前端项目应该怎么设置缓存？" hot>
 
 - 带哈希的 JS、CSS、图片：`max-age=31536000, immutable`
 - HTML：`no-cache`
@@ -81,7 +83,7 @@ HTTP、HTTPS、WebSocket 和接口设计的高频面试题。每题先给一句�
 
 ## Cookie 和登录
 
-<Question title="Cookie 有哪些属性？SameSite 的三个值有什么区别？" hot>
+<Question id="q-same-site" related="network/cookie-session-token" title="Cookie 有哪些属性？SameSite 的三个值有什么区别？" hot>
 
 **`HttpOnly`（JS 读不到）、`Secure`（只走 HTTPS）、`SameSite`（跨站发不发）、`Max-Age`、`Domain`、`Path`。**
 
@@ -91,7 +93,7 @@ HTTP、HTTPS、WebSocket 和接口设计的高频面试题。每题先给一句�
 
 </Question>
 
-<Question title="Session 和 JWT 有什么区别？各有什么优缺点？" hot>
+<Question id="q-jwt" related="network/cookie-session-token" title="Session 和 JWT 有什么区别？各有什么优缺点？" hot>
 
 | | Session | JWT |
 | --- | --- | --- |
@@ -103,13 +105,13 @@ JWT 的载荷只是编码不是加密，不要放敏感信息。
 
 </Question>
 
-<Question title="Token 应该存在 localStorage 还是 Cookie 里？">
+<Question id="q-token" related="network/cookie-session-token" title="Token 应该存在 localStorage 还是 Cookie 里？">
 
 **`localStorage` 怕 XSS 读走，`HttpOnly` Cookie 要防 CSRF。**同站项目用 Session 加 `HttpOnly` + `SameSite` 的 Cookie 最简单。
 
 </Question>
 
-<Question title="OAuth 2.0 授权码模式的流程是怎样的？">
+<Question id="q-oauth" related="network/cookie-session-token" title="OAuth 2.0 授权码模式的流程是怎样的？">
 
 1. 跳到授权页，带上随机的 `state`
 2. 用户同意，带着 `code` 跳回来
@@ -121,7 +123,7 @@ JWT 的载荷只是编码不是加密，不要放敏感信息。
 
 ## HTTP 版本
 
-<Question title="HTTP/1.1、HTTP/2、HTTP/3 有什么区别？" hot>
+<Question id="q-versions" related="network/http-versions" title="HTTP/1.1、HTTP/2、HTTP/3 有什么区别？" hot>
 
 - **HTTP/1.1**：长连接，但一条连接一次一个请求
 - **HTTP/2**：一条连接多路复用、头部压缩，但丢包时所有请求都等
@@ -129,7 +131,7 @@ JWT 的载荷只是编码不是加密，不要放敏感信息。
 
 </Question>
 
-<Question title="HTTP/2 的多路复用是怎么实现的？还有什么问题？" hot>
+<Question id="q-multiplexing" related="network/http-versions" title="HTTP/2 的多路复用是怎么实现的？还有什么问题？" hot>
 
 **把每个请求切成带编号的小帧，在一条连接上交错发送，接收方按编号拼回去。**
 
@@ -137,13 +139,13 @@ JWT 的载荷只是编码不是加密，不要放敏感信息。
 
 </Question>
 
-<Question title="HTTP/2 的服务器推送为什么被淘汰了？用什么代替？">
+<Question id="q-push" related="network/http-versions" title="HTTP/2 的服务器推送为什么被淘汰了？用什么代替？">
 
 **服务器不知道浏览器已经缓存了什么，经常推送重复的资源。**改用 `103 Early Hints` 和 `preload`。
 
 </Question>
 
-<Question title="HTTP/2 之后，以前的那些优化手段还需要吗？">
+<Question id="q-optimization" related="network/http-versions" title="HTTP/2 之后，以前的那些优化手段还需要吗？">
 
 - 域名分片：**不要再做**，反而浪费连接
 - 合并文件、雪碧图：不再必须，但别拆成几百个小文件
@@ -153,13 +155,13 @@ JWT 的载荷只是编码不是加密，不要放敏感信息。
 
 ## HTTPS
 
-<Question title="HTTPS 是怎么保证安全的？" hot>
+<Question id="q-https" related="network/https" title="HTTPS 是怎么保证安全的？" hot>
 
 **用非对称加密协商出对称密钥加密数据，用证书证明服务器身份，用消息认证防篡改。**
 
 </Question>
 
-<Question title="说说 TLS 的握手过程，TLS 1.2 和 1.3 有什么区别？" hot>
+<Question id="q-handshake" related="network/tls-in-depth" title="说说 TLS 的握手过程，TLS 1.2 和 1.3 有什么区别？" hot>
 
 **双方交换临时公钥，各自算出同一把会话密钥，同时验证证书。**
 
@@ -167,19 +169,19 @@ TLS 1.3：一个往返（1.2 要两个）、证书加密传输、强制前向保
 
 </Question>
 
-<Question title="什么是前向保密？为什么 RSA 密钥交换没有前向保密？">
+<Question id="q-forward-secrecy" related="network/tls-in-depth" title="什么是前向保密？为什么 RSA 密钥交换没有前向保密？">
 
 **私钥将来泄露，也解不开以前的通信。**ECDHE 每次用临时密钥；RSA 密钥交换用服务器的长期私钥加密会话密钥，私钥一泄露，以前抓的包都能解开。
 
 </Question>
 
-<Question title="0-RTT 有什么风险？">
+<Question id="q-early-data" related="network/tls-in-depth" title="0-RTT 有什么风险？">
 
 **数据可能被重放**：攻击者截下来再发一次。只能用于幂等的请求。
 
 </Question>
 
-<Question title="为什么抓包工具能看到 HTTPS 的内容？中间人攻击怎么防？">
+<Question id="q-interception" related="network/proxy-and-tunnel" title="为什么抓包工具能看到 HTTPS 的内容？中间人攻击怎么防？">
 
 **你信任了抓包工具的根证书，它就能冒充任何网站。**防中间人：HTTPS + HSTS，不随便安装根证书。
 
@@ -187,7 +189,7 @@ TLS 1.3：一个往返（1.2 要两个）、证书加密传输、强制前向保
 
 ## WebSocket
 
-<Question title="WebSocket 的握手过程是怎样的？" hot>
+<Question id="q-websocket" related="network/websocket" title="WebSocket 的握手过程是怎样的？" hot>
 
 **先发一个带 `Upgrade: websocket` 的 HTTP 请求，服务器返回 101，之后这条连接传 WebSocket 的帧。**
 
@@ -195,19 +197,19 @@ TLS 1.3：一个往返（1.2 要两个）、证书加密传输、强制前向保
 
 </Question>
 
-<Question title="为什么客户端发给服务器的帧要加掩码？">
+<Question id="q-masking" related="network/websocket" title="为什么客户端发给服务器的帧要加掩码？">
 
 **防止老旧代理被利用来缓存投毒，不是加密。**加密靠 `wss://`。
 
 </Question>
 
-<Question title="WebSocket 受跨域限制吗？有什么安全问题？" hot>
+<Question id="q-origin" related="network/websocket" title="WebSocket 受跨域限制吗？有什么安全问题？" hot>
 
 **不受限制，任何网站都能连，还会带上 Cookie。**服务器必须校验 `Origin` 头，并用短期 token 验证身份。
 
 </Question>
 
-<Question title="WebSocket 连接为什么过一会儿就断开？怎么处理？">
+<Question id="q-heartbeat" related="network/websocket" title="WebSocket 连接为什么过一会儿就断开？怎么处理？">
 
 **中间的代理、负载均衡、NAT 会断开空闲的连接。**每 20–30 秒发一次心跳，断开后指数退避加随机延迟重连。
 
@@ -215,7 +217,7 @@ TLS 1.3：一个往返（1.2 要两个）、证书加密传输、强制前向保
 
 ## 接口设计
 
-<Question title="REST、GraphQL 和 gRPC 有什么区别？分别适合什么场景？" hot>
+<Question id="q-styles" related="network/api-styles" title="REST、GraphQL 和 gRPC 有什么区别？分别适合什么场景？" hot>
 
 - **REST**：资源 + HTTP 方法，简单，能用 HTTP 缓存，适合大部分业务
 - **GraphQL**：客户端选字段，一次拿全，但缓存难、服务端复杂
@@ -223,20 +225,20 @@ TLS 1.3：一个往返（1.2 要两个）、证书加密传输、强制前向保
 
 </Question>
 
-<Question title="偏移分页和游标分页有什么区别？">
+<Question id="q-pagination" related="network/api-styles" title="偏移分页和游标分页有什么区别？">
 
 - **偏移**（`page=3`）：能跳页，但翻页时插入新数据会重复或漏掉，越往后越慢
 - **游标**（`cursor=xxx`）：不能跳页，但稳定、性能好，适合信息流
 
 </Question>
 
-<Question title="GraphQL 的 N+1 问题是什么？怎么解决？">
+<Question id="q-n-plus-one" related="network/api-styles" title="GraphQL 的 N+1 问题是什么？怎么解决？">
 
 **查一个列表，再为每一项单独查关联数据，一共 1 + N 次。**用 DataLoader 把同一轮的查询合并成一次批量查询。
 
 </Question>
 
-<Question title="网络超时后重试，怎么避免重复下单？">
+<Question id="q-retries" related="network/api-styles" title="网络超时后重试，怎么避免重复下单？">
 
 **请求带一个唯一的 `Idempotency-Key`，服务器记住处理过的键，重复的直接返回第一次的结果。**
 

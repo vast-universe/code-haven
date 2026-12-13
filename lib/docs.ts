@@ -1,11 +1,5 @@
-// 文档目录：方向 → 技术 → 分组 → 文档。
-// - 方向（category）只用来在首页、技术切换菜单里分组，不出现在地址里
-// - 技术（tech）是地址的第一层：/docs/<技术>
-// - 文档对应 content/docs/<技术>/<文档>.mdx，地址是 /docs/<技术>/<文档>
-//
-// 新增文档：在 content/docs/<技术>/ 下新建 .mdx，再到下面对应技术的 sections 里登记。
-// 新增技术：在 techs 里加一项，并新建 content/docs/<技术>/ 目录。
-// 注意：这个文件也会被 scripts/build-search-index.mjs 直接用 Node 读取，不要 import 别的文件。
+// 导航按「方向 → 技术 → 分组 → 文档」展示。sourceTech 保留旧文章的目录和地址。
+// 此文件还会被索引脚本直接导入，保持无运行时依赖。
 
 export type DocMeta = {
   /** 文件名（不含 .mdx），也是地址最后一段 */
@@ -14,32 +8,22 @@ export type DocMeta = {
   description: string;
 };
 
-/** 分组所属的层级：在左侧菜单和技术首页里分成「基础 / 进阶 / 源码 / 面试」几段 */
-export type DocLevel = "basic" | "advanced" | "source" | "interview";
+export type DocLevel = "basic" | "advanced";
+export type DocKind = "lesson" | "source" | "interview";
+export type NavGroup = DocLevel | Exclude<DocKind, "lesson">;
 
-export const levels: Record<DocLevel, { title: string; description: string }> = {
-  basic: {
-    title: "基础",
-    description: "语法、常用 API 和日常开发必会的内容，建议按顺序看。",
-  },
-  advanced: {
-    title: "进阶",
-    description: "底层原理、运行机制和更专业的浏览器能力，有了基础再看。",
-  },
-  source: {
-    title: "源码",
-    description: "对照真实的源码，看框架和工具内部是怎么实现的，适合进阶内容都熟悉之后再看。",
-  },
-  interview: {
-    title: "面试",
-    description: "按主题整理的高频面试题，答案链接到对应的详细文章。",
-  },
+export const levels: Record<NavGroup, { title: string; description: string }> = {
+  basic: { title: "基础", description: "从核心概念和常见用法开始。" },
+  advanced: { title: "进阶", description: "深入理解实现原理、边界条件和实践中的取舍。" },
+  source: { title: "源码", description: "对照源码，追踪关键数据和执行流程。" },
+  interview: { title: "面试", description: "按主题自测，回到相关知识点复习。" },
 };
 
 export type DocSection = {
   title: string;
-  /** 可选；不写时菜单里不显示层级标题 */
   level?: DocLevel;
+  kind?: Exclude<DocKind, "lesson">;
+  sourceTech?: string;
   items: DocMeta[];
 };
 
@@ -49,8 +33,7 @@ export type CategoryId =
   | "cs"
   | "backend"
   | "devops"
-  | "ai"
-  | "guide";
+  | "ai";
 
 export type Category = {
   id: CategoryId;
@@ -59,7 +42,7 @@ export type Category = {
 };
 
 export type Tech = {
-  /** 地址第一段，也是 content/docs 下的目录名 */
+  /** 技术概览地址，默认也用作文章目录名 */
   slug: string;
   title: string;
   description: string;
@@ -78,20 +61,139 @@ export type DocEntry = DocMeta & {
   tech: Tech;
   section: DocSection;
   level?: DocLevel;
+  kind: DocKind;
 };
 
 export const categories: Category[] = [
-  { id: "frontend", title: "前端", description: "框架、样式和页面开发" },
-  { id: "language", title: "语言基础", description: "JavaScript、TypeScript 等语言本身" },
+  { id: "language", title: "编程语言", description: "语法、运行机制与类型系统" },
+  { id: "frontend", title: "Web 前端", description: "浏览器、页面渲染与框架" },
   { id: "cs", title: "计算机基础", description: "计算机网络、数据结构和算法等通用基础" },
   { id: "backend", title: "后端", description: "服务端、数据库和接口" },
   { id: "devops", title: "DevOps / 工具", description: "版本管理、容器和系统" },
   { id: "ai", title: "AI", description: "提示词、Agent 和大模型应用" },
-  { id: "guide", title: "使用说明", description: "这个文档站本身怎么用" },
 ];
 
 export const techs: Tech[] = [
   // ---------- 前端 ----------
+  {
+    slug: "browser",
+    title: "浏览器",
+    description: "DOM、事件、页面渲染、存储与 Web API。",
+    category: "frontend",
+    badge: "Web",
+    color: "bg-emerald-600 text-white",
+    sections: [
+      {
+        title: "浏览器基础",
+        sourceTech: "javascript",
+        level: "basic",
+        items: [
+          {
+            slug: "dom",
+            title: "DOM 操作",
+            description: "查找、修改、创建和删除元素，节点遍历、property 和 attribute、尺寸和位置。",
+          },
+          {
+            slug: "events",
+            title: "事件",
+            description: "事件监听、冒泡和委托，键盘和输入法、指针和焦点事件，自定义事件和 EventTarget。",
+          },
+          {
+            slug: "bom",
+            title: "BOM：window、location 和 history",
+            description: "window、location、history、navigator，前端路由原理和页面生命周期。",
+          },
+          {
+            slug: "fetch",
+            title: "网络请求",
+            description: "用 fetch 发请求、处理响应和错误，请求选项、进度、重试和去重，和 axios 的对比。",
+          },
+          {
+            slug: "storage",
+            title: "本地存储",
+            description: "localStorage、sessionStorage 和 Cookie，过期封装、跨标签页通信、容量和清除策略。",
+          },
+        ],
+      },
+      {
+        title: "浏览器进阶",
+        sourceTech: "javascript",
+        level: "advanced",
+        items: [
+          {
+            slug: "browser-architecture",
+            title: "浏览器的多进程架构",
+            description: "浏览器进程、渲染进程、GPU 进程，站点隔离和渲染进程里的线程。",
+          },
+          {
+            slug: "browser-rendering",
+            title: "浏览器渲染原理",
+            description: "完整的渲染流水线、分层和合成、重排重绘、关键渲染路径优化。",
+          },
+          {
+            slug: "event-loop-spec",
+            title: "事件循环的规范细节",
+            description: "任务来源、微任务检查点、渲染时机，以及 Promise 和 await 的微任务轮次。",
+          },
+          {
+            slug: "raf-and-idle",
+            title: "requestAnimationFrame 和空闲调度",
+            description: "用 rAF 做动画、requestIdleCallback，以及拆分长任务。",
+          },
+          {
+            slug: "observers",
+            title: "几个 Observer",
+            description: "IntersectionObserver、ResizeObserver、MutationObserver 的用法和场景。",
+          },
+          {
+            slug: "web-worker",
+            title: "Web Worker",
+            description: "把耗时计算放到另一个线程，通信、数据传递和几种 Worker。",
+          },
+          {
+            slug: "shared-memory",
+            title: "SharedArrayBuffer 和 Atomics",
+            description: "共享内存、跨源隔离、原子操作、锁和环形缓冲区。",
+          },
+          {
+            slug: "realtime",
+            title: "实时通信：轮询、SSE 和 WebSocket",
+            description: "轮询、SSE、流式读取和 WebSocket，以及心跳、重连和选型。",
+          },
+          {
+            slug: "frontend-routing",
+            title: "前端路由",
+            description: "路径匹配和优先级、守卫和重定向、懒加载、竞态、滚动恢复、焦点、Navigation API 和服务器配置。",
+          },
+          {
+            slug: "indexeddb",
+            title: "IndexedDB",
+            description: "数据库、对象仓库、索引、事务和游标，以及 Promise 封装。",
+          },
+          {
+            slug: "clipboard-and-drag",
+            title: "剪贴板和拖拽",
+            description: "Clipboard API、复制粘贴事件，原生拖拽和用指针事件实现拖动。",
+          },
+          {
+            slug: "service-worker",
+            title: "Service Worker 和离线缓存",
+            description: "生命周期、缓存策略、版本更新和离线访问。",
+          },
+          {
+            slug: "web-components",
+            title: "Web Components",
+            description: "自定义元素、Shadow DOM、插槽和样式隔离。",
+          },
+          {
+            slug: "canvas",
+            title: "Canvas 绘图",
+            description: "高清屏适配、绘图 API、动画、像素处理、导出图片和点击检测。",
+          },
+        ],
+      },
+    ],
+  },
   {
     slug: "react",
     title: "React",
@@ -102,6 +204,7 @@ export const techs: Tech[] = [
     sections: [
       {
         title: "Hooks",
+        level: "basic",
         items: [
           {
             slug: "use-effect",
@@ -143,7 +246,7 @@ export const techs: Tech[] = [
   {
     slug: "javascript",
     title: "JavaScript",
-    description: "语法、异步、原型和浏览器 API。",
+    description: "语法、原型、异步、引擎与运行时。",
     category: "language",
     badge: "JS",
     color: "bg-yellow-400 text-neutral-900",
@@ -299,37 +402,6 @@ export const techs: Tech[] = [
         ],
       },
       {
-        title: "浏览器基础",
-        level: "basic",
-        items: [
-          {
-            slug: "dom",
-            title: "DOM 操作",
-            description: "查找、修改、创建和删除元素，节点遍历、property 和 attribute、尺寸和位置。",
-          },
-          {
-            slug: "events",
-            title: "事件",
-            description: "事件监听、冒泡和委托，键盘和输入法、指针和焦点事件，自定义事件和 EventTarget。",
-          },
-          {
-            slug: "bom",
-            title: "BOM：window、location 和 history",
-            description: "window、location、history、navigator，前端路由原理和页面生命周期。",
-          },
-          {
-            slug: "fetch",
-            title: "网络请求",
-            description: "用 fetch 发请求、处理响应和错误，请求选项、进度、重试和去重，和 axios 的对比。",
-          },
-          {
-            slug: "storage",
-            title: "本地存储",
-            description: "localStorage、sessionStorage 和 Cookie，过期封装、跨标签页通信、容量和清除策略。",
-          },
-        ],
-      },
-      {
         title: "语言原理",
         level: "advanced",
         items: [
@@ -393,82 +465,6 @@ export const techs: Tech[] = [
             slug: "node-event-loop",
             title: "Node.js 的事件循环",
             description: "六个阶段、nextTick、setImmediate 和线程池。",
-          },
-        ],
-      },
-      {
-        title: "浏览器进阶",
-        level: "advanced",
-        items: [
-          {
-            slug: "browser-architecture",
-            title: "浏览器的多进程架构",
-            description: "浏览器进程、渲染进程、GPU 进程，站点隔离和渲染进程里的线程。",
-          },
-          {
-            slug: "browser-rendering",
-            title: "浏览器渲染原理",
-            description: "完整的渲染流水线、分层和合成、重排重绘、关键渲染路径优化。",
-          },
-          {
-            slug: "event-loop-spec",
-            title: "事件循环的规范细节",
-            description: "任务来源、微任务检查点、渲染时机，以及 Promise 和 await 的微任务轮次。",
-          },
-          {
-            slug: "raf-and-idle",
-            title: "requestAnimationFrame 和空闲调度",
-            description: "用 rAF 做动画、requestIdleCallback，以及拆分长任务。",
-          },
-          {
-            slug: "observers",
-            title: "几个 Observer",
-            description: "IntersectionObserver、ResizeObserver、MutationObserver 的用法和场景。",
-          },
-          {
-            slug: "web-worker",
-            title: "Web Worker",
-            description: "把耗时计算放到另一个线程，通信、数据传递和几种 Worker。",
-          },
-          {
-            slug: "shared-memory",
-            title: "SharedArrayBuffer 和 Atomics",
-            description: "共享内存、跨源隔离、原子操作、锁和环形缓冲区。",
-          },
-          {
-            slug: "realtime",
-            title: "实时通信：轮询、SSE 和 WebSocket",
-            description: "轮询、SSE、流式读取和 WebSocket，以及心跳、重连和选型。",
-          },
-          {
-            slug: "frontend-routing",
-            title: "前端路由",
-            description: "路径匹配和优先级、守卫和重定向、懒加载、竞态、滚动恢复、焦点、Navigation API 和服务器配置。",
-          },
-          {
-            slug: "indexeddb",
-            title: "IndexedDB",
-            description: "数据库、对象仓库、索引、事务和游标，以及 Promise 封装。",
-          },
-          {
-            slug: "clipboard-and-drag",
-            title: "剪贴板和拖拽",
-            description: "Clipboard API、复制粘贴事件，原生拖拽和用指针事件实现拖动。",
-          },
-          {
-            slug: "service-worker",
-            title: "Service Worker 和离线缓存",
-            description: "生命周期、缓存策略、版本更新和离线访问。",
-          },
-          {
-            slug: "web-components",
-            title: "Web Components",
-            description: "自定义元素、Shadow DOM、插槽和样式隔离。",
-          },
-          {
-            slug: "canvas",
-            title: "Canvas 绘图",
-            description: "高清屏适配、绘图 API、动画、像素处理、导出图片和点击检测。",
           },
         ],
       },
@@ -538,7 +534,7 @@ export const techs: Tech[] = [
       },
       {
         title: "面试题",
-        level: "interview",
+        kind: "interview",
         items: [
           {
             slug: "interview-basics",
@@ -695,7 +691,8 @@ export const techs: Tech[] = [
       },
       {
         title: "整体架构",
-        level: "source",
+        kind: "source",
+        level: "advanced",
         items: [
           {
             slug: "source-architecture",
@@ -706,7 +703,8 @@ export const techs: Tech[] = [
       },
       {
         title: "从文本到符号",
-        level: "source",
+        kind: "source",
+        level: "advanced",
         items: [
           {
             slug: "source-scanner-parser",
@@ -722,7 +720,8 @@ export const techs: Tech[] = [
       },
       {
         title: "类型检查器",
-        level: "source",
+        kind: "source",
+        level: "advanced",
         items: [
           {
             slug: "source-type-representation",
@@ -748,7 +747,8 @@ export const techs: Tech[] = [
       },
       {
         title: "输出和编辑器",
-        level: "source",
+        kind: "source",
+        level: "advanced",
         items: [
           {
             slug: "source-emitter",
@@ -764,7 +764,8 @@ export const techs: Tech[] = [
       },
       {
         title: "实践",
-        level: "source",
+        kind: "source",
+        level: "advanced",
         items: [
           {
             slug: "source-compiler-api",
@@ -775,7 +776,7 @@ export const techs: Tech[] = [
       },
       {
         title: "面试题",
-        level: "interview",
+        kind: "interview",
         items: [
           {
             slug: "interview-ts-basics",
@@ -970,7 +971,7 @@ export const techs: Tech[] = [
       },
       {
         title: "面试题",
-        level: "interview",
+        kind: "interview",
         items: [
           {
             slug: "interview-network-basics",
@@ -1189,7 +1190,7 @@ export const techs: Tech[] = [
       },
       {
         title: "面试题",
-        level: "interview",
+        kind: "interview",
         items: [
           {
             slug: "interview-algo-linear",
@@ -1285,115 +1286,78 @@ export const techs: Tech[] = [
     color: "bg-fuchsia-500 text-white",
     sections: [],
   },
-  // ---------- 使用说明 ----------
-  {
-    slug: "guide",
-    title: "使用说明",
-    description: "文档站怎么组织、怎么新增文档、MDX 怎么写。",
-    category: "guide",
-    badge: "?",
-    color:
-      "bg-neutral-200 text-neutral-800 dark:bg-neutral-700 dark:text-neutral-100",
-    sections: [
-      {
-        title: "入门",
-        items: [
-          {
-            slug: "getting-started",
-            title: "快速开始",
-            description: "文档是怎么组织的，以及如何新增文档和技术。",
-          },
-          {
-            slug: "project-structure",
-            title: "项目结构",
-            description: "code-haven 各个目录和关键文件的作用。",
-          },
-        ],
-      },
-      {
-        title: "写作",
-        items: [
-          {
-            slug: "writing-mdx",
-            title: "MDX 写作指南",
-            description: "标题、列表、表格、代码块和组件在页面上的效果。",
-          },
-        ],
-      },
-    ],
-  },
 ];
 
-/** 按目录顺序排好的全部文档 */
+export function docKey(tech: Tech, section: DocSection, doc: DocMeta) {
+  return `${section.sourceTech ?? tech.slug}/${doc.slug}`;
+}
+
 export const allDocs: DocEntry[] = techs.flatMap((tech) =>
   tech.sections.flatMap((section) =>
-    section.items.map((doc) => ({
-      ...doc,
-      key: `${tech.slug}/${doc.slug}`,
-      href: `/docs/${tech.slug}/${doc.slug}`,
-      tech,
-      section,
-      level: section.level,
-    }))
+    section.items.map((doc): DocEntry => {
+      const key = docKey(tech, section, doc);
+      return {
+        ...doc,
+        key,
+        href: `/docs/${key}`,
+        tech,
+        section,
+        level: section.level,
+        kind: section.kind ?? "lesson",
+      };
+    })
   )
 );
 
-export function getTech(slug: string): Tech | undefined {
+const byKey = new Map(allDocs.map((doc) => [doc.key, doc]));
+
+export function getDoc(key: string) {
+  return byKey.get(key);
+}
+
+export function getTech(slug: string) {
   return techs.find((tech) => tech.slug === slug);
 }
 
-export function getCategory(id: CategoryId): Category | undefined {
+export function getCategory(id: CategoryId) {
   return categories.find((category) => category.id === id);
 }
 
-export function countDocs(tech: Tech): number {
+export function countDocs(tech: Tech) {
   return tech.sections.reduce((total, section) => total + section.items.length, 0);
 }
 
-export type LevelGroup = { level?: DocLevel; sections: DocSection[] };
+export const publishedTechs = techs.filter((tech) => countDocs(tech) > 0);
 
-/** 把相邻的、层级相同的分组合在一起，跳过空分组 */
-export function getLevelGroups(tech: Tech): LevelGroup[] {
-  const groups: LevelGroup[] = [];
-  for (const section of tech.sections) {
-    if (section.items.length === 0) continue;
-    const last = groups.at(-1);
-    if (last && last.level === section.level) last.sections.push(section);
-    else groups.push({ level: section.level, sections: [section] });
-  }
-  return groups;
-}
-
-/** 按方向分组的技术，跳过没有技术的方向 */
-export function getTechsByCategory(): { category: Category; techs: Tech[] }[] {
+export function getTechsByCategory() {
   return categories
     .map((category) => ({
       category,
-      techs: techs.filter((tech) => tech.category === category.id),
+      techs: publishedTechs.filter((tech) => tech.category === category.id),
     }))
     .filter((group) => group.techs.length > 0);
 }
 
-export function getDoc(techSlug: string, slug: string): DocEntry | undefined {
-  return allDocs.find((doc) => doc.tech.slug === techSlug && doc.slug === slug);
+/** 专题按类型聚合，正文按难度排列，文章本身可以同时有难度和类型。 */
+export function getLevelGroups(tech: Tech) {
+  const groups = new Map<NavGroup | undefined, DocSection[]>();
+  for (const section of tech.sections) {
+    if (!section.items.length) continue;
+    const group = section.kind ?? section.level;
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)!.push(section);
+  }
+  return Array.from(groups, ([level, sections]) => ({ level, sections }));
 }
 
-/** 上一篇、下一篇只在同一个技术里找 */
-export function getAdjacentDocs(
-  techSlug: string,
-  slug: string
-): { prev?: DocEntry; next?: DocEntry } {
-  const list = allDocs.filter((doc) => doc.tech.slug === techSlug);
-  const index = list.findIndex((doc) => doc.slug === slug);
-  if (index === -1) return {};
-  return {
-    prev: index > 0 ? list[index - 1] : undefined,
-    next: index < list.length - 1 ? list[index + 1] : undefined,
-  };
+export function getAdjacentDocs(doc: DocEntry) {
+  const list = allDocs.filter((item) => item.tech === doc.tech && item.kind === doc.kind);
+  const index = list.findIndex((item) => item.key === doc.key);
+  return { prev: list[index - 1], next: list[index + 1] };
 }
 
-/** 从 /docs/<技术>/... 里取出技术的 slug */
-export function techSlugFromPath(pathname: string | null): string | undefined {
-  const parts = (pathname ?? "").split("/");
-  return parts[1] === "docs" && parts[2] ? parts[2] : undefined;
+export function techForPath(pathname: string | null) {
+  const [, base, tech, slug] = pathname?.split("/") ?? [];
+  if (base !== "docs") return;
+  return slug ? getDoc(`${tech}/${slug}`)?.tech : getTech(tech);
 }

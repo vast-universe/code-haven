@@ -9,19 +9,12 @@ import { cn } from "cn";
 
 import { LevelDot } from "@/components/docs/level-badge";
 import { TechSwitcher } from "@/components/docs/tech-switcher";
-import {
-  type Tech,
-  countDocs,
-  getLevelGroups,
-  getTech,
-  levels,
-  techSlugFromPath,
-} from "@/lib/docs";
+import { type Tech, countDocs, getLevelGroups, docKey, levels, techForPath } from "@/lib/docs";
 
 /** 左侧菜单：根据当前地址确定技术，只显示这个技术下的文档 */
 export function DocsSidebar() {
   const pathname = usePathname();
-  const tech = getTech(techSlugFromPath(pathname) ?? "");
+  const tech = techForPath(pathname);
   if (!tech) return null;
   return <TechNav tech={tech} pathname={pathname} />;
 }
@@ -38,7 +31,7 @@ export function TechNav({
 }) {
   const overview = `/docs/${tech.slug}`;
   const activeSection = tech.sections.find((section) =>
-    section.items.some((doc) => pathname === `/docs/${tech.slug}/${doc.slug}`)
+    section.items.some((doc) => pathname === `/docs/${docKey(tech, section, doc)}`)
   );
 
   return (
@@ -55,7 +48,9 @@ export function TechNav({
         </NavLink>
 
         {countDocs(tech) === 0 ? (
-          <p className="px-2 text-muted-foreground">还没有文档</p>
+          <NavLink href="/docs" onNavigate={onNavigate} active={false}>
+            全部技术文档
+          </NavLink>
         ) : (
           getLevelGroups(tech).map((group, groupIndex) => (
             <div key={group.level ?? `group-${groupIndex}`} className="flex flex-col gap-1">
@@ -87,7 +82,7 @@ export function TechNav({
                     </Collapsible.Trigger>
                     <Collapsible.Content className="ml-2 flex flex-col gap-0.5 border-l pl-2">
                       {section.items.map((doc) => {
-                        const href = `/docs/${tech.slug}/${doc.slug}`;
+                        const href = `/docs/${docKey(tech, section, doc)}`;
                         return (
                           <NavLink
                             key={doc.slug}

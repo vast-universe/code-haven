@@ -1,8 +1,8 @@
 import { cn } from "cn";
 
-import { type DocLevel, levels } from "@/lib/docs";
+import { type NavGroup, levels } from "@/lib/docs";
 
-export const LEVEL_STYLES: Record<DocLevel, { dot: string; badge: string }> = {
+export const LEVEL_STYLES: Record<NavGroup, { dot: string; badge: string }> = {
   basic: {
     dot: "bg-emerald-500",
     badge: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
@@ -22,17 +22,21 @@ export const LEVEL_STYLES: Record<DocLevel, { dot: string; badge: string }> = {
 };
 
 /** 层级的小圆点 */
-export function LevelDot({ level, className }: { level: DocLevel; className?: string }) {
+export function LevelDot({ level, className }: { level: NavGroup; className?: string }) {
   return (
     <span
       aria-hidden
-      className={cn("inline-block size-1.5 shrink-0 rounded-full", LEVEL_STYLES[level].dot, className)}
+      className={cn(
+        "inline-block size-1.5 shrink-0 rounded-full",
+        LEVEL_STYLES[level].dot,
+        className
+      )}
     />
   );
 }
 
 /** 层级标签：基础 / 进阶 / 源码 / 面试 */
-export function LevelBadge({ level, className }: { level: DocLevel; className?: string }) {
+export function LevelBadge({ level, className }: { level: NavGroup; className?: string }) {
   return (
     <span
       className={cn(

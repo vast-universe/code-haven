@@ -11,64 +11,39 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useRouter } from "next/navigation";
-import { Clock, CornerDownLeft, FileText, Hash, Search, X } from "lucide-react";
+import { CircleHelp, Clock, CornerDownLeft, FileText, Hash, Search, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { cn } from "cn";
 
 import { TechBadge } from "@/components/docs/tech-badge";
 import { Button } from "@/components/ui/button";
-import { getTech, getTechsByCategory } from "@/lib/docs";
+import { getDoc, getTech, getTechsByCategory } from "@/lib/docs";
 
-/** 和 scripts/build-search-index.mjs 输出的结构一致 */
-type SearchEntry = {
-  id: string;
-  /** 文档地址，比如 /docs/react/hooks */
-  href: string;
-  tech: string;
-  techTitle: string;
-  docTitle: string;
-  section: string;
-  heading: string;
-  anchor: string;
-  /** 1 表示整篇（开头部分），2/3 表示二级、三级标题下的小节 */
-  level: 1 | 2 | 3;
-  text: string;
-};
-
-type ResultItem = {
-  key: string;
-  href: string;
-  title: string;
-  /** 「React › Hooks」，最近访问里显示 */
-  subtitle?: string;
-  snippet?: string;
-  kind: "page" | "heading" | "recent" | "tech";
-  tech?: string;
-};
-
-type ResultGroup = { label: string; tech?: string; items: ResultItem[] };
+import {
+  type SearchEntry,
+  type ResultGroup,
+  type ResultItem,
+  searchIndex,
+  tokenize,
+} from "@/lib/search";
 
 const RECENT_KEY = "code-haven:docs-recent-v2";
 const MAX_RECENT = 5;
-const MAX_GROUPS = 8;
-const MAX_PER_GROUP = 6;
 
 /** 还没输入时：按方向列出所有技术 */
-const browseGroups: ResultGroup[] = getTechsByCategory().map(
-  ({ category, techs }) => ({
-    label: category.title,
-    items: techs.map(
-      (tech): ResultItem => ({
-        key: `tech:${tech.slug}`,
-        href: `/docs/${tech.slug}`,
-        title: tech.title,
-        snippet: tech.description,
-        kind: "tech",
-        tech: tech.slug,
-      })
-    ),
-  })
-);
+const browseGroups: ResultGroup[] = getTechsByCategory().map(({ category, techs }) => ({
+  label: category.title,
+  items: techs.map(
+    (tech): ResultItem => ({
+      key: `tech:${tech.slug}`,
+      href: `/docs/${tech.slug}`,
+      title: tech.title,
+      snippet: tech.description,
+      kind: "tech",
+      tech: tech.slug,
+    })
+  ),
+}));
 
 // ---------- 索引：第一次打开搜索时才加载，之后复用 ----------
 
@@ -89,101 +64,8 @@ function loadIndex() {
 
 // ---------- 匹配和排序 ----------
 
-function tokenize(query: string) {
-  return query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-}
-
 function escapeRegExp(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/** 截取第一个关键词前后的一段正文作为摘要 */
-function makeSnippet(text: string, tokens: string[], radius = 36) {
-  const lower = text.toLowerCase();
-  let pos = -1;
-  for (const token of tokens) {
-    const index = lower.indexOf(token);
-    if (index !== -1 && (pos === -1 || index < pos)) pos = index;
-  }
-  if (pos === -1) {
-    return text.length > radius * 2 ? `${text.slice(0, radius * 2)}…` : text;
-  }
-  const start = Math.max(0, pos - radius);
-  const end = Math.min(text.length, pos + radius * 2);
-  return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`;
-}
-
-/**
- * 多个关键词用空格分开，全部命中才算匹配。
- * 权重：文档标题 > 小节标题 > 技术名 > 分组名 > 正文。按文档分组，组按最高分排序。
- * 中文没有空格分词，直接用包含匹配，文档量不大时最准。
- */
-function searchIndex(index: SearchEntry[], tokens: string[]): ResultGroup[] {
-  const scored: { entry: SearchEntry; score: number; order: number }[] = [];
-
-  index.forEach((entry, order) => {
-    const docTitle = entry.docTitle.toLowerCase();
-    const heading = entry.heading.toLowerCase();
-    const techTitle = entry.techTitle.toLowerCase();
-    const section = entry.section.toLowerCase();
-    const text = entry.text.toLowerCase();
-    let score = 0;
-    let matchedBody = false;
-
-    for (const token of tokens) {
-      const inDoc = docTitle.includes(token);
-      const inHeading = entry.level > 1 && heading.includes(token);
-      const inTech = techTitle.includes(token);
-      const inSection = section.includes(token);
-      const inText = text.includes(token);
-      if (!inDoc && !inHeading && !inTech && !inSection && !inText) return;
-      if (inHeading || inText) matchedBody = true;
-      score +=
-        (inDoc ? 8 : 0) +
-        (inHeading ? 5 : 0) +
-        (inTech ? 3 : 0) +
-        (inSection ? 2 : 0) +
-        (inText ? 1 : 0);
-    }
-
-    // 只命中标题、技术名或分组名时，只保留整篇那一条，避免每个小节都重复出现
-    if (!matchedBody && entry.level !== 1) return;
-    if (entry.level === 1) score += 1;
-    scored.push({ entry, score, order });
-  });
-
-  const groups = new Map<string, { best: number; items: typeof scored }>();
-  for (const item of scored) {
-    const group = groups.get(item.entry.href) ?? { best: 0, items: [] };
-    group.best = Math.max(group.best, item.score);
-    group.items.push(item);
-    groups.set(item.entry.href, group);
-  }
-
-  return [...groups.values()]
-    .sort((a, b) => b.best - a.best || a.items[0].order - b.items[0].order)
-    .slice(0, MAX_GROUPS)
-    .map(({ items }) => {
-      const first = items[0].entry;
-      return {
-        label: `${first.techTitle} › ${first.docTitle}`,
-        tech: first.tech,
-        items: items
-          .sort((a, b) => b.score - a.score || a.order - b.order)
-          .slice(0, MAX_PER_GROUP)
-          .map(
-            ({ entry }): ResultItem => ({
-              key: entry.id,
-              href: entry.anchor ? `${entry.href}#${entry.anchor}` : entry.href,
-              title: entry.level === 1 ? entry.docTitle : entry.heading,
-              subtitle: `${entry.techTitle} › ${entry.docTitle}`,
-              snippet: makeSnippet(entry.text, tokens),
-              kind: entry.level === 1 ? "page" : "heading",
-              tech: entry.tech,
-            })
-          ),
-      };
-    });
 }
 
 // ---------- 最近访问（localStorage） ----------
@@ -198,6 +80,7 @@ function readRecent(): ResultItem[] {
         (item): item is ResultItem =>
           typeof item?.href === "string" && typeof item?.title === "string"
       )
+      .filter((item) => item.href.startsWith("/docs/") && getDoc(item.href.split("#")[0].slice(6)))
       .slice(0, MAX_RECENT);
   } catch {
     return [];
@@ -221,9 +104,7 @@ function saveRecent(item: ResultItem) {
     kind: "recent",
     tech: item.tech,
   };
-  writeRecent(
-    [entry, ...readRecent().filter((r) => r.href !== item.href)].slice(0, MAX_RECENT)
-  );
+  writeRecent([entry, ...readRecent().filter((r) => r.href !== item.href)].slice(0, MAX_RECENT));
 }
 
 // ---------- 快捷键显示：Mac 显示 ⌘K，其他系统显示 Ctrl K ----------
@@ -240,10 +121,7 @@ function useIsMac() {
 
 function isTypingTarget(target: EventTarget | null) {
   if (!(target instanceof HTMLElement)) return false;
-  return (
-    target.isContentEditable ||
-    ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
-  );
+  return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
 // ---------- 组件 ----------
@@ -258,6 +136,7 @@ export function DocsSearch() {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [recent, setRecent] = useState<ResultItem[]>([]);
+  const [scope, setScope] = useState("");
   const [index, setIndex] = useState<SearchEntry[] | null>(null);
   const [status, setStatus] = useState<IndexStatus>("idle");
 
@@ -279,6 +158,7 @@ export function DocsSearch() {
       ensureIndex();
     } else {
       setQuery("");
+      setScope("");
       setActive(0);
     }
   }
@@ -294,8 +174,7 @@ export function DocsSearch() {
   // ⌘K / Ctrl+K 切换，/ 打开（正在输入时不拦截）
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      const isShortcut =
-        (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
+      const isShortcut = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
       const isSlash = event.key === "/" && !isTypingTarget(event.target);
       if (!isShortcut && !isSlash) return;
       if (isSlash && openRef.current) return;
@@ -314,8 +193,14 @@ export function DocsSearch() {
         ? [{ label: "最近访问", items: recent }, ...browseGroups]
         : browseGroups;
     }
-    return index ? searchIndex(index, tokens) : [];
-  }, [tokens, index, recent]);
+    const results = index ? searchIndex(index, tokens, scope) : [];
+    const tech = browseGroups
+      .flatMap((g) => g.items)
+      .find(
+        (item) => item.title.toLowerCase() === tokens.join("") && (!scope || scope === item.tech)
+      );
+    return tech ? [{ label: "技术", items: [tech] }, ...results] : results;
+  }, [tokens, index, recent, scope]);
 
   // 给每一项编上全局序号，键盘上下选择用
   const indexedGroups = useMemo(() => {
@@ -340,7 +225,16 @@ export function DocsSearch() {
   function go(item: ResultItem) {
     if (item.kind !== "tech") saveRecent(item);
     onOpenChange(false);
-    router.push(item.href);
+    const [path, hash] = item.href.split("#");
+    if (path === window.location.pathname && hash) {
+      if (window.location.hash === new URL(item.href, window.location.origin).hash) {
+        window.dispatchEvent(new Event("docs:anchor"));
+      } else {
+        window.location.hash = hash;
+      }
+    } else {
+      router.push(item.href);
+    }
   }
 
   function removeRecent(item: ResultItem) {
@@ -350,6 +244,7 @@ export function DocsSearch() {
   }
 
   function onInputKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
       setActive(Math.min(activeIndex + 1, flat.length - 1));
@@ -370,11 +265,11 @@ export function DocsSearch() {
           aria-label="搜索文档"
           onPointerEnter={ensureIndex}
           onFocus={ensureIndex}
-          className="w-8 px-0 text-muted-foreground sm:w-60 sm:justify-between sm:px-2.5"
+          className="w-8 px-0 text-muted-foreground lg:w-52 lg:justify-between lg:px-2.5"
         >
           <span className="flex items-center gap-2">
             <Search />
-            <span className="hidden font-normal sm:inline">搜索文档…</span>
+            <span className="hidden font-normal lg:inline">搜索文档…</span>
           </span>
           <kbd className="hidden rounded border bg-muted px-1.5 font-mono text-[0.7rem] sm:inline">
             {isMac ? "⌘K" : "Ctrl K"}
@@ -393,6 +288,7 @@ export function DocsSearch() {
             <Search className="size-4 shrink-0 text-muted-foreground" />
             <input
               role="combobox"
+              aria-label="搜索文档"
               aria-expanded
               aria-controls={listId}
               aria-autocomplete="list"
@@ -403,8 +299,8 @@ export function DocsSearch() {
                 setActive(0);
               }}
               onKeyDown={onInputKeyDown}
-              placeholder="搜索技术、文档标题、章节和正文…"
-              className="h-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              placeholder="搜索文章、章节和面试题…"
+              className="h-12 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
             {query ? (
               <button
@@ -419,17 +315,49 @@ export function DocsSearch() {
                 <X className="size-4" />
               </button>
             ) : null}
-            <kbd className="hidden rounded border bg-muted px-1.5 font-mono text-[0.7rem] text-muted-foreground sm:inline">
+            <kbd className="hidden rounded border bg-muted px-1.5 font-mono text-[0.7rem] text-muted-foreground lg:inline">
               Esc
             </kbd>
           </div>
 
-          <div id={listId} role="listbox" aria-label="搜索结果" className="flex-1 overflow-y-auto p-2">
+          {tokens.length > 0 && (
+            <div className="flex items-center justify-between gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
+              <label htmlFor={listId + "-scope"}>搜索范围</label>
+              <select
+                id={listId + "-scope"}
+                className="rounded-md border bg-background px-2 py-1 text-foreground"
+                value={scope}
+                onChange={(event) => {
+                  setScope(event.target.value);
+                  setActive(0);
+                }}
+              >
+                <option value="">全部技术</option>
+                {browseGroups
+                  .flatMap((g) => g.items)
+                  .map((item) => (
+                    <option key={item.key} value={item.tech}>
+                      {item.title}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
+
+          <div
+            id={listId}
+            role="listbox"
+            aria-label="搜索结果"
+            className="flex-1 overflow-y-auto p-2"
+          >
             {tokens.length > 0 && status === "loading" ? (
               <p className="py-10 text-center text-sm text-muted-foreground">正在加载搜索索引…</p>
             ) : tokens.length > 0 && status === "error" ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
-                搜索索引加载失败，请先运行 <code className="font-mono">pnpm docs:index</code>
+                搜索索引加载失败。
+                <button type="button" className="underline" onClick={ensureIndex}>
+                  重试
+                </button>
               </p>
             ) : flat.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
@@ -439,7 +367,12 @@ export function DocsSearch() {
               indexedGroups.map((group) => {
                 const groupTech = group.tech ? getTech(group.tech) : undefined;
                 return (
-                  <div key={group.label} role="group" aria-label={group.label} className="mb-2 last:mb-0">
+                  <div
+                    key={group.label}
+                    role="group"
+                    aria-label={group.label}
+                    className="mb-2 last:mb-0"
+                  >
                     <p className="flex items-center gap-1.5 px-3 pt-2 pb-1.5 text-xs font-medium text-muted-foreground">
                       {groupTech ? <TechBadge tech={groupTech} size="xs" /> : null}
                       {group.label}
@@ -448,7 +381,13 @@ export function DocsSearch() {
                       const selected = i === activeIndex;
                       const itemTech = item.tech ? getTech(item.tech) : undefined;
                       const Icon =
-                        item.kind === "recent" ? Clock : item.kind === "heading" ? Hash : FileText;
+                        item.kind === "recent"
+                          ? Clock
+                          : item.kind === "question"
+                            ? CircleHelp
+                            : item.kind === "heading"
+                              ? Hash
+                              : FileText;
                       return (
                         <div
                           key={item.key}
@@ -489,7 +428,7 @@ export function DocsSearch() {
                                 event.stopPropagation();
                                 removeRecent(item);
                               }}
-                              className="rounded p-0.5 text-muted-foreground opacity-0 group-hover/item:opacity-100 hover:text-foreground"
+                              className="rounded p-0.5 text-muted-foreground sm:opacity-0 sm:group-hover/item:opacity-100 focus-visible:opacity-100 hover:text-foreground"
                             >
                               <X className="size-3.5" />
                             </button>

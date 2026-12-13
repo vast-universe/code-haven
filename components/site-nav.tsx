@@ -8,12 +8,7 @@ const LINKS = [
   {
     href: "/docs",
     label: "文档",
-    isActive: (p: string) => p.startsWith("/docs") && !p.startsWith("/docs/guide"),
-  },
-  {
-    href: "/docs/guide",
-    label: "使用说明",
-    isActive: (p: string) => p.startsWith("/docs/guide"),
+    isActive: (p: string) => p.startsWith("/docs"),
   },
 ];
 

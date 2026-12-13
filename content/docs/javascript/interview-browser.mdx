@@ -2,7 +2,7 @@
 
 ## 渲染和加载
 
-<Question title="从输入 URL 到页面显示，发生了什么？" hot>
+<Question id="q-url-render" related="network/request-lifecycle" title="从输入 URL 到页面显示，发生了什么？" hot>
 
 **查缓存 → DNS → 建连接 → 请求响应 → 解析渲染 → 加载其他资源。**
 
@@ -15,18 +15,19 @@
 
 </Question>
 
-<Question title="强缓存和协商缓存有什么区别？" hot>
+<Question id="q-cache-inspection" related="network/http-cache" title="怎么在开发者工具里判断浏览器用了哪种缓存？" hot>
 
-**强缓存有效期内不发请求；协商缓存带标识问服务器，没变返回 304。**
+打开 Network，取消勾选 Disable cache。访问两次同一个带缓存策略的静态资源，第二次用普通导航，避免强制刷新改变请求条件。
 
-- 强缓存：`Cache-Control: max-age=秒数`，旧的 `Expires` 优先级更低
-- 协商缓存：`ETag` + `If-None-Match`（按内容，更准）；`Last-Modified` + `If-Modified-Since`（按时间，精度到秒）
+- Size 显示 `(memory cache)` 或 `(disk cache)`，资源直接从浏览器缓存读取。
+- 收到 `304`，查看请求里是否有 `If-None-Match` 或 `If-Modified-Since`，浏览器用旧正文配合验证结果。
+- 收到来自网络的 `200` 并传输正文，检查响应的 `Cache-Control` 和资源版本。若有 Service Worker，还要区分它返回的响应。
 
-带哈希的静态文件设长强缓存，HTML 用协商缓存，发版后立刻能拿到新文件。
+[复习强缓存和协商缓存的区别](/docs/network/interview-http#q-validation)
 
 </Question>
 
-<Question title="什么是重排和重绘？怎么减少？" hot>
+<Question id="q-reflow" related="javascript/browser-rendering" title="什么是重排和重绘？怎么减少？" hot>
 
 **重排是几何信息变了要重新布局，代价最大；重绘是只改外观；改 `transform`、`opacity` 只要合成，最便宜。**
 
@@ -37,7 +38,7 @@
 
 </Question>
 
-<Question title="script 标签的 defer 和 async 有什么区别？" hot>
+<Question id="q-script-loading" related="javascript/browser-rendering" title="script 标签的 defer 和 async 有什么区别？" hot>
 
 **都不阻塞下载时的解析；`defer` 等解析完按顺序执行，`async` 下载完立刻执行、谁先下完谁先。**
 
@@ -47,13 +48,13 @@
 
 </Question>
 
-<Question title="DOMContentLoaded 和 load 有什么区别？">
+<Question id="q-page-ready" related="javascript/browser-rendering" title="DOMContentLoaded 和 load 有什么区别？">
 
 **`DOMContentLoaded` 是 HTML 解析完、`defer` 脚本执行完；`load` 要等图片、样式、iframe 全部加载完。** 操作 DOM 只要等前者。
 
 </Question>
 
-<Question title="浏览器有哪些进程？为什么要多进程？" hot>
+<Question id="q-processes" related="javascript/browser-architecture" title="浏览器有哪些进程？为什么要多进程？" hot>
 
 **浏览器进程管界面和权限，渲染进程管网页内容并在沙箱里，GPU 进程负责显示，还有网络、存储服务。多进程换来稳定和安全，代价是内存。**
 
@@ -63,13 +64,13 @@
 
 </Question>
 
-<Question title="为什么 transform 动画比改 top、left 更流畅？" hot>
+<Question id="q-transform" related="javascript/browser-rendering" title="为什么 transform 动画比改 top、left 更流畅？" hot>
 
 **`top`、`left` 要在主线程重新布局和绘制；`transform`、`opacity` 只改图层的位置和透明度，合成线程自己就能完成，主线程忙也不卡。** 但图层占 GPU 内存，`will-change` 只加在真正要动的元素上。
 
 </Question>
 
-<Question title="SharedArrayBuffer 为什么需要跨源隔离？">
+<Question id="q-isolation" related="javascript/shared-memory" title="SharedArrayBuffer 为什么需要跨源隔离？">
 
 **共享内存能做出精确计时器，这是 Spectre 攻击的前提。** 页面要设置：
 
@@ -82,7 +83,7 @@
 
 ## 事件和存储
 
-<Question title="说说事件冒泡、捕获和事件委托" hot>
+<Question id="q-delegation" related="javascript/events" title="说说事件冒泡、捕获和事件委托" hot>
 
 **事件先从 `window` 往下捕获到目标，再从目标往上冒泡；委托就是利用冒泡，只在父元素绑一个监听。**
 
@@ -92,13 +93,13 @@
 
 </Question>
 
-<Question title="event.target 和 event.currentTarget 有什么区别？">
+<Question id="q-target" related="javascript/events" title="event.target 和 event.currentTarget 有什么区别？">
 
 **`target` 是真正被点的元素，`currentTarget` 是绑定监听的元素。** 委托时 `currentTarget` 是父元素，`target` 是被点的子元素。
 
 </Question>
 
-<Question title="localStorage、sessionStorage 和 Cookie 有什么区别？" hot>
+<Question id="q-storage-cookie" related="javascript/storage" title="localStorage、sessionStorage 和 Cookie 有什么区别？" hot>
 
 **偏好设置用 `localStorage`，当前标签页临时数据用 `sessionStorage`，登录凭证用服务器设置的 `HttpOnly` Cookie。**
 
@@ -115,7 +116,7 @@
 
 ## 内存和性能
 
-<Question title="V8 的新生代和老生代分别怎么回收？">
+<Question id="q-generations" related="javascript/memory-and-gc" title="V8 的新生代和老生代分别怎么回收？">
 
 **新生代用复制（Scavenge），老生代用标记清除加整理。**
 
@@ -125,7 +126,7 @@
 
 </Question>
 
-<Question title="JS 的垃圾回收机制是怎样的？" hot>
+<Question id="q-gc" related="javascript/memory-and-gc" title="JS 的垃圾回收机制是怎样的？" hot>
 
 **看可达性：从全局、调用栈等根出发访问得到就保留，访问不到就回收。**
 
@@ -135,7 +136,7 @@
 
 </Question>
 
-<Question title="哪些情况会造成内存泄漏？怎么排查？" hot>
+<Question id="q-leaks" related="javascript/memory-and-gc" title="哪些情况会造成内存泄漏？怎么排查？" hot>
 
 **泄漏都是“不需要的对象还被引用着”。**
 
@@ -149,7 +150,7 @@
 
 </Question>
 
-<Question title="防抖和节流有什么区别？分别用在哪里？" hot>
+<Question id="q-debounce" related="javascript/handwritten-utils" title="防抖和节流有什么区别？分别用在哪里？" hot>
 
 **防抖是停下来一段时间才执行一次，节流是一段时间内最多执行一次。**
 
@@ -158,7 +159,7 @@
 
 </Question>
 
-<Question title="一次要显示上万条数据，怎么优化？">
+<Question id="q-large-list" related="javascript/devtools-and-performance" title="一次要显示上万条数据，怎么优化？">
 
 **别一次全渲染：分页、虚拟列表、分批渲染。**
 
@@ -171,7 +172,7 @@
 
 ## 安全
 
-<Question title="什么是 XSS 和 CSRF？怎么防范？" hot>
+<Question id="q-xss-csrf" related="network/web-security" title="什么是 XSS 和 CSRF？怎么防范？" hot>
 
 **XSS 是攻击者的脚本在你的页面上执行；CSRF 是攻击者的页面借用户的 Cookie 向你的网站发请求。**
 
@@ -189,7 +190,7 @@ CSRF 防范：
 
 </Question>
 
-<Question title="什么是跨域？有哪些解决办法？" hot>
+<Question id="q-cors" related="network/cors" title="什么是跨域？有哪些解决办法？" hot>
 
 **协议、域名、端口有一个不同就是跨域，页面不能读跨域响应。主要靠 CORS 或代理解决。**
 
@@ -201,7 +202,7 @@ CSRF 防范：
 
 ## 浏览器 API 和工程实践
 
-<Question title="单页应用的前端路由是怎么实现的？" hot>
+<Question id="q-routing" related="javascript/frontend-routing" title="单页应用的前端路由是怎么实现的？" hot>
 
 **history 模式：拦截链接 + `pushState` 改地址 + 监听 `popstate`；hash 模式：改 `#` 后面 + 监听 `hashchange`。**
 
@@ -211,7 +212,7 @@ CSRF 防范：
 
 </Question>
 
-<Question title="前端路由切换时，怎么处理快速连续点击导致的数据错乱？">
+<Question id="q-race" related="javascript/fetch" title="前端路由切换时，怎么处理快速连续点击导致的数据错乱？">
 
 **每次导航新建一个 `AbortController`，开始时 `abort()` 上一个；来不及取消的，渲染前检查 `signal.aborted` 丢掉。** Navigation API 的 `navigate` 事件自带这样的 `signal`。
 
@@ -219,7 +220,7 @@ CSRF 防范：
 
 </Question>
 
-<Question title="图片懒加载怎么实现？">
+<Question id="q-lazy-images" related="javascript/observers" title="图片懒加载怎么实现？">
 
 **最简单是 `loading="lazy"`；要更多控制用 IntersectionObserver。**
 
@@ -229,7 +230,7 @@ CSRF 防范：
 
 </Question>
 
-<Question title="轮询、SSE 和 WebSocket 有什么区别？怎么选？">
+<Question id="q-realtime" related="javascript/realtime" title="轮询、SSE 和 WebSocket 有什么区别？怎么选？">
 
 **只要服务器推送用 SSE 或 `fetch` 读流；频繁双向通信用 WebSocket；更新不频繁用短轮询。**
 
@@ -240,7 +241,7 @@ CSRF 防范：
 
 </Question>
 
-<Question title="Service Worker 的生命周期是怎样的？新版本为什么不会立刻生效？">
+<Question id="q-lifecycle" related="javascript/service-worker" title="Service Worker 的生命周期是怎样的？新版本为什么不会立刻生效？">
 
 **注册 → install（预缓存）→ waiting → activate（清旧缓存）→ 控制页面。新版本要等所有旧页面关闭才激活，避免新旧资源混用。**
 
@@ -249,7 +250,7 @@ CSRF 防范：
 
 </Question>
 
-<Question title="大文件上传怎么做？断点续传和秒传怎么实现？" hot>
+<Question id="q-uploads" related="javascript/blob-and-file" title="大文件上传怎么做？断点续传和秒传怎么实现？" hot>
 
 **切片、算哈希、秒传、续传、并发、合并。**
 
@@ -264,7 +265,7 @@ CSRF 防范：
 
 </Question>
 
-<Question title="Web Vitals 是什么？LCP、INP、CLS 分别衡量什么？" hot>
+<Question id="q-vitals" related="javascript/devtools-and-performance" title="Web Vitals 是什么？LCP、INP、CLS 分别衡量什么？" hot>
 
 **衡量真实体验的三个核心指标：内容多快出来、交互多快有反应、页面会不会跳。**
 
@@ -278,7 +279,7 @@ LCP 优化首屏图片和关键资源；INP 拆长任务；CLS 给图片和动�
 
 </Question>
 
-<Question title="requestAnimationFrame 和 setTimeout 做动画有什么区别？">
+<Question id="q-animation" related="javascript/raf-and-idle" title="requestAnimationFrame 和 setTimeout 做动画有什么区别？">
 
 **rAF 在每次绘制前执行、跟随刷新率、每帧最多一次、后台暂停；`setTimeout` 和渲染无关，容易一帧两次或零次而掉帧。** 动画进度要按经过的时间算，否则 120Hz 屏会快一倍。
 

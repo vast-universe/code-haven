@@ -7,7 +7,7 @@ import { ArrowLeft, ArrowRight, CalendarDays, ChevronRight } from "lucide-react"
 import { HashScroller } from "@/components/docs/hash-scroller";
 import { LevelBadge } from "@/components/docs/level-badge";
 import { Toc } from "@/components/docs/toc";
-import { type DocEntry, allDocs, getAdjacentDocs, getDoc, levels } from "@/lib/docs";
+import { type DocEntry, allDocs, getAdjacentDocs, getDoc } from "@/lib/docs";
 import { getLastUpdated } from "@/lib/docs-meta";
 
 const dateFormatter = new Intl.DateTimeFormat("zh-CN", {
@@ -19,14 +19,14 @@ const dateFormatter = new Intl.DateTimeFormat("zh-CN", {
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return allDocs.map((doc) => ({ tech: doc.tech.slug, slug: doc.slug }));
+  return allDocs.map((doc) => ({ tech: doc.section.sourceTech ?? doc.tech.slug, slug: doc.slug }));
 }
 
 export async function generateMetadata({
   params,
 }: PageProps<"/docs/[tech]/[slug]">): Promise<Metadata> {
   const { tech, slug } = await params;
-  const doc = getDoc(tech, slug);
+  const doc = getDoc(`${tech}/${slug}`);
   if (!doc) return {};
   return { title: `${doc.title} - ${doc.tech.title}`, description: doc.description };
 }
@@ -39,19 +39,13 @@ export default function DocPage({ params }: PageProps<"/docs/[tech]/[slug]">) {
   );
 }
 
-async function DocContent({
-  params,
-}: {
-  params: PageProps<"/docs/[tech]/[slug]">["params"];
-}) {
+async function DocContent({ params }: { params: PageProps<"/docs/[tech]/[slug]">["params"] }) {
   const { tech, slug } = await params;
-  const doc = getDoc(tech, slug);
+  const doc = getDoc(`${tech}/${slug}`);
   if (!doc) notFound();
 
-  const { default: Content } = await import(
-    `@/content/docs/${doc.tech.slug}/${doc.slug}.mdx`
-  );
-  const { prev, next } = getAdjacentDocs(doc.tech.slug, doc.slug);
+  const { default: Content } = await import(`@/content/docs/${tech}/${slug}.mdx`);
+  const { prev, next } = getAdjacentDocs(doc);
   const articleId = `doc-${doc.tech.slug}-${doc.slug}`;
   const lastUpdated = getLastUpdated(doc.key);
 
@@ -67,31 +61,28 @@ async function DocContent({
             文档
           </Link>
           <ChevronRight className="size-3.5" />
-          <Link
-            href={`/docs/${doc.tech.slug}`}
-            className="transition-colors hover:text-foreground"
-          >
+          <Link href={`/docs/${doc.tech.slug}`} className="transition-colors hover:text-foreground">
             {doc.tech.title}
           </Link>
-          {doc.level ? (
-            <>
-              <ChevronRight className="size-3.5" />
-              <span>{levels[doc.level].title}</span>
-            </>
-          ) : null}
           <ChevronRight className="size-3.5" />
           <span>{doc.section.title}</span>
           <ChevronRight className="size-3.5" />
           <span className="text-foreground">{doc.title}</span>
         </nav>
 
-        {doc.level ? <LevelBadge level={doc.level} className="mb-3" /> : null}
-        <h1 className="scroll-m-20 font-heading text-4xl font-semibold tracking-tight">
+        <div className="mb-3 flex gap-2">
+          {doc.level && <LevelBadge level={doc.level} />}
+          {doc.kind !== "lesson" && <LevelBadge level={doc.kind} />}
+        </div>
+        <h1 className="scroll-m-20 font-heading text-3xl font-semibold [overflow-wrap:anywhere] sm:text-4xl">
           {doc.title}
         </h1>
         <p className="mt-3 text-lg text-muted-foreground">{doc.description}</p>
 
-        <article id={articleId} className="mt-10">
+        <div className="mt-5 xl:hidden">
+          <Toc key={doc.key} articleId={articleId} compact />
+        </div>
+        <article id={articleId} className="mt-8 [overflow-wrap:anywhere]">
           <Content />
         </article>
         <HashScroller articleId={articleId} />
@@ -100,9 +91,7 @@ async function DocContent({
           <p className="mt-12 flex items-center gap-1.5 text-sm text-muted-foreground">
             <CalendarDays className="size-4" />
             最后更新于{" "}
-            <time dateTime={lastUpdated}>
-              {dateFormatter.format(new Date(lastUpdated))}
-            </time>
+            <time dateTime={lastUpdated}>{dateFormatter.format(new Date(lastUpdated))}</time>
           </p>
         ) : null}
 
@@ -111,7 +100,7 @@ async function DocContent({
 
       {/* 右侧：本页目录，大屏才显示 */}
       <aside className="hidden w-56 shrink-0 xl:block">
-        <div className="sticky top-24 max-h-[calc(100svh-7rem)] overflow-y-auto">
+        <div className="sticky top-24 max-h-[calc(100svh-7rem)] overflow-y-auto [overflow-wrap:anywhere]">
           <Toc key={doc.key} articleId={articleId} />
         </div>
       </aside>
@@ -122,10 +111,7 @@ async function DocContent({
 function PrevNext({ prev, next }: { prev?: DocEntry; next?: DocEntry }) {
   if (!prev && !next) return null;
   return (
-    <nav
-      aria-label="上一篇和下一篇"
-      className="mt-10 grid gap-4 border-t pt-8 sm:grid-cols-2"
-    >
+    <nav aria-label="上一篇和下一篇" className="mt-10 grid gap-4 border-t pt-8 sm:grid-cols-2">
       {prev ? (
         <Link
           href={prev.href}

@@ -2,7 +2,7 @@
 
 ## 双指针和滑动窗口
 
-<Question title="无重复字符的最长子串" hot>
+<Question id="q-substring" related="algorithms/two-pointers-and-sliding-window" title="无重复字符的最长子串" hot>
 
 **滑动窗口：遇到窗口里已有的字符，左边界跳到它上次出现的位置之后。**O(n)。
 
@@ -21,7 +21,7 @@ function lengthOfLongestSubstring(s) {
 
 </Question>
 
-<Question title="三数之和" hot>
+<Question id="q-three-sum" related="algorithms/two-pointers-and-sliding-window" title="三数之和" hot>
 
 **排序，固定一个数，剩下的用相向双指针；跳过相同的数去重。**O(n²)。
 
@@ -49,13 +49,13 @@ function threeSum(nums) {
 
 </Question>
 
-<Question title="盛最多水的容器">
+<Question id="q-container" related="algorithms/two-pointers-and-sliding-window" title="盛最多水的容器">
 
 **两头往中间走，每次移动较矮的那一边**（移动高的那边面积不可能变大）。O(n)。
 
 </Question>
 
-<Question title="接雨水">
+<Question id="q-rain" related="algorithms/two-pointers-and-sliding-window" title="接雨水">
 
 **每个位置的水 = min(左边最高, 右边最高) − 自己。**双指针从两头走，哪边低就先算哪边，O(n)、O(1) 空间。
 
@@ -63,13 +63,13 @@ function threeSum(nums) {
 
 ## 二分查找
 
-<Question title="搜索旋转排序数组" hot>
+<Question id="q-rotated" related="algorithms/binary-search" title="搜索旋转排序数组" hot>
 
 **每次至少有一半是有序的，判断目标在不在有序的那一半里。**O(log n)。
 
 </Question>
 
-<Question title="在排序数组中查找元素的第一个和最后一个位置">
+<Question id="q-bounds" related="algorithms/binary-search" title="在排序数组中查找元素的第一个和最后一个位置">
 
 **用两次 lowerBound：第一个 ≥ target 的位置，和第一个 > target 的位置减 1。**
 
@@ -77,7 +77,7 @@ function threeSum(nums) {
 
 ## 回溯
 
-<Question title="全排列和子集" hot>
+<Question id="q-permutations" related="algorithms/backtracking" title="全排列和子集" hot>
 
 **排列用 `used` 数组，子集用 `start` 只往后选；存答案时要复制路径。**
 
@@ -99,7 +99,7 @@ function subsets(nums) {
 
 </Question>
 
-<Question title="括号生成">
+<Question id="q-parentheses" related="algorithms/backtracking" title="括号生成">
 
 **回溯：左括号还有就能放；右括号比左括号少才能放。**
 
@@ -107,13 +107,13 @@ function subsets(nums) {
 
 ## 贪心
 
-<Question title="跳跃游戏：能不能到达最后一个位置">
+<Question id="q-jump" related="algorithms/greedy" title="跳跃游戏：能不能到达最后一个位置">
 
 **维护能到达的最远位置，走到一个到不了的位置就失败。**O(n)。
 
 </Question>
 
-<Question title="买卖股票的最佳时机：只能买卖一次" hot>
+<Question id="q-stock" related="algorithms/greedy" title="买卖股票的最佳时机：只能买卖一次" hot>
 
 **遍历时记录到目前为止的最低价，用今天的价格减去它。**O(n)。
 
@@ -132,7 +132,7 @@ function maxProfit(prices) {
 
 ## 动态规划
 
-<Question title="爬楼梯" hot>
+<Question id="q-stairs" related="algorithms/dynamic-programming" title="爬楼梯" hot>
 
 **到第 i 级 = 到第 i−1 级 + 到第 i−2 级，只保留两个变量。**O(n)。
 
@@ -146,7 +146,7 @@ function climbStairs(n) {
 
 </Question>
 
-<Question title="最大子数组和" hot>
+<Question id="q-max-subarray" related="algorithms/dynamic-programming" title="最大子数组和" hot>
 
 **以每个位置结尾的最大和：要么接上前面的，要么从自己重新开始。**O(n)。
 
@@ -163,19 +163,19 @@ function maxSubArray(nums) {
 
 </Question>
 
-<Question title="打家劫舍">
+<Question id="q-robber" related="algorithms/dynamic-programming" title="打家劫舍">
 
 **第 i 家：不偷就是前 i−1 家的最优，偷就是前 i−2 家的最优加这一家。**围成一圈时，分“不偷第一家”和“不偷最后一家”各算一次。
 
 </Question>
 
-<Question title="零钱兑换：最少需要几枚硬币" hot>
+<Question id="q-coins" related="algorithms/dynamic-programming" title="零钱兑换：最少需要几枚硬币" hot>
 
 **`dp[a]` 是凑出 a 的最少枚数，枚举最后一枚是哪个面额。**贪心会错（面额 1、3、4 凑 6）。O(金额 × 面额数)。
 
 </Question>
 
-<Question title="最长递增子序列" hot>
+<Question id="q-lis" related="algorithms/dynamic-programming" title="最长递增子序列" hot>
 
 **O(n²)：`dp[i]` 是以 i 结尾的最长长度。O(n log n)：维护每种长度的最小结尾，新数二分找位置替换。**
 
@@ -199,7 +199,7 @@ Vue 3 的 diff 用到了它。
 
 </Question>
 
-<Question title="最长公共子序列和编辑距离">
+<Question id="q-lcs" related="algorithms/dynamic-programming" title="最长公共子序列和编辑距离">
 
 **都是 `dp[i][j]`：a 的前 i 个和 b 的前 j 个。**
 
@@ -208,13 +208,13 @@ Vue 3 的 diff 用到了它。
 
 </Question>
 
-<Question title="0/1 背包和完全背包的区别是什么？">
+<Question id="q-knapsack" related="algorithms/dynamic-programming" title="0/1 背包和完全背包的区别是什么？">
 
 **0/1 背包每件只能选一次，一维时容量从大到小遍历；完全背包能选无限次，容量从小到大。**
 
 </Question>
 
-<Question title="买卖股票：可以交易多次、有冷冻期、最多交易 k 次" hot>
+<Question id="q-stocks" related="algorithms/dynamic-programming-advanced" title="买卖股票：可以交易多次、有冷冻期、最多交易 k 次" hot>
 
 **状态机：每天结束时“持有”和“空仓”两种状态。**
 
@@ -227,19 +227,19 @@ for (const p of prices) [hold, free] = [Math.max(hold, free - p), Math.max(free,
 
 </Question>
 
-<Question title="最长回文子序列">
+<Question id="q-palindrome" related="algorithms/dynamic-programming-advanced" title="最长回文子序列">
 
 **区间 DP：两头相同 `dp[i+1][j-1] + 2`，否则 `max(dp[i+1][j], dp[i][j-1])`。i 从后往前遍历。**
 
 </Question>
 
-<Question title="打家劫舍 III：房子连成一棵二叉树">
+<Question id="q-tree" related="algorithms/dynamic-programming-advanced" title="打家劫舍 III：房子连成一棵二叉树">
 
 **树形 DP：每个节点返回 [不偷自己, 偷自己] 两个值。**偷自己时孩子都不能偷；不偷自己时孩子随意。
 
 </Question>
 
-<Question title="什么时候用状态压缩 DP？">
+<Question id="q-bitmask" related="algorithms/dynamic-programming-advanced" title="什么时候用状态压缩 DP？">
 
 **要记录“哪些元素用过了”，并且元素不超过 20 个时，用二进制位表示集合作为状态。**
 
@@ -247,19 +247,19 @@ for (const p of prices) [hold, free] = [Math.max(hold, free - p), Math.max(free,
 
 ## 分治
 
-<Question title="数组中的逆序对" hot>
+<Question id="q-inversions" related="algorithms/divide-and-conquer" title="数组中的逆序对" hot>
 
 **在归并排序合并时计数：右边的数先放进去时，左边剩下的都比它大。**O(n log n)。
 
 </Question>
 
-<Question title="合并 K 个有序链表" hot>
+<Question id="q-merge-k" related="algorithms/divide-and-conquer" title="合并 K 个有序链表" hot>
 
 **两两分治合并，或者用小顶堆每次取最小，都是 O(N log k)。**一个个按顺序合并是 O(N × k)。
 
 </Question>
 
-<Question title="分治的复杂度怎么算？">
+<Question id="q-complexity" related="algorithms/divide-and-conquer" title="分治的复杂度怎么算？">
 
 **写成 T(n) = a·T(n/b) + 合并的工作量。**二分 O(log n)，遍历树 O(n)，归并 O(n log n)。
 
@@ -267,7 +267,7 @@ for (const p of prices) [hold, free] = [Math.max(hold, free - p), Math.max(free,
 
 ## 思路总结
 
-<Question title="怎么判断一道题该用回溯、贪心还是动态规划？" hot>
+<Question id="q-strategy" related="algorithms/backtracking" title="怎么判断一道题该用回溯、贪心还是动态规划？" hot>
 
 - 要**列出所有方案**：回溯
 - 求**最值或方案数**，子问题重复：动态规划
@@ -277,7 +277,7 @@ for (const p of prices) [hold, free] = [Math.max(hold, free - p), Math.max(free,
 
 </Question>
 
-<Question title="看到数据范围，怎么估计需要的复杂度？">
+<Question id="q-estimate" related="algorithms/complexity" title="看到数据范围，怎么估计需要的复杂度？">
 
 | n | 复杂度 |
 | --- | --- |
@@ -288,7 +288,7 @@ for (const p of prices) [hold, free] = [Math.max(hold, free - p), Math.max(free,
 
 </Question>
 
-<Question title="手写快速排序和归并排序" hot>
+<Question id="q-quick-merge" related="algorithms/sorting" title="手写快速排序和归并排序" hot>
 
 - **快排**：随机选基准、分区、递归；平均 O(n log n)，最坏 O(n²)，不稳定
 - **归并**：分两半排好再合并；总是 O(n log n)，稳定，要 O(n) 空间
@@ -297,7 +297,7 @@ for (const p of prices) [hold, free] = [Math.max(hold, free - p), Math.max(free,
 
 </Question>
 
-<Question title="计数排序、桶排序、基数排序有什么区别？">
+<Question id="q-other-sorts" related="algorithms/sorting" title="计数排序、桶排序、基数排序有什么区别？">
 
 **都不靠比较，能突破 O(n log n)，但对数据有要求。**
 

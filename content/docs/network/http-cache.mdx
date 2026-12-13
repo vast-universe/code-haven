@@ -40,7 +40,7 @@ If-None-Match: "abc123"
 | `no-store` | **完全不缓存** |
 | `private` | 只能浏览器缓存，CDN 不能 |
 | `public` | 谁都能缓存 |
-| `immutable` | 内容永远不变，刷新也不用验证 |
+| `immutable` | 新鲜期内资源保持不变，可跳过重复验证 |
 | `stale-while-revalidate=60` | 过期后 60 秒内先用旧的，后台更新 |
 
 ## 推荐的策略
@@ -60,6 +60,8 @@ If-None-Match: "abc123"
 
 ## 在 Next.js 里设置
 
+下面的配置用于有 Next.js 服务端处理请求的部署。只给文件名带内容哈希的资源设置长期缓存。
+
 ```ts filename="next.config.ts" no-check
 export default {
   async headers() {
@@ -68,11 +70,18 @@ export default {
 }
 ```
 
+静态导出（`output: "export"`）不会应用 `next.config.ts` 的 `headers()`。使用 Cloudflare Workers Static Assets 时，可以在 `public/_headers` 写入规则，构建后检查 `out/_headers`。例如只给 Next.js 的版本化资源设置长期缓存。
+
+```text filename="public/_headers"
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+```
+
 ## 速查
 
 | 问题 | 原因和办法 |
 | --- | --- |
 | 发版后用户还看到旧页面 | HTML 被强缓存了，改成 `no-cache` |
 | 接口返回了别人的数据 | 个人数据被 CDN 缓存了，加 `private` |
-| 刷新时 | 强缓存会被跳过，走协商缓存 |
+| 刷新时 | 普通刷新通常会重新验证，强制刷新可能绕过缓存 |
 | 想完全不缓存 | `no-store`，不是 `no-cache` |

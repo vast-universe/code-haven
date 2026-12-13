@@ -2,7 +2,7 @@ TypeScript 类型编程的面试题。手写题先自己写一遍再看答案，
 
 ## 概念
 
-<Question title="什么是分布式条件类型？怎么阻止？" hot>
+<Question id="q-distributive" related="typescript/conditional-types" title="什么是分布式条件类型？怎么阻止？" hot>
 
 **条件类型检查裸的 `T` 时，传入的联合会被拆开逐个计算。**
 
@@ -15,7 +15,7 @@ type A = ToArray<string | number> // string[] | number[]
 
 </Question>
 
-<Question title="infer 是什么？" hot>
+<Question id="q-infer" related="typescript/conditional-types" title="infer 是什么？" hot>
 
 **在条件类型里做模式匹配，取出某个位置的类型。**
 
@@ -26,7 +26,7 @@ type ElementOf<T> = T extends readonly (infer E)[] ? E : never
 
 </Question>
 
-<Question title="协变和逆变是什么？" hot>
+<Question id="q-variance" related="typescript/variance" title="协变和逆变是什么？" hot>
 
 **返回值同向（协变），参数反向（逆变）。**
 
@@ -36,7 +36,7 @@ type ElementOf<T> = T extends readonly (infer E)[] ? E : never
 
 </Question>
 
-<Question title="Omit 有哪些坑？">
+<Question id="q-omit" related="typescript/utility-types" title="Omit 有哪些坑？">
 
 1. **不检查键名**，拼错不报错
 2. **不会拆开联合**，用在联合上会丢掉各自特有的属性
@@ -49,7 +49,7 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 
 ## 手写对象类型
 
-<Question title="实现 Partial、Required、Readonly、Pick" hot>
+<Question id="q-mapped" related="typescript/mapped-types" title="实现 Partial、Required、Readonly、Pick" hot>
 
 ```ts
 type MyPartial<T> = { [K in keyof T]?: T[K] }
@@ -60,7 +60,7 @@ type MyPick<T, K extends keyof T> = { [P in K]: T[P] }
 
 </Question>
 
-<Question title="实现 Exclude 和 Omit" hot>
+<Question id="q-exclude" related="typescript/utility-types" title="实现 Exclude 和 Omit" hot>
 
 ```ts
 type MyExclude<T, U> = T extends U ? never : T
@@ -72,7 +72,7 @@ type B = MyOmit<{ id: number; name: string }, "id"> // { name: string }
 
 </Question>
 
-<Question title="实现 DeepReadonly 和 DeepPartial" hot>
+<Question id="q-deep" related="typescript/mapped-types" title="实现 DeepReadonly 和 DeepPartial" hot>
 
 ```ts
 type DeepReadonly<T> = T extends (...args: any[]) => any
@@ -92,7 +92,7 @@ type DeepPartial<T> = T extends (...args: any[]) => any
 
 </Question>
 
-<Question title="实现 RequiredKeys 和 FunctionKeys">
+<Question id="q-keys" related="typescript/mapped-types" title="实现 RequiredKeys 和 FunctionKeys">
 
 ```ts
 type RequiredKeys<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? never : K }[keyof T]
@@ -106,7 +106,7 @@ type B = FunctionKeys<{ id: number; save(): void }> // "save"
 
 </Question>
 
-<Question title="实现 Merge：后面的覆盖前面的">
+<Question id="q-merge" related="typescript/mapped-types" title="实现 Merge：后面的覆盖前面的">
 
 ```ts
 type Merge<A, B> = {
@@ -122,7 +122,7 @@ type R = Merge<{ a: number; b: string }, { b: number }> // { a: number; b: numbe
 
 ## 手写函数类型
 
-<Question title="实现 ReturnType 和 Parameters" hot>
+<Question id="q-return-type" related="typescript/conditional-types" title="实现 ReturnType 和 Parameters" hot>
 
 ```ts
 type MyReturnType<T extends (...args: any) => any> = T extends (...args: any) => infer R ? R : never
@@ -133,7 +133,7 @@ type MyParameters<T extends (...args: any) => any> = T extends (...args: infer P
 
 </Question>
 
-<Question title="实现 Awaited" hot>
+<Question id="q-awaited" related="typescript/conditional-types" title="实现 Awaited" hot>
 
 ```ts
 type MyAwaited<T> = T extends PromiseLike<infer V> ? MyAwaited<V> : T
@@ -145,7 +145,7 @@ type A = MyAwaited<Promise<Promise<string>>> // string
 
 </Question>
 
-<Question title="给 Promise.all 写类型">
+<Question id="q-promise-all" related="typescript/mapped-types" title="给 Promise.all 写类型">
 
 ```ts
 declare function all<T extends readonly unknown[]>(
@@ -161,7 +161,7 @@ const r = all([Promise.resolve(1), "a"]) // Promise<[number, string]>
 
 ## 手写元组和联合类型
 
-<Question title="实现 First、Last、Length、TupleToUnion" hot>
+<Question id="q-tuple" related="typescript/conditional-types" title="实现 First、Last、Length、TupleToUnion" hot>
 
 ```ts
 type First<T extends readonly unknown[]> = T extends readonly [infer F, ...unknown[]] ? F : never
@@ -172,7 +172,7 @@ type TupleToUnion<T extends readonly unknown[]> = T[number]
 
 </Question>
 
-<Question title="实现 Push、Concat、Reverse">
+<Question id="q-tuple-ops" related="typescript/conditional-types" title="实现 Push、Concat、Reverse">
 
 ```ts
 type Push<T extends readonly unknown[], V> = [...T, V]
@@ -184,7 +184,7 @@ type C = Reverse<[1, 2, 3]> // [3, 2, 1]
 
 </Question>
 
-<Question title="实现 IsNever、IsAny、IsUnion">
+<Question id="q-is-never" related="typescript/conditional-types" title="实现 IsNever、IsAny、IsUnion">
 
 ```ts
 type IsNever<T> = [T] extends [never] ? true : false
@@ -196,7 +196,7 @@ type IsUnion<T, U = T> = [T] extends [never] ? false : T extends unknown ? ([U] 
 
 </Question>
 
-<Question title="实现 IsEqual" hot>
+<Question id="q-is-equal" related="typescript/conditional-types" title="实现 IsEqual" hot>
 
 互相 `extends` 判断不准：`any` 和什么都互相兼容，`readonly` 也会被忽略。常用写法：
 
@@ -211,7 +211,7 @@ type B = IsEqual<{ a: 1 }, { readonly a: 1 }>    // false
 
 </Question>
 
-<Question title="实现 UnionToIntersection：联合转交叉" hot>
+<Question id="q-intersection" related="typescript/conditional-types" title="实现 UnionToIntersection：联合转交叉" hot>
 
 ```ts
 type UnionToIntersection<U> =
@@ -226,7 +226,7 @@ type A = UnionToIntersection<{ a: 1 } | { b: 2 }> // { a: 1 } & { b: 2 }
 
 ## 手写字符串类型
 
-<Question title="实现 Trim、Replace、ReplaceAll" hot>
+<Question id="q-trim" related="typescript/template-literal-types" title="实现 Trim、Replace、ReplaceAll" hot>
 
 ```ts
 type Space = " " | "\n" | "\t"
@@ -246,7 +246,7 @@ type B = ReplaceAll<"a-b-c", "-", "_"> // "a_b_c"
 
 </Question>
 
-<Question title="计算字符串的长度">
+<Question id="q-length" related="typescript/template-literal-types" title="计算字符串的长度">
 
 **类型没有加法，用元组的长度计数。**
 
@@ -260,7 +260,7 @@ type L = StrLength<"hello"> // 5
 
 </Question>
 
-<Question title="从路由里提取参数">
+<Question id="q-route-params" related="typescript/template-literal-types" title="从路由里提取参数">
 
 ```ts
 type Params<P extends string> =
@@ -275,7 +275,7 @@ type A = Params<"/users/:id/posts/:postId"> // "id" | "postId"
 
 ## 总结
 
-<Question title="类型体操有哪些常用套路？">
+<Question id="q-patterns" related="typescript/conditional-types" title="类型体操有哪些常用套路？">
 
 | 想做 | 用 |
 | --- | --- |

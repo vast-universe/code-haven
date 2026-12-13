@@ -2,7 +2,7 @@
 
 ## 二叉树
 
-<Question title="二叉树的前序、中序、后序遍历，递归和迭代怎么写" hot>
+<Question id="q-traversal" related="algorithms/binary-tree" title="二叉树的前序、中序、后序遍历，递归和迭代怎么写" hot>
 
 **递归只是访问根的位置不同。**迭代写法：前序用栈先压右再压左；中序先一路往左压栈。
 
@@ -26,7 +26,7 @@ function inorder(root) {
 
 </Question>
 
-<Question title="二叉树的层序遍历" hot>
+<Question id="q-bfs" related="algorithms/binary-tree" title="二叉树的层序遍历" hot>
 
 **用队列，每次处理一整层。**O(n)。
 
@@ -44,7 +44,7 @@ function levelOrder(root) {
 
 </Question>
 
-<Question title="二叉树的最大深度和最小深度">
+<Question id="q-depth" related="algorithms/binary-tree" title="二叉树的最大深度和最小深度">
 
 ```js
 const maxDepth = (n) => (n ? 1 + Math.max(maxDepth(n.left), maxDepth(n.right)) : 0)
@@ -54,7 +54,7 @@ const maxDepth = (n) => (n ? 1 + Math.max(maxDepth(n.left), maxDepth(n.right)) :
 
 </Question>
 
-<Question title="翻转二叉树">
+<Question id="q-invert" related="algorithms/binary-tree" title="翻转二叉树">
 
 ```js
 function invert(n) {
@@ -65,7 +65,7 @@ function invert(n) {
 
 </Question>
 
-<Question title="验证二叉搜索树" hot>
+<Question id="q-validate" related="algorithms/binary-search-tree" title="验证二叉搜索树" hot>
 
 **递归时传下去取值范围，不能只比较直接的子节点。**
 
@@ -76,7 +76,7 @@ const isValidBST = (n, min = -Infinity, max = Infinity) =>
 
 </Question>
 
-<Question title="二叉树的最近公共祖先" hot>
+<Question id="q-ancestor" related="algorithms/binary-tree" title="二叉树的最近公共祖先" hot>
 
 **左右子树各找到一个，当前节点就是答案；否则答案在找到的那一边。**
 
@@ -91,7 +91,7 @@ function lca(n, p, q) {
 
 </Question>
 
-<Question title="二叉树的直径">
+<Question id="q-diameter" related="algorithms/binary-tree" title="二叉树的直径">
 
 **每个节点：返回给父节点最长的一条链，同时用“左链 + 右链”更新答案。**
 
@@ -111,19 +111,19 @@ function diameter(root) {
 
 </Question>
 
-<Question title="路径总和：找出所有从根到叶子、和等于目标的路径">
+<Question id="q-paths" related="algorithms/binary-tree" title="路径总和：找出所有从根到叶子、和等于目标的路径">
 
 **回溯：往下走时把目标减去当前值，到叶子刚好为 0 就记下路径（记得复制）。**
 
 </Question>
 
-<Question title="从前序和中序遍历构造二叉树" hot>
+<Question id="q-construct" related="algorithms/binary-tree" title="从前序和中序遍历构造二叉树" hot>
 
 **前序第一个是根；在中序里找到根，左边是左子树、右边是右子树，递归。**用 Map 存中序的下标，O(n)。
 
 </Question>
 
-<Question title="AVL 树的四种旋转是什么？红黑树和 AVL 树有什么区别？" hot>
+<Question id="q-balanced" related="algorithms/binary-search-tree" title="AVL 树的四种旋转是什么？红黑树和 AVL 树有什么区别？" hot>
 
 **LL 右旋，RR 左旋，LR 先左旋再右旋，RL 先右旋再左旋。**
 
@@ -133,19 +133,19 @@ AVL 更严格（高度差 ≤ 1），查得快、旋转多；红黑树宽松（�
 
 ## 堆
 
-<Question title="数组中第 K 大的元素" hot>
+<Question id="q-kth-largest" related="algorithms/heap" title="数组中第 K 大的元素" hot>
 
 **大小为 k 的小顶堆，O(n log k)；或者快速选择，平均 O(n)。**
 
 </Question>
 
-<Question title="前 K 个高频元素">
+<Question id="q-top-k" related="algorithms/heap" title="前 K 个高频元素">
 
 **先用 Map 计数，再用大小为 k 的小顶堆按次数筛，或者按次数分桶。**
 
 </Question>
 
-<Question title="数据流的中位数">
+<Question id="q-median" related="algorithms/heap" title="数据流的中位数">
 
 **一个大顶堆存较小的一半，一个小顶堆存较大的一半，保持数量差不超过 1，中位数在堆顶。**添加 O(log n)，取中位数 O(1)。
 
@@ -153,26 +153,26 @@ AVL 更严格（高度差 ≤ 1），查得快、旋转多；红黑树宽松（�
 
 ## 图
 
-<Question title="岛屿数量" hot>
+<Question id="q-islands" related="algorithms/graph" title="岛屿数量" hot>
 
 **遇到陆地，计数加一，再用 DFS 把整座岛淹掉。**O(行 × 列)。
 
 </Question>
 
-<Question title="课程表：能不能修完所有课程" hot>
+<Question id="q-courses" related="algorithms/graph" title="课程表：能不能修完所有课程" hot>
 
 **拓扑排序：不断取出入度为 0 的课程，最后取出的数量等于课程数就能修完，否则有循环依赖。**
 
 </Question>
 
-<Question title="BFS 和 DFS 有什么区别？分别用在什么场景？">
+<Question id="q-traversal-graph" related="algorithms/graph" title="BFS 和 DFS 有什么区别？分别用在什么场景？">
 
 - **BFS**：队列，按层扩散，适合无权图的最短步数
 - **DFS**：递归或栈，一条路走到底，适合找路径、判环、拓扑排序
 
 </Question>
 
-<Question title="带权图的最短路径用什么算法？">
+<Question id="q-shortest" related="algorithms/shortest-path" title="带权图的最短路径用什么算法？">
 
 **权重非负用 Dijkstra，有负权用 Bellman-Ford，所有点对用 Floyd，没有权重用 BFS。**
 
@@ -180,7 +180,7 @@ AVL 更严格（高度差 ≤ 1），查得快、旋转多；红黑树宽松（�
 
 ## 区间查询
 
-<Question title="树状数组和线段树分别是什么？什么时候用？" hot>
+<Question id="q-range" related="algorithms/segment-tree-and-fenwick" title="树状数组和线段树分别是什么？什么时候用？" hot>
 
 **都能 O(log n) 完成“改一个值”和“查区间”。**
 
@@ -189,7 +189,7 @@ AVL 更严格（高度差 ≤ 1），查得快、旋转多；红黑树宽松（�
 
 </Question>
 
-<Question title="计算右侧小于当前元素的个数">
+<Question id="q-smaller" related="algorithms/segment-tree-and-fenwick" title="计算右侧小于当前元素的个数">
 
 **从右往左遍历，用树状数组当计数器：先查“比我小的出现了几个”，再把自己加进去。**数值先换成排名。也可以在归并排序时计数。O(n log n)。
 

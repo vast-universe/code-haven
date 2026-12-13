@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ChevronRight, History } from "lucide-react";
+import { cn } from "cn";
 
 import { RecentDocs } from "@/components/docs/recent-docs";
 import { TechBadge } from "@/components/docs/tech-badge";
-import { countDocs, getTechsByCategory } from "@/lib/docs";
+import { allDocs, countDocs, getTechsByCategory, publishedTechs } from "@/lib/docs";
 import { getRecentDocs } from "@/lib/docs-meta";
 
 export const metadata: Metadata = {
@@ -14,58 +16,75 @@ export default function DocsIndexPage() {
   const recent = getRecentDocs(5);
 
   return (
-    <div className="flex flex-col gap-12 py-10 md:py-14">
-      <div className="flex max-w-2xl flex-col gap-3">
-        <h1 className="font-heading text-4xl font-semibold tracking-tight">
-          技术笔记
-        </h1>
-        <p className="text-lg text-muted-foreground">
-          按方向和技术整理的学习记录。选一个技术进去看，也可以按 ⌘K 搜索全部文档。
+    <main className="mx-auto w-full max-w-6xl pt-6 pb-10 sm:pt-10">
+      <header className="mb-6 flex flex-wrap items-baseline gap-x-4 gap-y-2 sm:mb-8">
+        <h1 className="font-heading text-3xl font-semibold">技术笔记</h1>
+        <p className="text-sm text-muted-foreground tabular-nums">
+          {publishedTechs.length} 个主题 · {allDocs.length} 篇笔记
         </p>
-      </div>
+      </header>
 
-      {getTechsByCategory().map(({ category, techs }) => (
-        <section key={category.id} className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b pb-2">
-            <h2 className="font-heading text-xl font-semibold tracking-tight">
-              {category.title}
+      <div
+        className={cn(
+          recent.length > 0 && "grid gap-6 sm:gap-10 lg:grid-cols-[minmax(0,1fr)_29%] xl:gap-12"
+        )}
+      >
+        <div className="min-w-0 space-y-5 sm:space-y-8">
+          {getTechsByCategory().map(({ category, techs }) => (
+            <section key={category.id} aria-labelledby={category.id}>
+              <div className="mb-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 sm:mb-3">
+                <h2 id={category.id} className="font-heading text-lg font-semibold">
+                  {category.title}
+                </h2>
+                <p className="hidden text-sm text-muted-foreground sm:block">
+                  {category.description}
+                </p>
+              </div>
+
+              <ul className="grid max-sm:divide-y max-sm:border-t sm:grid-cols-2 sm:gap-4">
+                {techs.map((tech) => (
+                  <li key={tech.slug}>
+                    <Link
+                      href={`/docs/${tech.slug}`}
+                      className={cn(
+                        "group grid h-full grid-cols-[auto_minmax(0,1fr)_auto] content-start items-center gap-x-3 gap-y-1 py-3",
+                        "transition-colors outline-none hover:border-foreground/25 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                        "sm:gap-y-3 sm:rounded-lg sm:border sm:bg-card sm:px-5 sm:py-4 sm:text-card-foreground"
+                      )}
+                    >
+                      <TechBadge tech={tech} className="size-9 self-start max-sm:row-span-2" />
+                      <span className="font-semibold [overflow-wrap:anywhere]">{tech.title}</span>
+                      <span className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
+                        {countDocs(tech)} 篇
+                        <ChevronRight
+                          aria-hidden
+                          className="size-4 group-hover:text-foreground motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5"
+                        />
+                      </span>
+                      <span className="col-span-2 text-sm text-pretty break-keep text-muted-foreground [overflow-wrap:anywhere] sm:col-span-full sm:leading-6">
+                        {tech.description}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+
+        {recent.length > 0 && (
+          <aside aria-labelledby="recent-docs" className="min-w-0 lg:border-l lg:pl-8 xl:pl-10">
+            <h2
+              id="recent-docs"
+              className="flex items-center gap-2 font-heading text-lg font-semibold"
+            >
+              <History aria-hidden className="size-5 text-muted-foreground" />
+              最近更新
             </h2>
-            <p className="text-sm text-muted-foreground">{category.description}</p>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {techs.map((tech) => {
-              const count = countDocs(tech);
-              return (
-                <Link
-                  key={tech.slug}
-                  href={`/docs/${tech.slug}`}
-                  className="group flex items-start gap-3 rounded-xl border p-4 transition-colors hover:bg-muted/50"
-                >
-                  <TechBadge tech={tech} />
-                  <span className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="font-medium">{tech.title}</span>
-                    <span className="line-clamp-2 text-sm text-muted-foreground">
-                      {tech.description}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {count > 0 ? `${count} 篇` : "暂无文档"}
-                    </span>
-                  </span>
-                </Link>
-              );
-            })}
-          </div>
-        </section>
-      ))}
-
-      {recent.length > 0 ? (
-        <section className="flex max-w-3xl flex-col gap-4">
-          <h2 className="border-b pb-2 font-heading text-xl font-semibold tracking-tight">
-            最近更新
-          </h2>
-          <RecentDocs items={recent} />
-        </section>
-      ) : null}
-    </div>
+            <RecentDocs items={recent} layout="stacked" />
+          </aside>
+        )}
+      </div>
+    </main>
   );
 }

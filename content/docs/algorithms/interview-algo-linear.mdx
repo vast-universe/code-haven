@@ -2,7 +2,7 @@
 
 ## 数组和哈希表
 
-<Question title="两数之和：找出和为目标值的两个数的下标" hot>
+<Question id="q-two-sum" related="algorithms/hash-table" title="两数之和：找出和为目标值的两个数的下标" hot>
 
 **边遍历边用 Map 记“值 → 下标”，查需要的另一半有没有出现过。**O(n)。
 
@@ -18,7 +18,7 @@ function twoSum(nums, target) {
 
 </Question>
 
-<Question title="字母异位词分组" hot>
+<Question id="q-anagrams" related="algorithms/hash-table" title="字母异位词分组" hot>
 
 **排序后的字符串作为键分组。**O(n·k log k)。
 
@@ -35,7 +35,7 @@ function groupAnagrams(words) {
 
 </Question>
 
-<Question title="最长连续序列：要求 O(n)">
+<Question id="q-consecutive" related="algorithms/hash-table" title="最长连续序列：要求 O(n)">
 
 **放进 Set，只从“前一个数不存在”的地方开始往后数。**每个数最多被数一次，O(n)。
 
@@ -55,7 +55,7 @@ function longestConsecutive(nums) {
 
 </Question>
 
-<Question title="和为 K 的子数组有几个">
+<Question id="q-prefix" related="algorithms/hash-table" title="和为 K 的子数组有几个">
 
 **前缀和 + 哈希表：看“当前前缀和 − k”出现过几次。**有负数时不能用滑动窗口。O(n)。
 
@@ -74,7 +74,7 @@ function subarraySum(nums, k) {
 
 </Question>
 
-<Question title="除自身以外数组的乘积：不能用除法">
+<Question id="q-product" related="algorithms/arrays-and-strings" title="除自身以外数组的乘积：不能用除法">
 
 **每个位置 = 左边所有数的乘积 × 右边所有数的乘积，两遍扫描。**O(n)。
 
@@ -93,7 +93,7 @@ function productExceptSelf(nums) {
 
 </Question>
 
-<Question title="移动零：把 0 移到末尾，保持其他元素的顺序">
+<Question id="q-move-zero" related="algorithms/arrays-and-strings" title="移动零：把 0 移到末尾，保持其他元素的顺序">
 
 **快慢指针：快指针遇到非零就和慢指针交换。**O(n)，原地。
 
@@ -108,7 +108,7 @@ function moveZeroes(nums) {
 
 </Question>
 
-<Question title="合并区间" hot>
+<Question id="q-intervals" related="algorithms/sorting" title="合并区间" hot>
 
 **按开始时间排序，和上一个重叠就合并。**O(n log n)。
 
@@ -129,7 +129,7 @@ function merge(intervals) {
 
 ## 链表
 
-<Question title="反转链表" hot>
+<Question id="q-reverse" related="algorithms/linked-list" title="反转链表" hot>
 
 **三个指针，逐个把 next 指向前一个。**O(n)。
 
@@ -149,7 +149,7 @@ function reverse(head) {
 
 </Question>
 
-<Question title="判断链表有没有环，并找到环的入口" hot>
+<Question id="q-cycle" related="algorithms/linked-list" title="判断链表有没有环，并找到环的入口" hot>
 
 **快慢指针相遇说明有环；相遇后一个回到头，两个都一次一步，再次相遇就是入口。**O(n)，O(1) 空间。
 
@@ -171,7 +171,7 @@ function detectCycle(head) {
 
 </Question>
 
-<Question title="合并两个有序链表">
+<Question id="q-merge" related="algorithms/linked-list" title="合并两个有序链表">
 
 **虚拟头节点 + 双指针，每次接上较小的。**O(m + n)。
 
@@ -191,7 +191,7 @@ function mergeTwo(a, b) {
 
 </Question>
 
-<Question title="删除链表的倒数第 N 个节点">
+<Question id="q-delete" related="algorithms/linked-list" title="删除链表的倒数第 N 个节点">
 
 **快指针先走 n 步，再一起走，快指针到头时慢指针就在要删的前一个。**用虚拟头处理删头节点的情况。
 
@@ -208,7 +208,7 @@ function removeNthFromEnd(head, n) {
 
 </Question>
 
-<Question title="两个链表的相交节点">
+<Question id="q-intersection" related="algorithms/linked-list" title="两个链表的相交节点">
 
 **两个指针各走一遍自己的再走对方的，走过的总长度相同，会在交点相遇。**
 
@@ -222,7 +222,7 @@ function getIntersection(a, b) {
 
 </Question>
 
-<Question title="判断回文链表">
+<Question id="q-palindrome" related="algorithms/linked-list" title="判断回文链表">
 
 **快慢指针找中点，反转后半段，再和前半段逐个比较。**O(n)，O(1) 空间。最简单的写法是先转成数组再用双指针。
 
@@ -230,7 +230,7 @@ function getIntersection(a, b) {
 
 ## 栈和队列
 
-<Question title="有效的括号" hot>
+<Question id="q-brackets" related="algorithms/stack-and-queue" title="有效的括号" hot>
 
 **遇到左括号入栈，遇到右括号就弹出看是否配对，最后栈要为空。**O(n)。
 
@@ -249,19 +249,19 @@ function isValid(s) {
 
 </Question>
 
-<Question title="最小栈：在 O(1) 时间内拿到最小值">
+<Question id="q-min-stack" related="algorithms/stack-and-queue" title="最小栈：在 O(1) 时间内拿到最小值">
 
 **再用一个栈，同步记录“到这里为止的最小值”。**push 时压入 `min(x, 当前最小)`，pop 时一起弹出。
 
 </Question>
 
-<Question title="用两个栈实现队列">
+<Question id="q-queue" related="algorithms/stack-and-queue" title="用两个栈实现队列">
 
 **入队压进栈 A；出队时栈 B 空了就把 A 全倒进 B，再从 B 弹出。**每个元素最多倒一次，均摊 O(1)。
 
 </Question>
 
-<Question title="实现 LRU 缓存：get 和 put 都要 O(1)" hot>
+<Question id="q-lru" related="algorithms/hash-table" title="实现 LRU 缓存：get 和 put 都要 O(1)" hot>
 
 **`Map` 保持插入顺序：访问时删掉再插入，移到最新；满了删第一个。**
 
@@ -292,7 +292,7 @@ class LRUCache {
 
 ## 位运算
 
-<Question title="只出现一次的数字：其他数都出现两次" hot>
+<Question id="q-single" related="algorithms/bit-manipulation" title="只出现一次的数字：其他数都出现两次" hot>
 
 **全部异或，成对的会抵消。**O(n)，O(1) 空间。
 
@@ -302,7 +302,7 @@ const singleNumber = (nums) => nums.reduce((acc, n) => acc ^ n, 0)
 
 </Question>
 
-<Question title="判断一个数是不是 2 的幂，统计二进制里 1 的个数">
+<Question id="q-power-of-two" related="algorithms/bit-manipulation" title="判断一个数是不是 2 的幂，统计二进制里 1 的个数">
 
 **`n & (n - 1)` 去掉最低位的 1。**
 
@@ -317,7 +317,7 @@ function countOnes(n) {
 
 </Question>
 
-<Question title="用位运算实现权限控制">
+<Question id="q-permissions" related="algorithms/bit-manipulation" title="用位运算实现权限控制">
 
 **每种权限占一位，`|` 授予，`&` 判断，`& ~` 收回。**
 
@@ -332,7 +332,7 @@ role &= ~WRITE
 
 ## 字符串匹配
 
-<Question title="实现 strStr：找出模式串在主串里第一次出现的位置，说说 KMP 的思路" hot>
+<Question id="q-kmp" related="algorithms/string-matching" title="实现 strStr：找出模式串在主串里第一次出现的位置，说说 KMP 的思路" hot>
 
 **预先算出 next 数组（每个前缀最长的相等前后缀），匹配失败时模式串跳到 `next[j - 1]`，主串不回退。**O(n + m)。
 
@@ -356,7 +356,7 @@ function strStr(text, p) {
 
 </Question>
 
-<Question title="重复的子字符串：判断字符串能不能由某个子串重复多次构成">
+<Question id="q-repeat" related="algorithms/string-matching" title="重复的子字符串：判断字符串能不能由某个子串重复多次构成">
 
 **把两个 s 拼起来，去掉首尾各一个字符，里面还能找到 s 就是。**
 
@@ -366,7 +366,7 @@ const repeated = (s) => (s + s).slice(1, -1).includes(s)
 
 </Question>
 
-<Question title="什么是字符串哈希？有什么用？">
+<Question id="q-hash" related="algorithms/string-matching" title="什么是字符串哈希？有什么用？">
 
 **把字符串看成 B 进制数取模，比较字符串变成比较数字。**滚动哈希能 O(1) 算出下一个窗口；前缀哈希能 O(1) 比较任意两个子串。哈希相同还要再确认。
 
@@ -374,13 +374,13 @@ const repeated = (s) => (s + s).slice(1, -1).includes(s)
 
 ## 设计题
 
-<Question title="实现 LFU 缓存：get 和 put 都要 O(1)" hot>
+<Question id="q-lfu" related="algorithms/lfu-bloom-skiplist" title="实现 LFU 缓存：get 和 put 都要 O(1)" hot>
 
 **三样东西：键 → 值和次数；次数 → 键的 Set（按插入顺序）；当前最小次数。**访问时把键从次数 f 的集合移到 f + 1；满了删除最小次数集合里的第一个。代码见 [LFU、布隆过滤器和跳表](/docs/algorithms/lfu-bloom-skiplist)。
 
 </Question>
 
-<Question title="布隆过滤器的原理是什么？有什么缺点？" hot>
+<Question id="q-bloom" related="algorithms/lfu-bloom-skiplist" title="布隆过滤器的原理是什么？有什么缺点？" hot>
 
 **位数组 + 几个哈希函数：查询时有一位是 0 就一定不存在，全是 1 只是可能存在。**
 
@@ -388,7 +388,7 @@ const repeated = (s) => (s + s).slice(1, -1).includes(s)
 
 </Question>
 
-<Question title="跳表是什么？Redis 为什么用跳表而不是红黑树？">
+<Question id="q-skiplist" related="algorithms/lfu-bloom-skiplist" title="跳表是什么？Redis 为什么用跳表而不是红黑树？">
 
 **有序链表加多层快速通道，层数随机，期望 O(log n)。**Redis 用它是因为实现简单、范围查询方便。
 
@@ -396,7 +396,7 @@ const repeated = (s) => (s + s).slice(1, -1).includes(s)
 
 ## 数学
 
-<Question title="字符串相加和字符串相乘：不用 BigInt" hot>
+<Question id="q-arithmetic" related="algorithms/math-algorithms" title="字符串相加和字符串相乘：不用 BigInt" hot>
 
 **模拟竖式：从低位开始逐位计算，记住进位。**
 
@@ -416,13 +416,13 @@ function addStrings(a, b) {
 
 </Question>
 
-<Question title="从一个未知长度的数据流里，等概率地随机取 k 个">
+<Question id="q-sample" related="algorithms/math-algorithms" title="从一个未知长度的数据流里，等概率地随机取 k 个">
 
 **蓄水池抽样：前 k 个直接放；第 i 个以 k/i 的概率替换一个随机位置。**每个元素最终留下的概率都是 k/n。
 
 </Question>
 
-<Question title="按权重随机：实现一个抽奖">
+<Question id="q-weighted" related="algorithms/math-algorithms" title="按权重随机：实现一个抽奖">
 
 **权重求前缀和，在 [0, 总和) 里取随机数，二分找它落在哪一段。**预处理 O(n)，每次 O(log n)。真正的抽奖要在服务端做。
 

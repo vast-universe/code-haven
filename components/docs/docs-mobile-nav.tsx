@@ -9,7 +9,7 @@ import { Dialog } from "radix-ui";
 import { SidebarSkeleton, TechNav } from "@/components/docs/docs-sidebar";
 import { TechBadge } from "@/components/docs/tech-badge";
 import { Button } from "@/components/ui/button";
-import { getTech, getTechsByCategory, techSlugFromPath } from "@/lib/docs";
+import { getTechsByCategory, techForPath } from "@/lib/docs";
 
 /** 小屏幕下的菜单：从左边滑出的抽屉 */
 export function DocsMobileNav() {
@@ -72,7 +72,7 @@ export function DocsMobileNav() {
 /** 在某个技术里时显示这个技术的菜单；在文档首页时列出所有技术 */
 function MobileNavContent({ onNavigate }: { onNavigate: () => void }) {
   const pathname = usePathname();
-  const tech = getTech(techSlugFromPath(pathname) ?? "");
+  const tech = techForPath(pathname);
   if (tech) {
     return <TechNav tech={tech} pathname={pathname} onNavigate={onNavigate} />;
   }
